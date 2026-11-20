@@ -9,6 +9,7 @@ struct BookReadyView: View {
     let pages: [BookPage]
     var understandingBook = false
     var downloads: BookDownloads?
+    var isbn: String?
     let onBack: () -> Void
     let onAddPages: () -> Void
     let onRetake: (Int) -> Void
@@ -82,6 +83,16 @@ struct BookReadyView: View {
                 ProgressView(value: progressValue, total: 1)
                     .tint(Theme.gold)
             }
+            if let isbn {
+                Text(sharedCount > 0
+                    ? copy("ISBN \(isbn) · \(sharedCount) of \(pages.count) pages ready-made from families who photographed this book",
+                           "ISBN \(isbn) · 有 \(sharedCount)/\(pages.count) 页直接用了其他家庭拍这本书时准备好的音效")
+                    : copy("ISBN \(isbn) · this book's sounds will be ready-made for the next family (sound choices only, never its words)",
+                           "ISBN \(isbn) · 这本书的音效方案会分享给下一个拍它的家庭（只有音效选择，不含书里的文字）"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("bookISBN")
+            }
             if attentionCount > 0 {
                 Text(copy("\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it.",
                           "有 \(attentionCount) 页需要看一下，见下方。点一页可以重拍。"))
@@ -119,6 +130,8 @@ struct BookReadyView: View {
         return copy("\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")",
                     "\(p.total) 页已就绪 · 共 \(p.soundCount) 个音效")
     }
+
+    private var sharedCount: Int { pages.filter(\.isShared).count }
 
     private var attentionCount: Int {
         pages.filter { page in

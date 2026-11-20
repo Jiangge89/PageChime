@@ -193,14 +193,7 @@ struct PageTracker {
 
     /// Words (Chinese: characters), lowercased, without punctuation.
     static func tokens(_ text: String, _ language: ReadingLanguage) -> [String] {
-        if language == .chinese {
-            return text.filter { $0.isLetter || $0.isNumber }.map { String($0).lowercased() }
-        }
-        return text.lowercased()
-            .replacingOccurrences(of: "\u{2019}", with: "'")
-            .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") })
-            .map { $0.replacingOccurrences(of: "'", with: "") }
-            .filter { !$0.isEmpty }
+        PlanHash.tokens(text, language)
     }
 
     /// Each n-gram and the index of its last occurrence.

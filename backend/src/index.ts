@@ -8,6 +8,8 @@
  *   3. POST /v1/analyze (Bearer)     → sound analysis for new story text
  *      POST /v1/analyze-page (Bearer) → sound cues for a photographed page (text, picture)
  *      POST /v1/book/overview (Bearer) → who and what a whole book is about, in sounds
+ *      GET  /v1/books/<isbn>?language= (Bearer) → a book's shared sound plan (hashes, no text)
+ *      POST /v1/books/<isbn>/pages (Bearer) → analyze a page and add it to the shared plan
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
  *      GET  /v1/sounds/<file> (Bearer) → audio file from the library
  *
@@ -20,7 +22,8 @@ import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
 import { overviewWithOpenAI, parseOverviewRequest } from "./book";
-import { analyzePageWithOpenAI, parsePageRequest } from "./page";
+import { analyzePageWithOpenAI, parsePageRequest, type PageRequest } from "./page";
+import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 
@@ -55,6 +58,8 @@ export interface Env {
   SOUNDS?: ObjectStore;
   /** D1 database counting sounds stories asked for that the library lacks. Optional. */
   GAPS?: GapDatabase;
+  /** D1 database of shared book plans by ISBN. Optional: without it nothing is shared. */
+  BOOKS?: BookDatabase;
 }
 
 export interface RequestOptions {
@@ -177,6 +182,22 @@ export async function handleRequest(request: Request, env: Env, options: Request
     const file = decodeURIComponent(pathname.slice("/v1/sounds/".length));
     if (!FILE_PATTERN.test(file)) return error(404, "not found");
     return serveSound(file, env);
+  }
+  const bookPath = pathname.match(/^\/v1\/books\/(\d{13})(\/pages)?$/);
+  if (bookPath && request.method === "GET" && !bookPath[2]) {
+    const session = await sessionFrom(request, env);
+    if (!session) return error(401, "session invalid or expired");
+    if (!(await env.SOUNDS_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+    const language = bookLanguage(new URL(request.url).searchParams.get("language"));
+    if (!isValidISBN(bookPath[1]) || !language) return error(400, "a valid ISBN and language are required");
+    if (!env.BOOKS) return error(404, "not found");
+    try {
+      const book = await loadSharedBook(env.BOOKS, bookPath[1], language);
+      return book ? json(book) : error(404, "not found");
+    } catch (e) {
+      console.warn("shared book lookup failed", e instanceof Error ? e.message : e);
+      return error(404, "not found");
+    }
   }
   if (request.method !== "POST") return error(404, "not found");
 
@@ -307,17 +328,22 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!session) return error(401, "session invalid or expired");
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
 
-      const overviewRequest = parseOverviewRequest(await readJson(request, MAX_BOOK_BODY_BYTES));
+      const body = await readJson(request, MAX_BOOK_BODY_BYTES);
+      const overviewRequest = parseOverviewRequest(body);
       if (!overviewRequest) return error(400, "pages are required");
+      const isbn = typeof body?.isbn === "string" && isValidISBN(body.isbn) ? body.isbn : null;
+      const language = bookLanguage(body?.language);
 
       try {
-        return json(
-          await overviewWithOpenAI(overviewRequest, {
-            apiKey: env.OPENAI_API_KEY,
-            model: bookModel(env),
-            catalog: await currentCatalog(env),
-          }),
-        );
+        const overview = await overviewWithOpenAI(overviewRequest, {
+          apiKey: env.OPENAI_API_KEY,
+          model: bookModel(env),
+          catalog: await currentCatalog(env),
+        });
+        if (isbn && language && env.BOOKS) {
+          await background(options, saveOverview(env.BOOKS, isbn, language, overview), "overview");
+        }
+        return json(overview);
       } catch (e) {
         if (e instanceof UpstreamError) {
           console.warn(`overview failed: ${e.message}`);
@@ -327,9 +353,54 @@ export async function handleRequest(request: Request, env: Env, options: Request
       }
     }
 
-    default:
-      return error(404, "not found");
+    default: {
+      if (!bookPath?.[2]) return error(404, "not found");
+      // POST /v1/books/<isbn>/pages: a page analyzed as usual, then added to
+      // the book's shared plan.
+      const session = await sessionFrom(request, env);
+      if (!session) return error(401, "session invalid or expired");
+      if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+      const body = await readJson(request, MAX_PAGE_BODY_BYTES);
+      const language = bookLanguage(body?.language);
+      const pageRequest: PageRequest | null = parsePageRequest(body);
+      if (!isValidISBN(bookPath[1]) || !language || !pageRequest?.pageNumber) {
+        return error(400, "a valid ISBN, language, page number and text or image are required");
+      }
+      try {
+        const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
+          apiKey: env.OPENAI_API_KEY,
+          model: bookModel(env),
+          catalog: await currentCatalog(env),
+        });
+        await logMissing(env, options, missing, session.sub);
+        if (env.BOOKS) {
+          await background(
+            options,
+            savePage(env.BOOKS, bookPath[1], language, pageRequest.pageNumber, pageRequest.text, { ...result, missing }),
+            "shared page",
+          );
+        }
+        return json(result);
+      } catch (e) {
+        if (e instanceof UpstreamError) {
+          console.warn(`page analysis failed: ${e.message}`);
+          return error(e.status, e.message);
+        }
+        throw e;
+      }
+    }
   }
+}
+
+function bookLanguage(value: unknown): BookLanguage | null {
+  return value === "en" || value === "zh" ? value : null;
+}
+
+/** Storage that shouldn't hold up or fail the response. */
+async function background(options: RequestOptions, work: Promise<unknown>, label: string) {
+  const guarded = work.catch((e) => console.warn(`${label} not saved`, e instanceof Error ? e.message : e));
+  if (options.waitUntil) options.waitUntil(guarded);
+  else await guarded;
 }
 
 function bookModel(env: Env): string {

@@ -93,6 +93,7 @@ struct ContentView: View {
                     pages: viewModel.bookPages,
                     understandingBook: viewModel.isUnderstandingBook,
                     downloads: viewModel.bookDownloads,
+                    isbn: viewModel.bookISBN,
                     onBack: backFromBook,
                     onAddPages: { scan(.morePages) },
                     onRetake: { scan(.retake(page: $0)) },

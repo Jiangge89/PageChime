@@ -69,8 +69,8 @@ struct SettingsView: View {
                     Text(copy("Photographing the book", "拍书"))
                 } footer: {
                     Text(copy(
-                        "A small copy of each page photo is sent through the PageChime server to OpenAI, so sounds can come from the pictures too (rain that's drawn but not written). Neither keeps it. Turn this off to send only the words read on this phone.",
-                        "每页照片的缩小版会经 PageChime 服务器发给 OpenAI 分析，这样图里画了但字里没写的声音（比如下雨）也能配上。两边都不保存。关掉后只发送手机上识别出的文字。"
+                        "A small copy of each page photo is sent through the PageChime server to OpenAI, so sounds can come from the pictures too (rain that's drawn but not written). Neither keeps it. Turn this off to send only the words read on this phone.\n\nIf you photograph the barcode on the back, the book's sound plan is shared by its ISBN so the next family gets it ready-made: only which sounds go where, with the words as unreadable hashes. Never the text or the photos.",
+                        "每页照片的缩小版会经 PageChime 服务器发给 OpenAI 分析，这样图里画了但字里没写的声音（比如下雨）也能配上。两边都不保存。关掉后只发送手机上识别出的文字。\n\n如果拍了封底条码，这本书的音效方案会按 ISBN 分享，下一个拍这本书的家庭可以直接用：只有哪里配什么音效，触发词只存不可读的哈希，不存文字和照片。"
                     ))
                 }
                 .listRowBackground(Theme.surface)

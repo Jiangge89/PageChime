@@ -113,6 +113,8 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var shelf: [StoredBook] = []
     /// The open book's place on the shelf.
     @Published private(set) var openBookID: UUID?
+    /// The open book's ISBN, from its barcode.
+    @Published private(set) var bookISBN: String?
     /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
@@ -208,7 +210,8 @@ final class ReadingSessionViewModel: ObservableObject {
         prefetcher: SoundPrefetching? = SoundLibrary.shared,
         pageAnalyzer: PageAnalyzing? = Backend.shared == nil ? nil : BackendSoundMatcher(),
         textRecognizer: PageTextRecognizing = VisionTextRecognizer(),
-        bookStore: BookStore? = .shared
+        bookStore: BookStore? = .shared,
+        barcodeReader: BarcodeReading = VisionBarcodeReader()
     ) {
         self.bookStore = bookStore
         self.speechService = speechService
@@ -219,7 +222,9 @@ final class ReadingSessionViewModel: ObservableObject {
         self.catalog = catalog
         self.prefetcher = prefetcher
         self.pageAnalyzer = pageAnalyzer
-        self.bookPreparer = BookPreparer(textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog)
+        self.bookPreparer = BookPreparer(
+            textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog, barcodeReader: barcodeReader
+        )
         setupCallbacks()
         setupBookCallbacks()
         shelf = bookStore?.all() ?? []
@@ -321,7 +326,9 @@ final class ReadingSessionViewModel: ObservableObject {
                 if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
             }
         }
-        let work = bookPreparer.append(images)
+        let pagePhotos = await bookPreparer.separateBarcodes(images)
+        bookISBN = bookPreparer.isbn
+        let work = bookPreparer.append(pagePhotos)
         tracker = PageTracker(pages: bookPages.map(\.text), language: language)
         showPage(1)
         await bookPreparer.prepare(work, language: language)
@@ -329,7 +336,9 @@ final class ReadingSessionViewModel: ObservableObject {
 
     /// Photos of further pages, added to the end of the book.
     func addPages(_ images: [UIImage]) async {
-        await bookPreparer.add(images, language: language)
+        let pagePhotos = await bookPreparer.separateBarcodes(images)
+        bookISBN = bookPreparer.isbn
+        await bookPreparer.add(pagePhotos, language: language)
     }
 
     /// A new photo of one page.
@@ -397,7 +406,8 @@ final class ReadingSessionViewModel: ObservableObject {
         beginStory()
         openBookID = id
         bookCreatedAt = book.createdAt
-        bookPreparer.load(pages: book.pages, overview: book.overview)
+        bookPreparer.load(pages: book.pages, overview: book.overview, isbn: book.isbn)
+        bookISBN = book.isbn
         savedPages = bookPages
         tracker = PageTracker(pages: bookPages.map(\.text), language: language)
         showPage(1)
@@ -433,6 +443,7 @@ final class ReadingSessionViewModel: ObservableObject {
         )
         book.pages = bookPages
         book.overview = bookPreparer.overview
+        book.isbn = bookPreparer.isbn
         book.language = language
         if !book.titleIsCustom { book.title = StoredBook.title(from: bookPages, language: language, date: book.createdAt) }
         bookStore.save(book)
@@ -450,6 +461,7 @@ final class ReadingSessionViewModel: ObservableObject {
     func closeBook() {
         bookPreparer.reset()
         openBookID = nil
+        bookISBN = nil
         bookCreatedAt = nil
         savedPages = []
         bookDownloads = nil

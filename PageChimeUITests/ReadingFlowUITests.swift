@@ -21,7 +21,7 @@ final class ReadingFlowUITests: XCTestCase {
     }
 
     private func launch(
-        onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil
+        onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil, isbn: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
@@ -29,6 +29,7 @@ final class ReadingFlowUITests: XCTestCase {
         if let speech { app.launchEnvironment["UITEST_SPEECH"] = speech }
         if let backendURL { app.launchEnvironment["UITEST_BACKEND_URL"] = backendURL }
         if !pages.isEmpty { app.launchEnvironment["UITEST_PAGES"] = pages.joined(separator: "||") }
+        if let isbn { app.launchEnvironment["UITEST_ISBN"] = isbn }
         app.launch()
         return app
     }
@@ -226,6 +227,45 @@ final class ReadingFlowUITests: XCTestCase {
         waitFor(app.descendants(matching: .any)["pageNumber"].firstMatch, label: "Page 1 of 2", timeout: 10)
         app.buttons["Stop reading"].tap()
         XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+    }
+
+    func testASecondFamilyGetsTheBookReadyMadeByISBN() throws {
+        try requireLiveBackend()
+        // A fresh ISBN each run, so the server has no plan for it yet.
+        var digits = [9, 7, 8] + (0..<9).map { _ in Int.random(in: 0...9) }
+        let sum = digits.enumerated().reduce(0) { $0 + $1.element * ($1.offset % 2 == 0 ? 1 : 3) }
+        digits.append((10 - sum % 10) % 10)
+        let isbn = digits.map(String.init).joined()
+
+        // The first family: the barcode is found, the pages are analyzed and shared.
+        var app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
+        app.buttons["Photograph the book"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        waitFor(progress, label: "2 pages ready", timeout: 60)
+        let isbnLine = app.staticTexts["bookISBN"]
+        XCTAssertTrue(isbnLine.waitForExistence(timeout: 5))
+        XCTAssertTrue(isbnLine.label.contains(isbn) && isbnLine.label.contains("next family"), isbnLine.label)
+        app.terminate()
+
+        // Another family (a fresh install) photographs the same book.
+        app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
+        app.buttons["Photograph the book"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["bookProgress"].waitForExistence(timeout: 10))
+        waitFor(app.descendants(matching: .any)["bookProgress"], label: "2 pages ready", timeout: 30)
+        let shared = app.staticTexts["bookISBN"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 5))
+        XCTAssertTrue(shared.label.contains("2 of 2 pages ready-made"), shared.label)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "shared plan"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        app.buttons["Start reading"].tap()
+        let cues = app.descendants(matching: .any)["pageProgress"]
+        waitFor(cues, label: "of", timeout: 10)
+        XCTAssertFalse(cues.label.hasPrefix("0 of 0"), "The shared plan's cues are armed: \(cues.label)")
+        app.buttons["Stop reading"].tap()
     }
 
     func testChineseReading() {

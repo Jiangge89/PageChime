@@ -12,6 +12,11 @@ final class BookPreparer {
     private(set) var overview: BookOverview?
     /// The whole-book overview is being worked out.
     private(set) var isUnderstandingBook = false
+    /// From the barcode on the back cover, if it was photographed.
+    private(set) var isbn: String?
+    /// Another family's plan for this book, once looked up.
+    private var sharedPlan: SharedBookPlan?
+    private var lookedUpSharedPlan = false
     /// Called after every change to `pages` or the overview.
     var onChange: (([BookPage]) -> Void)?
     /// Called when the book has been looked over.
@@ -28,6 +33,7 @@ final class BookPreparer {
     private let textRecognizer: PageTextRecognizing
     private let pageAnalyzer: PageAnalyzing?
     private let catalog: SoundCatalogProviding
+    private let barcodeReader: BarcodeReading
     /// Small JPEGs of the pages, by page number, kept for retries.
     private var pictures: [Int: Data] = [:]
     /// Bumped when the book is closed, so late results are dropped.
@@ -40,7 +46,11 @@ final class BookPreparer {
     private let contextLength = 300
     private let nextPageLength = 200
 
-    init(textRecognizer: PageTextRecognizing, pageAnalyzer: PageAnalyzing?, catalog: SoundCatalogProviding) {
+    init(
+        textRecognizer: PageTextRecognizing, pageAnalyzer: PageAnalyzing?, catalog: SoundCatalogProviding,
+        barcodeReader: BarcodeReading = VisionBarcodeReader()
+    ) {
+        self.barcodeReader = barcodeReader
         self.textRecognizer = textRecognizer
         self.pageAnalyzer = pageAnalyzer
         self.catalog = catalog
@@ -48,6 +58,20 @@ final class BookPreparer {
 
     /// Photos waiting to be read, by page number.
     typealias Work = [(number: Int, image: UIImage)]
+
+    /// Takes out photos of the ISBN barcode (they aren't pages) and
+    /// remembers the ISBN.
+    func separateBarcodes(_ images: [UIImage]) async -> [UIImage] {
+        var pages: [UIImage] = []
+        for image in images {
+            if let found = await barcodeReader.isbn(in: image) {
+                if isbn == nil { isbn = found }
+            } else {
+                pages.append(image)
+            }
+        }
+        return pages
+    }
 
     /// Adds photos to the end of the book; `prepare` then reads them.
     func append(_ images: [UIImage]) -> Work {
@@ -79,9 +103,12 @@ final class BookPreparer {
     }
 
     /// A book from the shelf, already prepared: no photos, no analysis.
-    func load(pages stored: [BookPage], overview stored2: BookOverview?) {
+    func load(pages stored: [BookPage], overview stored2: BookOverview?, isbn storedISBN: String? = nil) {
         generation += 1
         pictures = [:]
+        isbn = storedISBN
+        sharedPlan = nil
+        lookedUpSharedPlan = false
         overview = stored2
         isUnderstandingBook = false
         // The photos weren't kept, so a page can only be retried from its text.
@@ -99,6 +126,9 @@ final class BookPreparer {
         pages = []
         pictures = [:]
         overview = nil
+        isbn = nil
+        sharedPlan = nil
+        lookedUpSharedPlan = false
         isUnderstandingBook = false
         changed()
     }
@@ -117,7 +147,10 @@ final class BookPreparer {
             await recognize(number, image: image, language: language, withPicture: withPictures, generation: generation)
         }
         guard generation == self.generation else { return }
-        if overview == nil { await understandBook(generation: generation) }
+        // Another family may have prepared this book already.
+        await useSharedPlan(for: work, language: language, generation: generation)
+        guard generation == self.generation else { return }
+        if overview == nil { await understandBook(language: language, generation: generation) }
 
         await withTaskGroup(of: Void.self) { group in
             var running = 0
@@ -158,14 +191,14 @@ final class BookPreparer {
 
     /// Looks over the whole book once, so each page is analyzed knowing the
     /// story. Without it pages are still analyzed, just on their own.
-    private func understandBook(generation: Int) async {
+    private func understandBook(language: ReadingLanguage, generation: Int) async {
         guard let pageAnalyzer else { return }
         let texts = pages.map(\.text)
         guard texts.contains(where: { $0.count >= 3 }) else { return }
         isUnderstandingBook = true
         changed()
         let started = currentTime()
-        let result = try? await pageAnalyzer.overview(of: texts)
+        let result = try? await pageAnalyzer.overview(of: texts, isbn: isbn, language: language)
         guard generation == self.generation else { return }
         isUnderstandingBook = false
         if let result {
@@ -185,7 +218,9 @@ final class BookPreparer {
             next: pages.indices.contains(number) ? String(pages[number].text.prefix(nextPageLength)) : "",
             overview: overview?.brief ?? "",
             pageNumber: number,
-            picture: picture
+            picture: picture,
+            isbn: isbn,
+            language: language
         )
         update(number, generation) { $0.status = .analyzing }
 
@@ -198,18 +233,7 @@ final class BookPreparer {
             let analysis = try await pageAnalyzer.analyzePage(request)
             // The page may have been retaken meanwhile.
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
-            let known = { (id: String) in self.catalog.info(for: id) != nil }
-            update(number, generation) { page in
-                page.cues = analysis.cues.compactMap { match in
-                    guard let info = self.catalog.info(for: match.id) else { return nil }
-                    return BookPage.Cue(soundID: match.id, trigger: match.trigger, isAmbience: info.isAmbience, type: info.type)
-                }
-                page.ambience = analysis.ambience?.filter { self.catalog.info(for: $0)?.isAmbience == true }
-                page.upcoming = analysis.upcoming.filter(known)
-                page.elements = analysis.elements.filter { known($0) && self.catalog.info(for: $0)?.isAmbience == false }
-                page.arrival = page.hasWords ? nil : analysis.arrival.flatMap { known($0) ? $0 : nil }
-                page.status = .ready
-            }
+            apply(analysis, to: number, shared: false, generation: generation)
             onPageReady?(pages[number - 1], Int(currentTime().timeIntervalSince(started) * 1000))
         } catch {
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
@@ -217,6 +241,47 @@ final class BookPreparer {
                 $0.status = .failed(language == .chinese ? "这一页的音效没能准备好" : "Couldn't find this page's sounds")
             }
             onPageFailed?(pages[number - 1], error)
+        }
+    }
+
+    private func apply(_ analysis: PageAnalysis, to number: Int, shared: Bool, generation: Int) {
+        let known = { (id: String) in self.catalog.info(for: id) != nil }
+        update(number, generation) { page in
+            page.cues = analysis.cues.compactMap { match in
+                guard let info = self.catalog.info(for: match.id) else { return nil }
+                return BookPage.Cue(soundID: match.id, trigger: match.trigger, isAmbience: info.isAmbience, type: info.type)
+            }
+            page.ambience = analysis.ambience?.filter { self.catalog.info(for: $0)?.isAmbience == true }
+            page.upcoming = analysis.upcoming.filter(known)
+            page.elements = analysis.elements.filter { known($0) && self.catalog.info(for: $0)?.isAmbience == false }
+            page.arrival = page.hasWords ? nil : analysis.arrival.flatMap { known($0) ? $0 : nil }
+            page.isShared = shared
+            page.status = .ready
+        }
+    }
+
+    /// Pages that match another family's plan for this book take it as is;
+    /// the rest are analyzed (and fill the shared plan's gaps).
+    private func useSharedPlan(for work: Work, language: ReadingLanguage, generation: Int) async {
+        guard let isbn, let pageAnalyzer else { return }
+        if !lookedUpSharedPlan {
+            lookedUpSharedPlan = true
+            sharedPlan = try? await pageAnalyzer.sharedPlan(isbn: isbn, language: language)
+        }
+        guard generation == self.generation, let plan = sharedPlan else { return }
+        if overview == nil, let shared = plan.overview {
+            overview = BookOverview(brief: shared.brief, sounds: shared.sounds.filter { catalog.info(for: $0) != nil })
+            onOverview?(overview!, 0)
+        }
+        let matches = plan.match(pages, language: language)
+        for (number, _) in work {
+            guard pages.indices.contains(number - 1), pages[number - 1].status == .waiting, let shared = matches[number] else { continue }
+            let analysis = plan.analysis(of: shared, text: pages[number - 1].text, language: language)
+            // This photo's text should have most of the plan's phrases;
+            // otherwise it's read differently, and analyzed afresh.
+            guard analysis.cues.count * 2 >= shared.cues.count else { continue }
+            apply(analysis, to: number, shared: true, generation: generation)
+            onPageReady?(pages[number - 1], 0)
         }
     }
 

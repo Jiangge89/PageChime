@@ -45,6 +45,10 @@ struct PageAnalysisRequest: Equatable {
     var pageNumber: Int?
     /// A small JPEG of the page, when pictures are analyzed.
     var picture: Data?
+    /// The book's ISBN, if its barcode was photographed: the page is then
+    /// added to the book's shared plan.
+    var isbn: String?
+    var language: ReadingLanguage = .english
 }
 
 /// Who and what the whole book is about, in sounds.
@@ -59,6 +63,18 @@ protocol PageAnalyzing: AnyObject {
     func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis
     /// The whole book from every page's text (no pictures).
     func overview(of pages: [String]) async throws -> BookOverview
+    /// The same, kept with the book's shared plan when it has an ISBN.
+    func overview(of pages: [String], isbn: String?, language: ReadingLanguage) async throws -> BookOverview
+    /// Another family's plan for this book, or nil if there's none yet.
+    func sharedPlan(isbn: String, language: ReadingLanguage) async throws -> SharedBookPlan?
+}
+
+extension PageAnalyzing {
+    func overview(of pages: [String], isbn: String?, language: ReadingLanguage) async throws -> BookOverview {
+        try await overview(of: pages)
+    }
+
+    func sharedPlan(isbn: String, language: ReadingLanguage) async throws -> SharedBookPlan? { nil }
 }
 
 protocol SoundMatching: AnyObject {

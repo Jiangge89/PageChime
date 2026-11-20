@@ -1,0 +1,293 @@
+/**
+ * Shared book plans: once one family has photographed a book with a barcode,
+ * its sound plan is kept here by ISBN, so the next family photographing the
+ * same edition gets it ready-made, and only pages that don't match are
+ * analyzed again (and filled in).
+ *
+ * The book's text is never stored. Each page is kept as:
+ *   - a fingerprint: 32-bit hashes of its word pairs (Chinese: 3-character
+ *     runs), to tell whether another family's photo is the same page;
+ *   - its sound plan, with each cue's trigger phrase as a hash plus its
+ *     length and rough position, so a family with the page's text can find
+ *     the phrase again, and nobody can read it back.
+ * Hashes aren't encryption: someone holding the text could test guesses.
+ * But nothing stored here can be read as the book.
+ */
+import type { PageAnalysis } from "./page";
+
+export const PLAN_VERSION = 1;
+const MAX_FINGERPRINT = 600;
+const MAX_SHARED_PAGES = 80;
+
+export type BookLanguage = "en" | "zh";
+
+/** Subset of a D1 database we use. */
+export interface BookDatabase {
+  prepare(query: string): BookStatement;
+}
+
+export interface BookStatement {
+  bind(...values: unknown[]): BookStatement;
+  run(): Promise<{ meta: { changes?: number } }>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+}
+
+export interface SharedCue {
+  id: string;
+  /** FNV-1a of the trigger's words joined by spaces. */
+  hash: number;
+  /** Words (Chinese: characters) in the trigger. */
+  len: number;
+  /** Where on the page it starts, 0...1. */
+  pos: number;
+}
+
+export interface SharedPage {
+  position: number;
+  fingerprint: number[];
+  hasText: boolean;
+  cues: SharedCue[];
+  ambience: string[] | null;
+  elements: string[];
+  arrival: string | null;
+  upcoming: string[];
+  /** Families whose photo of this page matched it. */
+  matches: number;
+}
+
+export interface SharedBook {
+  isbn: string;
+  language: BookLanguage;
+  overview: { brief: string; sounds: string[] } | null;
+  pages: SharedPage[];
+}
+
+// MARK: - Text, the same way the app does it (PlanHash.swift)
+
+/** Words (Chinese: characters), lowercased, letters and digits only. */
+export function tokens(text: string, language: BookLanguage): string[] {
+  const lower = text.toLowerCase();
+  if (language === "zh") return [...lower].filter((c) => /[\p{L}\p{N}]/u.test(c));
+  return lower
+    .replace(/’/g, "'")
+    .split(/[^\p{L}\p{N}']+/u)
+    .map((w) => w.replace(/'/g, ""))
+    .filter((w) => w.length > 0);
+}
+
+/** 32-bit FNV-1a of the UTF-8 bytes. */
+export function fnv1a(text: string): number {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+export function gramSize(language: BookLanguage): number {
+  return language === "zh" ? 3 : 2;
+}
+
+/** Sorted, distinct hashes of the page's word pairs (Chinese: 3-character runs). */
+export function fingerprint(text: string, language: BookLanguage): number[] {
+  const words = tokens(text, language);
+  const n = gramSize(language);
+  const hashes = new Set<number>();
+  for (let i = 0; i + n <= words.length; i++) hashes.add(fnv1a(words.slice(i, i + n).join(" ")));
+  return [...hashes].sort((a, b) => a - b).slice(0, MAX_FINGERPRINT);
+}
+
+/** Share of the smaller fingerprint found in the other. */
+export function similarity(a: number[], b: number[]): number {
+  if (a.length === 0 || b.length === 0) return 0;
+  const set = new Set(a);
+  const shared = b.filter((h) => set.has(h)).length;
+  return shared / Math.min(a.length, b.length);
+}
+
+export const SAME_PAGE = 0.6;
+
+/** The page's cues with their phrases hashed. */
+export function hashCues(analysis: PageAnalysis, text: string, language: BookLanguage): SharedCue[] {
+  const words = tokens(text, language);
+  return analysis.cues.flatMap((cue) => {
+    const phrase = tokens(cue.trigger, language);
+    if (phrase.length === 0) return [];
+    const joined = phrase.join(" ");
+    let start = -1;
+    for (let i = 0; i + phrase.length <= words.length; i++) {
+      if (words.slice(i, i + phrase.length).join(" ") === joined) {
+        start = i;
+        break;
+      }
+    }
+    // Trigger phrases are checked against the page; one that spans OCR
+    // noise may not tokenize the same way, and can't be found again.
+    if (start < 0) return [];
+    const pos = words.length > 1 ? Math.round((start / (words.length - 1)) * 100) / 100 : 0;
+    return [{ id: cue.id, hash: fnv1a(joined), len: phrase.length, pos }];
+  });
+}
+
+export function isValidISBN(isbn: string): boolean {
+  if (!/^97[89]\d{10}$/.test(isbn)) return false;
+  const digits = [...isbn].map(Number);
+  const sum = digits.slice(0, 12).reduce((total, d, i) => total + d * (i % 2 === 0 ? 1 : 3), 0);
+  return (10 - (sum % 10)) % 10 === digits[12];
+}
+
+// MARK: - Storage
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS books (
+    isbn TEXT NOT NULL,
+    language TEXT NOT NULL,
+    overview TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (isbn, language)
+  )`,
+  `CREATE TABLE IF NOT EXISTS book_pages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    isbn TEXT NOT NULL,
+    language TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    has_text INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    matches INTEGER NOT NULL,
+    plan_version INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS book_pages_book ON book_pages (isbn, language)`,
+];
+
+const schemaReady = new WeakMap<BookDatabase, Promise<void>>();
+
+function ensureSchema(db: BookDatabase): Promise<void> {
+  let ready = schemaReady.get(db);
+  if (!ready) {
+    ready = (async () => {
+      for (const statement of SCHEMA) await db.prepare(statement).run();
+    })();
+    ready.catch(() => schemaReady.delete(db));
+    schemaReady.set(db, ready);
+  }
+  return ready;
+}
+
+interface PageRow {
+  id: number;
+  position: number;
+  has_text: number;
+  fingerprint: string;
+  plan: string;
+  matches: number;
+}
+
+type StoredPlan = Pick<SharedPage, "cues" | "ambience" | "elements" | "arrival" | "upcoming">;
+
+async function pageRows(db: BookDatabase, isbn: string, language: BookLanguage): Promise<PageRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, position, has_text, fingerprint, plan, matches FROM book_pages
+       WHERE isbn = ?1 AND language = ?2 AND plan_version = ?3 ORDER BY position, id LIMIT ${MAX_SHARED_PAGES}`,
+    )
+    .bind(isbn, language, PLAN_VERSION)
+    .all<PageRow>();
+  return results;
+}
+
+export async function loadSharedBook(db: BookDatabase, isbn: string, language: BookLanguage): Promise<SharedBook | null> {
+  await ensureSchema(db);
+  const rows = await pageRows(db, isbn, language);
+  if (rows.length === 0) return null;
+  const { results } = await db
+    .prepare("SELECT overview FROM books WHERE isbn = ?1 AND language = ?2")
+    .bind(isbn, language)
+    .all<{ overview: string | null }>();
+  const overview = results[0]?.overview ? (JSON.parse(results[0].overview) as SharedBook["overview"]) : null;
+  return {
+    isbn,
+    language,
+    overview,
+    pages: rows.map((row) => ({
+      position: row.position,
+      fingerprint: JSON.parse(row.fingerprint) as number[],
+      hasText: row.has_text === 1,
+      matches: row.matches,
+      ...(JSON.parse(row.plan) as StoredPlan),
+    })),
+  };
+}
+
+export async function saveOverview(
+  db: BookDatabase,
+  isbn: string,
+  language: BookLanguage,
+  overview: { brief: string; sounds: string[] },
+  now = new Date(),
+): Promise<void> {
+  await ensureSchema(db);
+  const timestamp = now.toISOString();
+  // The first family's overview stays; it's what their pages were analyzed with.
+  await db
+    .prepare(
+      `INSERT INTO books (isbn, language, overview, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)
+       ON CONFLICT (isbn, language) DO UPDATE SET overview = COALESCE(books.overview, ?3), updated_at = ?4`,
+    )
+    .bind(isbn, language, JSON.stringify(overview), timestamp)
+    .run();
+}
+
+/**
+ * Adds an analyzed page to the book's shared plan: a page already there
+ * (same fingerprint; for a page of pictures only, same place) counts one more
+ * family; a new page fills a gap.
+ */
+export async function savePage(
+  db: BookDatabase,
+  isbn: string,
+  language: BookLanguage,
+  position: number,
+  text: string,
+  analysis: PageAnalysis,
+  now = new Date(),
+): Promise<"added" | "matched"> {
+  await ensureSchema(db);
+  const print = fingerprint(text, language);
+  const hasText = print.length >= 2;
+  const rows = await pageRows(db, isbn, language);
+  const same = rows.find((row) =>
+    hasText ? similarity(JSON.parse(row.fingerprint), print) >= SAME_PAGE : row.has_text === 0 && row.position === position,
+  );
+  const timestamp = now.toISOString();
+  await db
+    .prepare(
+      `INSERT INTO books (isbn, language, overview, created_at, updated_at) VALUES (?1, ?2, NULL, ?3, ?3)
+       ON CONFLICT (isbn, language) DO UPDATE SET updated_at = ?3`,
+    )
+    .bind(isbn, language, timestamp)
+    .run();
+  if (same) {
+    await db.prepare("UPDATE book_pages SET matches = matches + 1 WHERE id = ?1").bind(same.id).run();
+    return "matched";
+  }
+  if (rows.length >= MAX_SHARED_PAGES) return "matched";
+  const plan: StoredPlan = {
+    cues: hashCues(analysis, text, language),
+    ambience: analysis.ambience,
+    elements: analysis.elements,
+    arrival: analysis.arrival,
+    upcoming: analysis.upcoming,
+  };
+  await db
+    .prepare(
+      `INSERT INTO book_pages (isbn, language, position, has_text, fingerprint, plan, matches, plan_version, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8)`,
+    )
+    .bind(isbn, language, position, hasText ? 1 : 0, JSON.stringify(print), JSON.stringify(plan), PLAN_VERSION, timestamp)
+    .run();
+  return "added";
+}

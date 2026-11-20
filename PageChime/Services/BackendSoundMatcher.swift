@@ -29,21 +29,47 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         if !request.overview.isEmpty { body["overview"] = request.overview }
         if let number = request.pageNumber { body["pageNumber"] = number }
         if let picture = request.picture { body["image"] = picture.base64EncodedString() }
+        // With an ISBN the page also goes into the book's shared plan.
+        var path = "/v1/analyze-page"
+        if let isbn = request.isbn, ISBN.isValid(isbn), request.pageNumber != nil {
+            path = "/v1/books/\(isbn)/pages"
+            body["language"] = request.language.rawValue
+        }
         let (status, json) = try await backend.authorized { token in
-            try await backend.pages.post("/v1/analyze-page", body: body, bearer: token)
+            try await backend.pages.post(path, body: body, bearer: token)
         }
         guard status == 200 else { throw BackendError.http(status) }
         return Self.parsePage(json)
     }
 
     func overview(of pages: [String]) async throws -> BookOverview {
+        try await overview(of: pages, isbn: nil, language: .english)
+    }
+
+    func overview(of pages: [String], isbn: String?, language: ReadingLanguage) async throws -> BookOverview {
         guard let backend else { throw BackendError.notConfigured }
 
+        var body: [String: Any] = ["pages": pages]
+        if let isbn {
+            body["isbn"] = isbn
+            body["language"] = language.rawValue
+        }
         let (status, json) = try await backend.authorized { token in
-            try await backend.pages.post("/v1/book/overview", body: ["pages": pages], bearer: token)
+            try await backend.pages.post("/v1/book/overview", body: body, bearer: token)
         }
         guard status == 200 else { throw BackendError.http(status) }
         return BookOverview(brief: json["brief"] as? String ?? "", sounds: json["sounds"] as? [String] ?? [])
+    }
+
+    func sharedPlan(isbn: String, language: ReadingLanguage) async throws -> SharedBookPlan? {
+        guard let backend else { throw BackendError.notConfigured }
+        guard ISBN.isValid(isbn) else { return nil }
+        let (status, result) = try await backend.authorized { token in
+            try await backend.pages.get("/v1/books/\(isbn)?language=\(language.rawValue)", bearer: token)
+        }
+        if status == 404 { return nil }
+        guard status == 200 else { throw BackendError.http(status) }
+        return try JSONDecoder().decode(SharedBookPlan.self, from: result.data)
     }
 
     static func parsePage(_ json: [String: Any]) -> PageAnalysis {

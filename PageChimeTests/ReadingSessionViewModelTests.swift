@@ -35,7 +35,8 @@ final class ReadingSessionViewModelTests: XCTestCase {
             prefetcher: prefetcher,
             pageAnalyzer: pages,
             textRecognizer: recognizer,
-            bookStore: bookStore
+            bookStore: bookStore,
+            barcodeReader: RenderedBarcodeReader()
         )
         viewModel.currentTime = { [unowned self] in self.now }
 
@@ -624,6 +625,45 @@ final class ReadingSessionViewModelTests: XCTestCase {
         viewModel.endStory()
     }
 
+    // MARK: - Shared plans
+
+    func testABookWithABarcodeUsesTheSharedPlanAndAnalyzesOnlyPagesItLacks() async throws {
+        addCloudWolfAndCave()
+        let isbn = "9780306406157"
+        let first = "Once upon a time a little wolf lived in the woods. Every night the wolf howled at the moon."
+        let missing = "One day the wolf walked into the dark cave and sat down by the water."
+        pages.shared = SharedBookPlan(isbn: isbn, overview: .init(brief: "Characters: wolf (wolf_howl).", sounds: ["wolf_howl"]), pages: [
+            SharedBookPlan.Page(
+                position: 1, fingerprint: Array(PlanHash.fingerprint(first, .english)), hasText: true,
+                cues: [.init(id: "wolf_howl", hash: PlanHash.fnv1a("the wolf howled at the moon"), len: 6, pos: 0.7)],
+                ambience: ["forest_ambience"], elements: [], arrival: nil, upcoming: [], matches: 3
+            ),
+        ])
+        recognizer.texts = [first, missing]
+        let barcode = try XCTUnwrap(UITestHooks.renderBarcode(isbn))
+        await viewModel.prepareBook([Self.photo(), Self.photo(), barcode])
+
+        XCTAssertEqual(viewModel.bookISBN, isbn)
+        XCTAssertEqual(viewModel.bookPages.count, 2, "The barcode photo isn't a page")
+        XCTAssertEqual(pages.sharedLookups, [isbn])
+        XCTAssertTrue(viewModel.bookPages[0].isShared)
+        XCTAssertEqual(viewModel.bookPages[0].cues.map(\.trigger), ["the wolf howled at the moon"])
+        XCTAssertEqual(viewModel.bookPages[0].ambience, ["forest_ambience"])
+        XCTAssertEqual(pages.requests.map(\.text), [missing], "Only the page the plan lacks is analyzed")
+        XCTAssertEqual(pages.requests.first?.isbn, isbn, "…and it goes into the shared plan")
+        XCTAssertTrue(pages.overviewPages.isEmpty, "The shared overview is used")
+        XCTAssertEqual(pages.requests.first?.overview, "Characters: wolf (wolf_howl).")
+        XCTAssertEqual(viewModel.shelf.first?.isbn, isbn)
+
+        llm.close()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(first, after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
+        viewModel.endStory()
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
         recognizer.text = "page text"
@@ -985,6 +1025,12 @@ private final class FakePageAnalyzer: PageAnalyzing {
     private(set) var maxInFlight = 0
     private(set) var requests: [PageAnalysisRequest] = []
     var overviewResult = BookOverview(brief: "", sounds: [])
+    var shared: SharedBookPlan?
+    private(set) var sharedLookups: [String] = []
+    func sharedPlan(isbn: String, language _: ReadingLanguage) async throws -> SharedBookPlan? {
+        sharedLookups.append(isbn)
+        return shared
+    }
     var overviewError: Error?
     private(set) var overviewPages: [[String]] = []
     /// When the overview was asked for, relative to page requests.

@@ -35,7 +35,43 @@ enum UITestHooks {
         let pages = pageTexts
         guard !pages.isEmpty else { return nil }
         if let page { return [renderPage(pages[min(max(page, 1), pages.count) - 1])] }
-        return pages.map(renderPage)
+        // The back cover's barcode, photographed last.
+        let barcode = (isActive ? environment["UITEST_ISBN"] : nil).flatMap(renderBarcode)
+        return pages.map(renderPage) + [barcode].compactMap { $0 }
+    }
+
+    /// An EAN-13 barcode (an ISBN) on a white back cover, for Vision to read.
+    static func renderBarcode(_ digits: String) -> UIImage? {
+        let numbers = digits.compactMap(\.wholeNumberValue)
+        guard numbers.count == 13 else { return nil }
+        let l = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
+        let g = ["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"]
+        let r = ["1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100"]
+        let parity = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"][numbers[0]]
+        var bits = "101"
+        for (index, kind) in parity.enumerated() {
+            bits += kind == "L" ? l[numbers[index + 1]] : g[numbers[index + 1]]
+        }
+        bits += "01010"
+        for digit in numbers[7...] { bits += r[digit] }
+        bits += "101"
+
+        let module: CGFloat = 8
+        let size = CGSize(width: 1240, height: 1754)
+        let width = CGFloat(bits.count) * module
+        let origin = CGPoint(x: (size.width - width) / 2, y: 1100)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setFill()
+            for (index, bit) in bits.enumerated() where bit == "1" {
+                context.fill(CGRect(x: origin.x + CGFloat(index) * module, y: origin.y, width: module, height: 360))
+            }
+            (digits as NSString).draw(
+                at: CGPoint(x: origin.x + 40, y: origin.y + 380),
+                withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 44, weight: .regular)]
+            )
+        }
     }
 
     /// Clears saved settings (onboarding, language) for a first-launch test.
@@ -61,6 +97,55 @@ enum UITestHooks {
             ]
             (text as NSString).draw(in: CGRect(x: 100, y: 120, width: size.width - 200, height: size.height - 240), withAttributes: attributes)
         }
+    }
+}
+
+/// Reads the barcodes `UITestHooks.renderBarcode` draws. The simulator has
+/// no Neural Engine, so Vision's barcode reader can't run there; tests use
+/// this in its place. Real photos go through `VisionBarcodeReader`.
+final class RenderedBarcodeReader: BarcodeReading {
+    func isbn(in image: UIImage) async -> String? {
+        guard let cgImage = image.cgImage else { return nil }
+        let width = cgImage.width, height = cgImage.height
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Scan rows across the image for a run of 95 equal modules.
+        for row in stride(from: height / 10, to: height, by: max(height / 40, 1)) {
+            let line = pixels[(row * width)..<((row + 1) * width)].map { $0 < 128 }
+            guard let start = line.firstIndex(of: true), let end = line.lastIndex(of: true) else { continue }
+            let module = Double(end - start + 1) / 95
+            guard module >= 2 else { continue }
+            let bits = (0..<95).map { line[start + Int((Double($0) + 0.5) * module)] ? "1" : "0" }.joined()
+            if let digits = Self.decode(bits), ISBN.isValid(digits) { return digits }
+        }
+        return nil
+    }
+
+    private static func decode(_ bits: String) -> String? {
+        let chars = Array(bits)
+        guard String(chars[0..<3]) == "101", String(chars[45..<50]) == "01010", String(chars[92..<95]) == "101" else { return nil }
+        let l = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
+        let g = ["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"]
+        let r = ["1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100"]
+        let parities = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]
+        var digits: [Int] = []
+        var parity = ""
+        for index in 0..<6 {
+            let code = String(chars[(3 + index * 7)..<(10 + index * 7)])
+            if let digit = l.firstIndex(of: code) { digits.append(digit); parity += "L" }
+            else if let digit = g.firstIndex(of: code) { digits.append(digit); parity += "G" }
+            else { return nil }
+        }
+        for index in 0..<6 {
+            guard let digit = r.firstIndex(of: String(chars[(50 + index * 7)..<(57 + index * 7)])) else { return nil }
+            digits.append(digit)
+        }
+        guard let first = parities.firstIndex(of: parity) else { return nil }
+        return ([first] + digits).map(String.init).joined()
     }
 }
 
@@ -143,7 +228,10 @@ extension ReadingSessionViewModel {
     @MainActor
     static func forLaunch() -> ReadingSessionViewModel {
         if let script = UITestHooks.speechScript {
-            return ReadingSessionViewModel(speechService: ScriptedSpeechRecognizer(script: script))
+            return ReadingSessionViewModel(speechService: ScriptedSpeechRecognizer(script: script), barcodeReader: RenderedBarcodeReader())
+        }
+        if UITestHooks.isActive {
+            return ReadingSessionViewModel(barcodeReader: RenderedBarcodeReader())
         }
         return ReadingSessionViewModel()
     }

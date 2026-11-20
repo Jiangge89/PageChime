@@ -50,3 +50,11 @@ database_id = "00000000-0000-0000-0000-000000000000"
 [[r2_buckets]]
 binding = "SOUNDS"
 bucket_name = "pagechime-sounds"
+
+# Shared book plans by ISBN (see src/shared.ts): sound choices, hashed trigger
+# phrases and page fingerprints, never book text. Same database as GAPS, so
+# deploying needs no new database; tables are created on first use.
+[[d1_databases]]
+binding = "BOOKS"
+database_name = "pagechime-gaps"
+database_id = "00000000-0000-0000-0000-000000000000"

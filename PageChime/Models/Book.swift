@@ -43,8 +43,35 @@ struct BookPage: Equatable, Identifiable, Codable {
     var arrival: String?
     /// A small copy of the photo is kept for the server to look at.
     var hasPicture = false
+    /// Its sounds came from another family's plan for this book.
+    var isShared = false
 
     var id: Int { number }
+
+    init(number: Int, text: String = "", status: Status = .waiting) {
+        self.number = number
+        self.text = text
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case number, text, status, cues, ambience, upcoming, elements, arrival, hasPicture, isShared
+    }
+
+    /// Books saved by an earlier version may lack the newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        number = try c.decode(Int.self, forKey: .number)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .waiting
+        cues = try c.decodeIfPresent([Cue].self, forKey: .cues) ?? []
+        ambience = try c.decodeIfPresent([String].self, forKey: .ambience)
+        upcoming = try c.decodeIfPresent([String].self, forKey: .upcoming) ?? []
+        elements = try c.decodeIfPresent([String].self, forKey: .elements) ?? []
+        arrival = try c.decodeIfPresent(String.self, forKey: .arrival)
+        hasPicture = try c.decodeIfPresent(Bool.self, forKey: .hasPicture) ?? false
+        isShared = try c.decodeIfPresent(Bool.self, forKey: .isShared) ?? false
+    }
 
     /// Words were found on the page.
     var hasWords: Bool { text.count >= 3 }

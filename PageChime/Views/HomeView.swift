@@ -100,8 +100,8 @@ struct HomeView: View {
                 .buttonStyle(GoldButtonStyle(height: 62))
 
                 Text(copy(
-                    "Photograph every page in order, one photo each. Sounds get ready before you read and play the moment you reach the words.",
-                    "按顺序把每一页各拍一张。音效会提前准备好，读到那句话就立刻响起。"
+                    "Photograph the cover, then every page in order, one photo each, and last the barcode on the back. Sounds get ready before you read and play the moment you reach the words.",
+                    "先拍封面，再按顺序把每一页各拍一张，最后拍封底的条码。音效会提前准备好，读到那句话就立刻响起。"
                 ) + (analyzePictures ? copy(
                     " A small copy of each page is sent for AI analysis and not kept (you can turn this off in Settings).",
                     "页面的缩小图会发给 AI 分析，不保存（可在设置里关掉）。"

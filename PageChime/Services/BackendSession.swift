@@ -52,7 +52,14 @@ struct BackendHTTP {
     }
 
     private func getRequest(_ path: String, bearer: String?, headers: [String: String]) -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        // A query ("?language=en") is kept out of the escaped path.
+        let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
+        var url = baseURL.appendingPathComponent(parts[0])
+        if parts.count == 2, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.percentEncodedQuery = parts[1]
+            url = components.url ?? url
+        }
+        var request = URLRequest(url: url)
         if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         return request
