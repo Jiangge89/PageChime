@@ -86,7 +86,25 @@ private struct PageCue {
     /// Normalized phrases, any of which fires the cue: the whole trigger and,
     /// for long ones, its end, in case recognition garbles the start.
     let patterns: [String]
+    /// For a book known only from a shared plan: the phrase's hash and
+    /// length in words, matched against windows of what's heard.
+    var hashed: HashedPhrase?
     var fired = false
+}
+
+private struct HashedPhrase: Equatable {
+    let hash: UInt32
+    let length: Int
+}
+
+/// Where photographing only the cover has got.
+enum CoverState: Equatable {
+    /// Reading the cover, looking the book up.
+    case working
+    /// Nobody has shared this book yet: sounds guessed from its cover.
+    case prediction(title: String, sounds: [String], ambience: [String])
+    /// Nothing could be worked out (no server, nothing readable).
+    case failed
 }
 
 @MainActor
@@ -115,6 +133,10 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var openBookID: UUID?
     /// The open book's ISBN, from its barcode.
     @Published private(set) var bookISBN: String?
+    /// Photographing only the cover, when that's what was done.
+    @Published private(set) var coverState: CoverState?
+    /// Words read from the cover, for the shelf.
+    private var coverTitle: String?
     /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
@@ -146,6 +168,7 @@ final class ReadingSessionViewModel: ObservableObject {
     private let prefetcher: SoundPrefetching?
     private let pageAnalyzer: PageAnalyzing?
     private let bookPreparer: BookPreparer
+    private let textRecognizer: PageTextRecognizing
     private let bookStore: BookStore?
     private var bookCreatedAt: Date?
     private var savedPages: [BookPage] = []
@@ -222,6 +245,7 @@ final class ReadingSessionViewModel: ObservableObject {
         self.catalog = catalog
         self.prefetcher = prefetcher
         self.pageAnalyzer = pageAnalyzer
+        self.textRecognizer = textRecognizer
         self.bookPreparer = BookPreparer(
             textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog, barcodeReader: barcodeReader
         )
@@ -329,7 +353,7 @@ final class ReadingSessionViewModel: ObservableObject {
         let pagePhotos = await bookPreparer.separateBarcodes(images)
         bookISBN = bookPreparer.isbn
         let work = bookPreparer.append(pagePhotos)
-        tracker = PageTracker(pages: bookPages.map(\.text), language: language)
+        tracker = PageTracker(book: bookPages, language: language)
         showPage(1)
         await bookPreparer.prepare(work, language: language)
     }
@@ -394,6 +418,77 @@ final class ReadingSessionViewModel: ObservableObject {
         if let number = currentPageNumber { showPage(number - 1) }
     }
 
+    // MARK: - Cover only
+
+    /// Only the cover (and the barcode on the back) was photographed. If
+    /// another family shared this book, it's ready to read just as if every
+    /// page had been photographed; otherwise its sounds are guessed from the
+    /// cover and downloaded, and reading relies on keywords and live analysis.
+    func prepareFromCover(_ images: [UIImage]) async {
+        closeBook()
+        beginStory()
+        coverState = .working
+        let photos = await bookPreparer.separateBarcodes(images)
+        let isbn = bookPreparer.isbn
+        bookISBN = isbn
+        let cover = photos.first
+        var words: String?
+        if let cover, let text = try? await textRecognizer.recognizeText(in: cover, language: language),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            words = text
+        }
+        let title = words.flatMap { text in
+            StoredBook.title(from: [BookPage(number: 1, text: text)], language: language, date: currentTime())
+        }
+        guard let pageAnalyzer else {
+            coverState = .failed
+            return
+        }
+        if let isbn, let plan = try? await pageAnalyzer.sharedPlan(isbn: isbn, language: language), !plan.pages.isEmpty {
+            let id = UUID()
+            openBookID = id
+            bookCreatedAt = currentTime()
+            coverTitle = title
+            if let cover, let bookStore {
+                Task.detached(priority: .utility) {
+                    if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
+                }
+            }
+            bookPreparer.loadShared(plan, language: language)
+            coverState = nil
+            tracker = PageTracker(book: bookPages, language: language)
+            showPage(1)
+            prefetcher?.prefetch((bookPreparer.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs))
+            appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: shared plan for \(isbn), \(plan.pages.count) pages")
+            return
+        }
+        var picture: Data?
+        if analyzesPictures, let cover { picture = await PagePicture.jpeg(from: cover) }
+        do {
+            let guess = try await pageAnalyzer.predictFromCover(title: words ?? "", picture: picture, language: language)
+            let sounds = guess.sounds.filter { catalog.info(for: $0) != nil }
+            let ambience = guess.ambience.filter { catalog.info(for: $0)?.isAmbience == true }
+            coverState = .prediction(title: title ?? "", sounds: sounds, ambience: ambience)
+            prefetcher?.prefetch(ambience + sounds)
+            appendLog(text: words ?? "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: sounds, note: "cover: guessed \(sounds.count) sounds")
+        } catch {
+            coverState = .failed
+            appendLog(text: "", method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: \(error)")
+        }
+    }
+
+    /// Reading a book known only by its cover, with guessed sounds.
+    var isReadingGuessedSounds: Bool {
+        if case .prediction = coverState { return true }
+        return false
+    }
+
+    /// The guessed setting, while reading a book known only by its cover.
+    private var predictedScene: [String]? {
+        if case .prediction(_, _, let ambience) = coverState, !ambience.isEmpty { return ambience }
+        return nil
+    }
+
     // MARK: - Bookshelf
 
     /// Opens a book from the shelf: its pages and sounds are ready, with no
@@ -409,7 +504,7 @@ final class ReadingSessionViewModel: ObservableObject {
         bookPreparer.load(pages: book.pages, overview: book.overview, isbn: book.isbn)
         bookISBN = book.isbn
         savedPages = bookPages
-        tracker = PageTracker(pages: bookPages.map(\.text), language: language)
+        tracker = PageTracker(book: bookPages, language: language)
         showPage(1)
         prefetcher?.prefetch((book.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs))
     }
@@ -445,7 +540,9 @@ final class ReadingSessionViewModel: ObservableObject {
         book.overview = bookPreparer.overview
         book.isbn = bookPreparer.isbn
         book.language = language
-        if !book.titleIsCustom { book.title = StoredBook.title(from: bookPages, language: language, date: book.createdAt) }
+        if !book.titleIsCustom {
+            book.title = coverTitle ?? StoredBook.title(from: bookPages, language: language, date: book.createdAt)
+        }
         bookStore.save(book)
         savedPages = bookPages
         shelf = bookStore.all()
@@ -462,6 +559,8 @@ final class ReadingSessionViewModel: ObservableObject {
         bookPreparer.reset()
         openBookID = nil
         bookISBN = nil
+        coverState = nil
+        coverTitle = nil
         bookCreatedAt = nil
         savedPages = []
         bookDownloads = nil
@@ -483,7 +582,7 @@ final class ReadingSessionViewModel: ObservableObject {
         bookPreparer.onChange = { [weak self] pages in
             guard let self else { return }
             self.bookPages = pages
-            self.tracker?.update(pages: pages.map(\.text))
+            self.tracker?.update(book: pages)
             self.isUnderstandingBook = self.bookPreparer.isUnderstandingBook
             self.updateBookDownloads()
             self.saveBookIfPrepared()
@@ -547,14 +646,17 @@ final class ReadingSessionViewModel: ObservableObject {
         // Cues of a page already played as the next one stay played.
         for index in pageCues.indices {
             let cue = pageCues[index]
-            if previous.contains(where: { $0.fired && $0.page == cue.page && $0.soundID == cue.soundID && $0.patterns == cue.patterns }) {
+            if previous.contains(where: {
+                $0.fired && $0.page == cue.page && $0.soundID == cue.soundID && $0.patterns == cue.patterns && $0.hashed == cue.hashed
+            }) {
                 pageCues[index].fired = true
             }
         }
         updateFiredCount()
         // Help recognition with the pages' own phrases (used from the next restart).
         speechService.contextualStrings = Array(
-            (([page, next].compactMap { $0 }.flatMap(\.cues)).map(\.trigger) + TriggerLibrary.contextualStrings(for: language)).prefix(100)
+            (([page, next].compactMap { $0 }.flatMap(\.cues)).map(\.trigger).filter { !$0.isEmpty }
+                + TriggerLibrary.contextualStrings(for: language)).prefix(100)
         )
         // A page that finished preparing while open starts its scene now.
         if startingScene, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
@@ -649,6 +751,9 @@ final class ReadingSessionViewModel: ObservableObject {
     }
 
     private static func makeCue(_ match: BookPage.Cue, page: Int, language: ReadingLanguage) -> PageCue? {
+        if let hash = match.triggerHash, let length = match.triggerLength, length > 0 {
+            return PageCue(page: page, soundID: match.soundID, patterns: [], hashed: HashedPhrase(hash: hash, length: length))
+        }
         let whole = SoundCache.normalize(match.trigger, language: language)
         guard whole.count >= 2 else { return nil }
         var patterns = [whole]
@@ -669,16 +774,25 @@ final class ReadingSessionViewModel: ObservableObject {
     private func runPageCues(_ text: String) {
         guard pageCues.contains(where: { !$0.fired }) else { return }
         // The longest trigger is 80 characters; look a little further back.
-        let tail = SoundCache.normalize(String(text.suffix(120)), language: language)
+        let recent = String(text.suffix(120))
+        let tail = SoundCache.normalize(recent, language: language)
+        let words = PlanHash.tokens(recent, language)
+        func heard(_ cue: PageCue) -> Bool {
+            if cue.patterns.contains(where: { tail.contains($0) }) { return true }
+            guard let hashed = cue.hashed, words.count >= hashed.length else { return false }
+            return (0...(words.count - hashed.length)).contains {
+                PlanHash.fnv1a(words[$0..<$0 + hashed.length].joined(separator: " ")) == hashed.hash
+            }
+        }
         var played: [String] = []
         for index in pageCues.indices where !pageCues[index].fired {
             let cue = pageCues[index]
-            guard cue.patterns.contains(where: { tail.contains($0) }) else { continue }
+            guard heard(cue) else { continue }
             if cue.page != currentPageNumber {
                 // Only once this page is mostly read, and not when one of its
                 // own cues has the same words.
                 let readFar = tracker.map { $0.progress >= 0.5 || !$0.hasWords($0.current) } ?? false
-                let ownCue = pageCues.contains { $0.page == currentPageNumber && !$0.fired && $0.patterns.contains(where: { tail.contains($0) }) }
+                let ownCue = pageCues.contains { $0.page == currentPageNumber && !$0.fired && heard($0) }
                 guard readFar, !ownCue else { continue }
                 pageCues[index].fired = true
                 if var tracker {
@@ -750,6 +864,8 @@ final class ReadingSessionViewModel: ObservableObject {
             }
             if let number = currentPageNumber, let ambience = scene(atPage: number), !ambience.isEmpty {
                 applyScene(Set(ambience), sourceText: "")
+            } else if currentPageNumber == nil, let predictedScene {
+                applyScene(Set(predictedScene), sourceText: "")
             }
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {

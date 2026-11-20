@@ -59,6 +59,12 @@ struct BookOverview: Equatable, Codable {
     let sounds: [String]
 }
 
+/// Sounds a book will probably need, guessed from its cover alone.
+struct CoverPrediction: Equatable {
+    let sounds: [String]
+    let ambience: [String]
+}
+
 protocol PageAnalyzing: AnyObject {
     func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis
     /// The whole book from every page's text (no pictures).
@@ -67,6 +73,8 @@ protocol PageAnalyzing: AnyObject {
     func overview(of pages: [String], isbn: String?, language: ReadingLanguage) async throws -> BookOverview
     /// Another family's plan for this book, or nil if there's none yet.
     func sharedPlan(isbn: String, language: ReadingLanguage) async throws -> SharedBookPlan?
+    /// A guess from the cover's words and picture, when nothing else is known.
+    func predictFromCover(title: String, picture: Data?, language: ReadingLanguage) async throws -> CoverPrediction
 }
 
 extension PageAnalyzing {
@@ -75,6 +83,10 @@ extension PageAnalyzing {
     }
 
     func sharedPlan(isbn: String, language: ReadingLanguage) async throws -> SharedBookPlan? { nil }
+
+    func predictFromCover(title: String, picture: Data?, language: ReadingLanguage) async throws -> CoverPrediction {
+        CoverPrediction(sounds: [], ambience: [])
+    }
 }
 
 protocol SoundMatching: AnyObject {

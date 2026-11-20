@@ -72,6 +72,17 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         return try JSONDecoder().decode(SharedBookPlan.self, from: result.data)
     }
 
+    func predictFromCover(title: String, picture: Data?, language: ReadingLanguage) async throws -> CoverPrediction {
+        guard let backend else { throw BackendError.notConfigured }
+        var body: [String: Any] = ["title": title, "language": language.rawValue]
+        if let picture { body["image"] = picture.base64EncodedString() }
+        let (status, json) = try await backend.authorized { token in
+            try await backend.pages.post("/v1/book/predict", body: body, bearer: token)
+        }
+        guard status == 200 else { throw BackendError.http(status) }
+        return CoverPrediction(sounds: json["sounds"] as? [String] ?? [], ambience: json["ambience"] as? [String] ?? [])
+    }
+
     static func parsePage(_ json: [String: Any]) -> PageAnalysis {
         let cues = (json["cues"] as? [[String: Any]] ?? []).compactMap { item -> LLMSoundMatch? in
             guard let id = item["id"] as? String, let trigger = item["trigger"] as? String else { return nil }

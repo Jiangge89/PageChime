@@ -15,12 +15,14 @@ struct ContentView: View {
     /// Onboarding opened again from Settings.
     @State private var replayingOnboarding = false
 
-    enum Screen { case home, book, reading, recap }
+    enum Screen { case home, book, cover, reading, recap }
 
     enum ScanTarget: Equatable {
         case newBook
         case morePages
         case retake(page: Int)
+        /// Only the cover (and the barcode on the back).
+        case cover
     }
 
     private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
@@ -83,7 +85,8 @@ struct ContentView: View {
                     cover: viewModel.coverImage,
                     onOpenBook: openStoredBook,
                     onRenameBook: viewModel.renameBook,
-                    onDeleteBook: viewModel.deleteBook
+                    onDeleteBook: viewModel.deleteBook,
+                    onCoverOnly: { scan(.cover) }
                 )
                 .transition(.opacity)
             case .book:
@@ -99,6 +102,18 @@ struct ContentView: View {
                     onRetake: { scan(.retake(page: $0)) },
                     onRetry: { number in Task { await viewModel.retryPage(number) } },
                     onStart: startFromBook
+                )
+                .transition(.opacity)
+            case .cover:
+                CoverReadyView(
+                    copy: copy,
+                    state: viewModel.coverState,
+                    onBack: backFromBook,
+                    onPhotographPages: { scan(.newBook) },
+                    onStart: {
+                        viewModel.startReading()
+                        screen = .reading
+                    }
                 )
                 .transition(.opacity)
             case .reading:
@@ -125,7 +140,8 @@ struct ContentView: View {
                     onPreviousPage: viewModel.previousPage,
                     isPageLost: viewModel.isPageLost,
                     autoTurnedTo: viewModel.autoTurnedTo,
-                    onPickPage: viewModel.showPage
+                    onPickPage: viewModel.showPage,
+                    isPrediction: viewModel.isReadingGuessedSounds
                 )
                 .transition(.opacity)
             case .recap:
@@ -145,7 +161,7 @@ struct ContentView: View {
     /// The document camera on a device, a photo picker in the simulator.
     private func scan(_ target: ScanTarget) {
         scanTarget = target
-        if let photos = UITestHooks.bookPhotos(retaking: { if case .retake(let page) = target { return page } else { return nil } }()) {
+        if let photos = target == .cover ? UITestHooks.coverPhotos() : UITestHooks.bookPhotos(retaking: { if case .retake(let page) = target { return page } else { return nil } }()) {
             handleScan(photos)
             return
         }
@@ -157,8 +173,19 @@ struct ContentView: View {
     }
 
     private func handleScan(_ images: [UIImage]) {
+        if scanTarget == .cover {
+            screen = .cover
+            Task {
+                await viewModel.prepareFromCover(images)
+                // Someone shared this book: it's ready page by page.
+                if !viewModel.bookPages.isEmpty { screen = .book }
+            }
+            return
+        }
         screen = .book
         switch scanTarget {
+        case .cover:
+            break
         case .newBook:
             Task { await viewModel.prepareBook(images) }
         case .morePages:

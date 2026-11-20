@@ -24,9 +24,13 @@ struct PageTracker {
     private(set) var progress: Double = 0
 
     private let language: ReadingLanguage
-    /// Each page's word (Chinese: character) n-grams, with the position of
-    /// each one in the page.
-    private var grams: [[String: Int]] = []
+    /// Each page's word (Chinese: character) n-grams, hashed as in shared
+    /// plans, with the position of each one in the page (-1 when only the
+    /// shared plan's fingerprint is known, not the text).
+    private var grams: [[UInt32: Int]] = []
+    /// Grams of the current page heard so far, for progress through a page
+    /// known only by its fingerprint.
+    private var heard: Set<UInt32> = []
     private var gramCounts: [Int] = []
     /// Pages with too few words to follow.
     private var wordless: Set<Int> = []
@@ -50,11 +54,28 @@ struct PageTracker {
         update(pages: pages)
     }
 
+    /// A book's pages: their text, or, for a book from a shared plan with
+    /// only its cover photographed, their fingerprints.
+    init(book: [BookPage], language: ReadingLanguage, current: Int = 1) {
+        self.language = language
+        self.current = max(1, current)
+        update(book: book)
+    }
+
     /// New or retaken page text, as the book is prepared.
     mutating func update(pages: [String]) {
-        grams = pages.map { Self.positionedGrams(Self.tokens($0, language), n) }
+        update(book: pages.enumerated().map { BookPage(number: $0.offset + 1, text: $0.element) })
+    }
+
+    mutating func update(book: [BookPage]) {
+        grams = book.map { page in
+            if page.text.isEmpty, let fingerprint = page.fingerprint {
+                return Dictionary(fingerprint.map { ($0, -1) }, uniquingKeysWith: { a, _ in a })
+            }
+            return Self.positionedGrams(Self.tokens(page.text, language), n)
+        }
         gramCounts = grams.map(\.count)
-        wordless = Set(pages.indices.filter { Self.tokens(pages[$0], language).count < n }.map { $0 + 1 })
+        wordless = Set(grams.indices.filter { grams[$0].count < 1 }.map { $0 + 1 })
     }
 
     var pageCount: Int { grams.count }
@@ -67,6 +88,7 @@ struct PageTracker {
         current = page
         candidate = nil
         progress = 0
+        heard = []
         isLost = false
         offPageWords = 0
     }
@@ -95,11 +117,8 @@ struct PageTracker {
         }
 
         // Where on the current page the reader is.
-        if let currentGrams = grams[safe: current - 1], !currentGrams.isEmpty {
-            let reached = recent.keys.compactMap { currentGrams[$0] }.max()
-            if let reached, (scores[current] ?? 0) >= 0.5 {
-                progress = max(progress, Double(reached + 1) / Double(gramCounts[current - 1]))
-            }
+        if let currentGrams = grams[safe: current - 1], !currentGrams.isEmpty, (scores[current] ?? 0) >= 0.5 {
+            progress = max(progress, Self.progress(recent.keys, on: currentGrams, heard: &heard))
         }
 
         let currentScore = scores[current] ?? 0
@@ -124,9 +143,7 @@ struct PageTracker {
                 let wasLost = isLost
                 move(to: best.page)
                 // The words that moved us are already on the new page.
-                if let reached = recent.keys.compactMap({ grams[best.page - 1][$0] }).max() {
-                    progress = Double(reached + 1) / Double(gramCounts[best.page - 1])
-                }
+                progress = Self.progress(recent.keys, on: grams[best.page - 1], heard: &heard)
                 return wasLost ? .found(best.page) : .turned(to: best.page)
             }
             return nil
@@ -196,14 +213,27 @@ struct PageTracker {
         PlanHash.tokens(text, language)
     }
 
-    /// Each n-gram and the index of its last occurrence.
-    static func positionedGrams(_ tokens: [String], _ n: Int) -> [String: Int] {
+    /// Each n-gram's hash and the index of its last occurrence.
+    static func positionedGrams(_ tokens: [String], _ n: Int) -> [UInt32: Int] {
         guard tokens.count >= n else { return [:] }
-        var result: [String: Int] = [:]
+        var result: [UInt32: Int] = [:]
         for start in 0...(tokens.count - n) {
-            result[tokens[start..<start + n].joined(separator: " ")] = start
+            result[PlanHash.fnv1a(tokens[start..<start + n].joined(separator: " "))] = start
         }
         return result
+    }
+
+    /// How far into a page `recent` reaches: by position where the text is
+    /// known, otherwise by how much of the page has been heard.
+    private static func progress(_ recent: Dictionary<UInt32, Int>.Keys, on page: [UInt32: Int], heard: inout Set<UInt32>) -> Double {
+        let hits = recent.filter { page[$0] != nil }
+        guard !page.isEmpty, !hits.isEmpty else { return 0 }
+        if let reached = hits.compactMap({ page[$0] }).max(), reached >= 0 {
+            return Double(reached + 1) / Double(page.count)
+        }
+        heard.formUnion(hits)
+        // Reading rarely catches every pair; most of them is the whole page.
+        return min(1, Double(heard.count) / (Double(page.count) * 0.8))
     }
 
     /// Words at the end of `new` that weren't at the end of `old`.

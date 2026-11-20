@@ -27,6 +27,8 @@ struct ReadingView: View {
     /// The page just turned to by following the reading.
     var autoTurnedTo: Int?
     var onPickPage: (Int) -> Void = { _ in }
+    /// Reading a book known only by its cover, with guessed sounds.
+    var isPrediction = false
 
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("showHeardWords") private var showHeardWords = true
@@ -137,10 +139,18 @@ struct ReadingView: View {
                 }
                 .accessibilityIdentifier("pagePicker")
             } else {
-                Text(copy("Reading", "朗读中"))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.muted)
-                    .accessibilityIdentifier("pageNumber")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(copy("Reading", "朗读中"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.muted)
+                        .accessibilityIdentifier("pageNumber")
+                    if isPrediction {
+                        Text(copy("Sounds guessed from the cover", "按封面推测的音效"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.gold)
+                            .accessibilityIdentifier("predictionNote")
+                    }
+                }
             }
             Spacer()
         }

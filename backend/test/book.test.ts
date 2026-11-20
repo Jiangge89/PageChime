@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLED_CATALOG, UpstreamError } from "../src/analyze";
-import { buildOverviewMessage, parseOverviewRequest, sanitizeOverview } from "../src/book";
+import { buildOverviewMessage, parseCoverRequest, parseOverviewRequest, sanitizeOverview, sanitizePrediction } from "../src/book";
 import { handleRequest } from "../src/index";
 import { testEnv } from "./helpers";
 
@@ -83,5 +83,45 @@ describe("POST /v1/book/overview", () => {
 
     expect((await post({ pages: [] })).status).toBe(400);
     expect((await post({ pages: ["x"] }, "Bearer nope")).status).toBe(401);
+  });
+});
+
+describe("cover only", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("needs the cover's words or picture", () => {
+    expect(parseCoverRequest({})).toBeNull();
+    expect(parseCoverRequest({ title: "  " })).toBeNull();
+    expect(parseCoverRequest({ title: "x", image: "iVBORw0KGgo=" })).toBeNull();
+    expect(parseCoverRequest({ title: " The  Owl\nWho Was Afraid " })).toEqual({ title: "The Owl Who Was Afraid", image: null });
+    expect(parseCoverRequest({ image: "/9j/4AAQ" })).toEqual({ title: "", image: "/9j/4AAQ" });
+  });
+
+  it("keeps known sounds, with the setting's ambience among them", () => {
+    expect(
+      sanitizePrediction(JSON.stringify({ sounds: ["owl_hoot", "nope", "owl_hoot"], ambience: ["night_ambience", "owl_hoot"] }), BUNDLED_CATALOG),
+    ).toEqual({ sounds: ["owl_hoot", "night_ambience"], ambience: ["night_ambience"] });
+  });
+
+  it("POST /v1/book/predict", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ sounds: ["owl_hoot"], ambience: ["night_ambience"] }) } }] })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const env = testEnv({ ALLOW_DEV_SESSIONS: "true" });
+    const { token } = (await (await handleRequest(new Request("https://api.test/v1/dev-session", { method: "POST" }), env)).json()) as { token: string };
+    const response = await handleRequest(
+      new Request("https://api.test/v1/book/predict", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "The Owl Who Was Afraid of the Dark", image: "/9j/4AAQ" }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sounds: ["owl_hoot", "night_ambience"], ambience: ["night_ambience"] });
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent.messages[1].content[0].text).toBe("Cover: The Owl Who Was Afraid of the Dark");
+    expect(sent.messages[1].content[1].image_url.detail).toBe("low");
   });
 });

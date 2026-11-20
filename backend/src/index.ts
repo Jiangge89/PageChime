@@ -8,6 +8,7 @@
  *   3. POST /v1/analyze (Bearer)     → sound analysis for new story text
  *      POST /v1/analyze-page (Bearer) → sound cues for a photographed page (text, picture)
  *      POST /v1/book/overview (Bearer) → who and what a whole book is about, in sounds
+ *      POST /v1/book/predict (Bearer) → sounds a book will probably need, from its cover only
  *      GET  /v1/books/<isbn>?language= (Bearer) → a book's shared sound plan (hashes, no text)
  *      POST /v1/books/<isbn>/pages (Bearer) → analyze a page and add it to the shared plan
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
@@ -21,7 +22,7 @@ import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } f
 import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
-import { overviewWithOpenAI, parseOverviewRequest } from "./book";
+import { overviewWithOpenAI, parseCoverRequest, parseOverviewRequest, predictFromCoverWithOpenAI } from "./book";
 import { analyzePageWithOpenAI, parsePageRequest, type PageRequest } from "./page";
 import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
@@ -347,6 +348,29 @@ export async function handleRequest(request: Request, env: Env, options: Request
       } catch (e) {
         if (e instanceof UpstreamError) {
           console.warn(`overview failed: ${e.message}`);
+          return error(e.status, e.message);
+        }
+        throw e;
+      }
+    }
+
+    case "/v1/book/predict": {
+      const session = await sessionFrom(request, env);
+      if (!session) return error(401, "session invalid or expired");
+      if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+      const coverRequest = parseCoverRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
+      if (!coverRequest) return error(400, "title or image is required");
+      try {
+        return json(
+          await predictFromCoverWithOpenAI(coverRequest, {
+            apiKey: env.OPENAI_API_KEY,
+            model: bookModel(env),
+            catalog: await currentCatalog(env),
+          }),
+        );
+      } catch (e) {
+        if (e instanceof UpstreamError) {
+          console.warn(`cover prediction failed: ${e.message}`);
           return error(e.status, e.message);
         }
         throw e;

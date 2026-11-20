@@ -21,7 +21,8 @@ final class ReadingFlowUITests: XCTestCase {
     }
 
     private func launch(
-        onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil, isbn: String? = nil
+        onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil, isbn: String? = nil,
+        cover: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
@@ -30,6 +31,7 @@ final class ReadingFlowUITests: XCTestCase {
         if let backendURL { app.launchEnvironment["UITEST_BACKEND_URL"] = backendURL }
         if !pages.isEmpty { app.launchEnvironment["UITEST_PAGES"] = pages.joined(separator: "||") }
         if let isbn { app.launchEnvironment["UITEST_ISBN"] = isbn }
+        if let cover { app.launchEnvironment["UITEST_COVER"] = cover }
         app.launch()
         return app
     }
@@ -229,13 +231,72 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
     }
 
-    func testASecondFamilyGetsTheBookReadyMadeByISBN() throws {
-        try requireLiveBackend()
-        // A fresh ISBN each run, so the server has no plan for it yet.
+    /// A fresh ISBN each run, so the server has no plan for it yet.
+    private func freshISBN() -> String {
         var digits = [9, 7, 8] + (0..<9).map { _ in Int.random(in: 0...9) }
         let sum = digits.enumerated().reduce(0) { $0 + $1.element * ($1.offset % 2 == 0 ? 1 : 3) }
         digits.append((10 - sum % 10) % 10)
-        let isbn = digits.map(String.init).joined()
+        return digits.map(String.init).joined()
+    }
+
+    /// One family photographs the whole book with its barcode, which shares its plan.
+    private func shareBook(isbn: String) {
+        let app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
+        app.buttons["Photograph the book"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        waitFor(progress, label: "2 pages ready", timeout: 60)
+        app.terminate()
+    }
+
+    func testOnlyTheCoverOfASharedBookIsEnoughToFollowIt() throws {
+        try requireLiveBackend()
+        let isbn = freshISBN()
+        shareBook(isbn: isbn)
+
+        // Another family, short on time, photographs only the cover and barcode.
+        let app = launch(speech: Self.pageOne + " " + Self.pageTwo, isbn: isbn, cover: "The Big Grey Wolf")
+        app.buttons["coverOnly"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 20))
+        waitFor(progress, label: "2 pages ready", timeout: 10)
+        XCTAssertTrue(app.staticTexts["bookISBN"].label.contains("2 of 2 pages ready-made"), app.staticTexts["bookISBN"].label)
+
+        app.buttons["Start reading"].tap()
+        let pageNumber = app.descendants(matching: .any)["pageNumber"].firstMatch
+        waitFor(pageNumber, label: "Page 1 of 2", timeout: 10)
+        let cues = app.descendants(matching: .any)["pageProgress"]
+        waitFor(cues, label: "1 of", timeout: 30)
+        waitFor(pageNumber, label: "Page 2 of 2", timeout: 60)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "cover only, shared"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+    }
+
+    func testACoverNobodySharedGetsGuessedSoundsSaidToBeAGuess() throws {
+        try requireLiveBackend()
+        let app = launch(speech: "The little owl looked up at the dark night sky.", cover: "The Owl Who Was Afraid of the Dark")
+        app.buttons["coverOnly"].tap()
+        let prediction = app.descendants(matching: .any)["coverPrediction"]
+        XCTAssertTrue(prediction.waitForExistence(timeout: 30))
+        XCTAssertTrue(prediction.label.contains("guess"), prediction.label)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "cover only, guessed"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        app.buttons["Start reading"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["predictionNote"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+    }
+
+    func testASecondFamilyGetsTheBookReadyMadeByISBN() throws {
+        try requireLiveBackend()
+        let isbn = freshISBN()
 
         // The first family: the barcode is found, the pages are analyzed and shared.
         var app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)

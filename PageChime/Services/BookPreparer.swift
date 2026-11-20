@@ -121,6 +121,37 @@ final class BookPreparer {
         changed()
     }
 
+    /// A book from another family's shared plan, with only its cover
+    /// photographed here: each page is known by its fingerprint and its
+    /// cues by their phrases' hashes, which is enough to follow the reading.
+    func loadShared(_ plan: SharedBookPlan, language: ReadingLanguage) {
+        generation += 1
+        pictures = [:]
+        isbn = plan.isbn
+        sharedPlan = plan
+        lookedUpSharedPlan = true
+        overview = plan.overview.map { BookOverview(brief: $0.brief, sounds: $0.sounds.filter { catalog.info(for: $0) != nil }) }
+        let known = { (id: String) in self.catalog.info(for: id) != nil }
+        pages = plan.pages.enumerated().map { index, shared in
+            var page = BookPage(number: index + 1, status: .ready)
+            page.fingerprint = shared.fingerprint
+            page.cues = shared.cues.compactMap { cue in
+                guard let info = catalog.info(for: cue.id) else { return nil }
+                return BookPage.Cue(
+                    soundID: cue.id, trigger: "", isAmbience: info.isAmbience, type: info.type,
+                    triggerHash: cue.hash, triggerLength: cue.len
+                )
+            }
+            page.ambience = shared.ambience?.filter { catalog.info(for: $0)?.isAmbience == true }
+            page.elements = shared.elements.filter { known($0) && catalog.info(for: $0)?.isAmbience == false }
+            page.arrival = shared.hasText ? nil : shared.arrival.flatMap { known($0) ? $0 : nil }
+            page.upcoming = shared.upcoming.filter(known)
+            page.isShared = true
+            return page
+        }
+        changed()
+    }
+
     func reset() {
         generation += 1
         pages = []

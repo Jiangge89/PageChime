@@ -40,6 +40,13 @@ enum UITestHooks {
         return pages.map(renderPage) + [barcode].compactMap { $0 }
     }
 
+    /// Only the cover (UITEST_COVER) and the back cover's barcode.
+    static func coverPhotos() -> [UIImage]? {
+        guard isActive, let cover = environment["UITEST_COVER"] else { return nil }
+        let barcode = environment["UITEST_ISBN"].flatMap(renderBarcode)
+        return [renderPage(cover)] + [barcode].compactMap { $0 }
+    }
+
     /// An EAN-13 barcode (an ISBN) on a white back cover, for Vision to read.
     static func renderBarcode(_ digits: String) -> UIImage? {
         let numbers = digits.compactMap(\.wholeNumberValue)

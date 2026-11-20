@@ -24,7 +24,11 @@ struct BookPage: Equatable, Identifiable, Codable {
         let trigger: String
         let isAmbience: Bool
         let type: StoryEventType
-        var id: String { soundID + "|" + trigger }
+        /// For a book from a shared plan with only its cover photographed:
+        /// the trigger's hash and length in words, in place of its words.
+        var triggerHash: UInt32?
+        var triggerLength: Int?
+        var id: String { soundID + "|" + trigger + (triggerHash.map { "#\($0)" } ?? "") }
     }
 
     let number: Int
@@ -45,6 +49,9 @@ struct BookPage: Equatable, Identifiable, Codable {
     var hasPicture = false
     /// Its sounds came from another family's plan for this book.
     var isShared = false
+    /// Hashes of the page's word pairs, when only a shared plan (no photo
+    /// of the page) is on this phone.
+    var fingerprint: [UInt32]?
 
     var id: Int { number }
 
@@ -55,7 +62,7 @@ struct BookPage: Equatable, Identifiable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, text, status, cues, ambience, upcoming, elements, arrival, hasPicture, isShared
+        case number, text, status, cues, ambience, upcoming, elements, arrival, hasPicture, isShared, fingerprint
     }
 
     /// Books saved by an earlier version may lack the newer fields.
@@ -71,10 +78,11 @@ struct BookPage: Equatable, Identifiable, Codable {
         arrival = try c.decodeIfPresent(String.self, forKey: .arrival)
         hasPicture = try c.decodeIfPresent(Bool.self, forKey: .hasPicture) ?? false
         isShared = try c.decodeIfPresent(Bool.self, forKey: .isShared) ?? false
+        fingerprint = try c.decodeIfPresent([UInt32].self, forKey: .fingerprint)
     }
 
     /// Words were found on the page.
-    var hasWords: Bool { text.count >= 3 }
+    var hasWords: Bool { text.count >= 3 || !(fingerprint ?? []).isEmpty }
 
     /// Done preparing, one way or another.
     var isSettled: Bool {

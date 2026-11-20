@@ -272,7 +272,10 @@ struct PageDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if page.text.isEmpty {
-                        Text(copy("No words were found on this page.", "这一页没有找到文字。"))
+                        Text(page.fingerprint?.isEmpty == false
+                            ? copy("This page comes from a plan other families shared. Its words aren't on this phone, but PageChime still knows which words start each sound.",
+                                   "这一页来自其他家庭分享的方案。手机上没有它的文字，但仍然知道读到哪句该响哪个音效。")
+                            : copy("No words were found on this page.", "这一页没有找到文字。"))
                             .font(.system(size: 15))
                             .foregroundStyle(Theme.muted)
                     } else {

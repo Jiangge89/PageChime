@@ -94,6 +94,22 @@ final class PageTrackerTests: XCTestCase {
         XCTAssertEqual(read(book[3], into: &transcript, tracker: &tracker), [.turned(to: 4)])
     }
 
+    func testFollowsABookKnownOnlyByItsFingerprints() {
+        // Only the cover was photographed; a shared plan gave each page's fingerprint.
+        let pages = book.map { text -> BookPage in
+            var page = BookPage(number: 1, status: .ready)
+            page.fingerprint = Array(PlanHash.fingerprint(text, .english))
+            return page
+        }
+        var tracker = PageTracker(book: pages, language: .english)
+        var transcript = ""
+        XCTAssertEqual(read(book[0], into: &transcript, tracker: &tracker), [])
+        XCTAssertTrue(tracker.finishedPage, "Progress comes from how much of the page was heard")
+        XCTAssertEqual(read(book[1], into: &transcript, tracker: &tracker), [.turned(to: 2)])
+        XCTAssertEqual(tracker.isFromTheBook("The duck hid under a leaf"), true)
+        XCTAssertEqual(tracker.isFromTheBook("look at his funny little hat over there"), false)
+    }
+
     func testChinese() {
         let pages = ["从前有一只小鸭子，它住在大池塘边。每天早上小鸭子都去游泳。", "有一天天黑了，开始下雨了。小鸭子躲在一片叶子下面。"]
         var tracker = PageTracker(pages: pages, language: .chinese)

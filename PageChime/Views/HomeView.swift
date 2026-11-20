@@ -14,6 +14,7 @@ struct HomeView: View {
     var onOpenBook: (UUID) -> Void = { _ in }
     var onRenameBook: (UUID, String) -> Void = { _, _ in }
     var onDeleteBook: (UUID) -> Void = { _ in }
+    var onCoverOnly: () -> Void = {}
     @State private var renaming: StoredBook?
     @State private var newTitle = ""
     @State private var deleting: StoredBook?
@@ -113,6 +114,12 @@ struct HomeView: View {
 
                 Button(copy("Read without scanning", "不扫描，直接读"), action: onReadWithoutScanning)
                     .buttonStyle(OutlineButtonStyle())
+
+                Button(copy("Short on time? Just photograph the cover", "没时间？只拍封面"), action: onCoverOnly)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("coverOnly")
             } else {
                 Button(action: onReadWithoutScanning) {
                     Label(copy("Start reading", "开始阅读"), systemImage: "book")

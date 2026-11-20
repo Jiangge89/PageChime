@@ -664,6 +664,60 @@ final class ReadingSessionViewModelTests: XCTestCase {
         viewModel.endStory()
     }
 
+    // MARK: - Cover only
+
+    func testOnlyTheCoverOfASharedBookIsEnoughToFollowAndPlayIt() async throws {
+        addCloudWolfAndCave()
+        let isbn = "9780306406157"
+        let shared = Self.followBook.enumerated().map { index, text in
+            SharedBookPlan.Page(
+                position: index + 1, fingerprint: Array(PlanHash.fingerprint(text, .english)), hasText: !text.isEmpty,
+                cues: index == 1 ? [.init(id: "cave_drips", hash: PlanHash.fnv1a("into the dark cave"), len: 4, pos: 0.4)]
+                    : index == 0 ? [.init(id: "wolf_howl", hash: PlanHash.fnv1a("the wolf howled at the moon"), len: 6, pos: 0.7)] : [],
+                ambience: nil, elements: [], arrival: index == 2 ? "owl_hoot" : nil, upcoming: [], matches: 2
+            )
+        }
+        pages.shared = SharedBookPlan(isbn: isbn, overview: nil, pages: shared)
+        recognizer.texts = ["Little Wolf\nby Someone"]
+        await viewModel.prepareFromCover([Self.photo(), try XCTUnwrap(UITestHooks.renderBarcode(isbn))])
+
+        XCTAssertNil(viewModel.coverState)
+        XCTAssertEqual(viewModel.bookPages.count, 4)
+        XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready && $0.isShared && $0.text.isEmpty })
+        XCTAssertTrue(pages.requests.isEmpty && pages.predictions.isEmpty, "No AI at all")
+        XCTAssertEqual(viewModel.shelf.first?.title, "Little Wolf")
+
+        llm.close()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
+        say("One day the wolf walked into the dark cave", after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.page?.number == 2 && self.player.sceneCalls.last == ["cave_drips"] }
+        viewModel.endStory()
+    }
+
+    func testACoverNobodySharedGetsGuessedSoundsSaidToBeAGuess() async throws {
+        pages.prediction = CoverPrediction(sounds: ["owl_hoot", "made_up"], ambience: ["night_ambience"])
+        recognizer.texts = ["The Owl Who Was Afraid of the Dark"]
+        await viewModel.prepareFromCover([Self.photo()])
+
+        XCTAssertEqual(viewModel.coverState, .prediction(title: "The Owl Who Was Afraid of the Dark", sounds: ["owl_hoot"], ambience: ["night_ambience"]))
+        XCTAssertEqual(pages.predictions.first?.title, "The Owl Who Was Afraid of the Dark")
+        XCTAssertNotNil(pages.predictions.first?.picture, "The cover picture helps the guess")
+        XCTAssertTrue(prefetcher.requested.contains(["night_ambience", "owl_hoot"]))
+        XCTAssertTrue(viewModel.bookPages.isEmpty)
+        XCTAssertTrue(viewModel.isReadingGuessedSounds)
+
+        llm.close()
+        viewModel.toggleListening() // setUp started listening; start afresh, as from the cover screen
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening && !self.viewModel.sceneIDs.isEmpty }
+        XCTAssertEqual(viewModel.sceneIDs, ["night_ambience"], "The guessed setting plays from the start")
+        viewModel.endStory()
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
         recognizer.text = "page text"
@@ -1013,7 +1067,7 @@ private final class FakeCatalog: SoundCatalogProviding {
     }
 }
 
-private final class FakePageAnalyzer: PageAnalyzing {
+private final class FakePageAnalyzer: PageAnalyzing, @unchecked Sendable {
     var result = PageAnalysis(cues: [], ambience: nil, upcoming: [])
     /// Per page text, instead of `result`.
     var results: [String: PageAnalysis] = [:]
@@ -1026,6 +1080,12 @@ private final class FakePageAnalyzer: PageAnalyzing {
     private(set) var requests: [PageAnalysisRequest] = []
     var overviewResult = BookOverview(brief: "", sounds: [])
     var shared: SharedBookPlan?
+    var prediction = CoverPrediction(sounds: [], ambience: [])
+    private(set) var predictions: [(title: String, picture: Data?)] = []
+    func predictFromCover(title: String, picture: Data?, language _: ReadingLanguage) async throws -> CoverPrediction {
+        predictions.append((title, picture))
+        return prediction
+    }
     private(set) var sharedLookups: [String] = []
     func sharedPlan(isbn: String, language _: ReadingLanguage) async throws -> SharedBookPlan? {
         sharedLookups.append(isbn)
@@ -1041,14 +1101,19 @@ private final class FakePageAnalyzer: PageAnalyzing {
         if let overviewError { throw overviewError }
         return overviewResult
     }
+    /// Pages are analyzed on several threads at once.
+    private let lock = NSLock()
+
     func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis {
         let text = request.text
-        requests.append(request)
-        texts.append(text)
-        contexts[text] = request.context
-        inFlight += 1
-        maxInFlight = max(maxInFlight, inFlight)
-        defer { inFlight -= 1 }
+        lock.withLock {
+            requests.append(request)
+            texts.append(text)
+            contexts[text] = request.context
+            inFlight += 1
+            maxInFlight = max(maxInFlight, inFlight)
+        }
+        defer { lock.withLock { inFlight -= 1 } }
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         if let error { throw error }
         return results[text] ?? result
