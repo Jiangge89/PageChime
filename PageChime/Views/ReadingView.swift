@@ -6,7 +6,9 @@ struct ReadingView: View {
     let copy: Copy
     let state: ListeningState
     let isPaused: Bool
-    let page: PageSummary?
+    /// The book page being read, if the book was photographed.
+    let page: BookPage?
+    var pageCount = 0
     let firedCueCount: Int
     let sceneIDs: [String]
     let lastSound: StoryEvent?
@@ -16,10 +18,10 @@ struct ReadingView: View {
     var soundStatus: [String: SoundStatus] = [:]
     /// What the reader should know right now.
     var notice: ReadingNotice?
-    let canScan: Bool
     let onStop: () -> Void
     let onPauseToggle: () -> Void
-    let onNextPage: () -> Void
+    var onNextPage: () -> Void = {}
+    var onPreviousPage: () -> Void = {}
 
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("showHeardWords") private var showHeardWords = true
@@ -44,6 +46,15 @@ struct ReadingView: View {
         .padding(.top, 12)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        // Swipe like turning the page: right to left for the next one.
+        .gesture(
+            DragGesture(minimumDistance: 40).onEnded { drag in
+                guard page != nil, abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
+                if drag.translation.width < -60, canGoForward { onNextPage() }
+                if drag.translation.width > 60, canGoBack { onPreviousPage() }
+            }
+        )
         // In the background the oversized glow can't widen the layout.
         .background {
             ZStack {
@@ -91,11 +102,20 @@ struct ReadingView: View {
         .accessibilityHidden(true)
     }
 
+    private var canGoBack: Bool { (page?.number ?? 1) > 1 }
+    private var canGoForward: Bool { page.map { $0.number < pageCount } ?? false }
+
     private var topBar: some View {
-        HStack {
-            Text(page.map { copy("Page \($0.number)", "第 \($0.number) 页") } ?? copy("Reading", "朗读中"))
+        HStack(spacing: 12) {
+            if page != nil {
+                CircleIconButton(systemName: "chevron.left", label: copy("Previous page", "上一页"), action: onPreviousPage)
+                    .opacity(canGoBack ? 1 : 0.3)
+                    .disabled(!canGoBack)
+            }
+            Text(page.map { copy("Page \($0.number) of \(pageCount)", "第 \($0.number) / \(pageCount) 页") } ?? copy("Reading", "朗读中"))
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
+                .accessibilityIdentifier("pageNumber")
             Spacer()
         }
         .frame(height: 44)
@@ -288,7 +308,16 @@ struct ReadingView: View {
 
     @ViewBuilder
     private var progress: some View {
-        if let page, !page.cues.isEmpty {
+        if let page, !page.isSettled {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).tint(Theme.gold)
+                Text(copy("This page's sounds are still getting ready…", "这一页的音效还在准备中…"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("pageProgress")
+        } else if let page, !page.cues.isEmpty {
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
                     ForEach(0..<min(page.cues.count, 10), id: \.self) { index in
@@ -336,16 +365,16 @@ struct ReadingView: View {
             Spacer()
             labeledButton(copy("Next page", "下一页"), width: 80) {
                 Button(action: onNextPage) {
-                    Image(systemName: "doc.viewfinder")
-                        .font(.system(size: 19))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(Theme.gold)
                         .frame(width: 52, height: 52)
                         .background(Theme.gold.opacity(0.18), in: Circle())
                 }
-                .accessibilityLabel(copy("Scan the next page", "扫描下一页"))
+                .accessibilityLabel(copy("Next page", "下一页"))
             }
-            .opacity(canScan ? 1 : 0)
-            .disabled(!canScan)
+            .opacity(canGoForward ? 1 : 0)
+            .disabled(!canGoForward)
         }
     }
 

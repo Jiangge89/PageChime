@@ -27,35 +27,11 @@ struct SegmentPolicy {
     }
 }
 
-/// A scanned book page and how far its analysis has got.
-enum PageStatus: Equatable {
-    case none
-    case reading
-    case analyzing
-    case ready(cues: Int)
-    case failed(String)
-}
-
-/// What the reader is shown about a scanned page: its text and its sounds.
-struct PageSummary: Equatable {
-    struct Cue: Equatable, Identifiable {
-        let soundID: String
-        /// The words on the page that start the sound.
-        let trigger: String
-        let isAmbience: Bool
-        let type: StoryEventType
-        var id: String { soundID + "|" + trigger }
-    }
-
-    let number: Int
-    let text: String
-    let cues: [Cue]
-}
-
 /// One story, from the first page to "The end".
 struct StoryProgress: Equatable {
     var startedAt: Date
     var endedAt: Date?
+    /// Pages opened while reading.
     var pages = 0
     var soundCount = 0
     /// Each sound once, in the order it first played.
@@ -119,9 +95,11 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published var recentEffects: [StoryEvent] = []
     @Published var volume: Float = 0.4
     @Published var analysisLogs: [AnalysisLog] = []
-    @Published private(set) var pageStatus: PageStatus = .none
-    @Published private(set) var page: PageSummary?
-    /// How many of the page's cues have played in this reading.
+    /// The photographed book, page by page, as it's being prepared.
+    @Published private(set) var bookPages: [BookPage] = []
+    /// The page being read (1-based), when there's a book.
+    @Published private(set) var currentPageNumber: Int?
+    /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
     @Published private(set) var story: StoryProgress?
@@ -145,7 +123,7 @@ final class ReadingSessionViewModel: ObservableObject {
     private let catalog: SoundCatalogProviding
     private let prefetcher: SoundPrefetching?
     private let pageAnalyzer: PageAnalyzing?
-    private let textRecognizer: PageTextRecognizing
+    private let bookPreparer: BookPreparer
     private var sessionID: UInt = 0
 
     /// Keyword occurrences already handled, by sound and where the keyword
@@ -172,9 +150,11 @@ final class ReadingSessionViewModel: ObservableObject {
     private var currentScene: Set<String> = []
 
     private var pageCues: [PageCue] = []
-    private var pageAmbience: [String]?
-    /// Bumped per scan, so a slow analysis can't overwrite a newer page.
-    private var pageGeneration = 0
+    /// The page cues were armed from, to re-arm when it changes (finished
+    /// preparing, or retaken).
+    private var armedPage: BookPage?
+    /// Pages opened in this story, for the recap.
+    private var openedPages: Set<Int> = []
 
     private let cooldownInterval: TimeInterval = 3
     /// One-shot sounds from an LLM result older than this are dropped:
@@ -205,8 +185,9 @@ final class ReadingSessionViewModel: ObservableObject {
         self.catalog = catalog
         self.prefetcher = prefetcher
         self.pageAnalyzer = pageAnalyzer
-        self.textRecognizer = textRecognizer
+        self.bookPreparer = BookPreparer(textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog)
         setupCallbacks()
+        setupBookCallbacks()
     }
 
     // MARK: - User Actions
@@ -222,8 +203,8 @@ final class ReadingSessionViewModel: ObservableObject {
     func changeLanguage(_ newLanguage: ReadingLanguage) {
         let wasListening = isStartingOrListening
         if wasListening { stopSession() }
-        // Cue phrases are normalized per language.
-        if pageStatus != .none { clearPage() }
+        // Cue phrases are normalized per language, and pages are read in it.
+        if !bookPages.isEmpty { closeBook() }
         language = newLanguage
         if wasListening {
             Task { await startSession() }
@@ -275,110 +256,137 @@ final class ReadingSessionViewModel: ObservableObject {
         if isStartingOrListening { stopSession() }
         isPaused = false
         story = nil
-        clearPage()
+        closeBook()
     }
 
-    // MARK: - Scanned Page
+    // MARK: - Book
 
     var canScanPages: Bool { pageAnalyzer != nil }
 
-    /// Reads the text on photographed pages, then finds their sound cues.
-    /// `replacing` rescans the current page instead of starting the next.
-    func scanPage(_ images: [UIImage], replacing: Bool = false) async {
-        pageGeneration += 1
-        let generation = pageGeneration
-        pageStatus = .reading
-        do {
-            let text = try await textRecognizer.recognizeText(in: images, language: language)
-            guard generation == pageGeneration else { return }
-            guard text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 else {
-                pageStatus = .failed(language == .chinese ? "没有在照片里找到文字" : "No text found in the photo")
-                return
-            }
-            await loadPage(text: text, generation: generation, replacing: replacing)
-        } catch {
-            guard generation == pageGeneration else { return }
-            pageStatus = .failed(error.localizedDescription)
-        }
+    /// The page being read.
+    var page: BookPage? {
+        guard let number = currentPageNumber, bookPages.indices.contains(number - 1) else { return nil }
+        return bookPages[number - 1]
     }
 
-    /// Sends a page's text for analysis and arms its cues.
-    func loadPage(text: String, replacing: Bool = false) async {
-        pageGeneration += 1
-        await loadPage(text: text, generation: pageGeneration, replacing: replacing)
+    /// Starts a new book from its photos, one page each, and opens page 1.
+    func prepareBook(_ images: [UIImage]) async {
+        closeBook()
+        beginStory()
+        let work = bookPreparer.append(images)
+        showPage(1)
+        await bookPreparer.prepare(work, language: language)
     }
 
-    private func loadPage(text: String, generation: Int, replacing: Bool) async {
-        guard let pageAnalyzer else {
-            pageStatus = .failed("Page scanning needs the PageChime server")
-            return
-        }
-        pageStatus = .analyzing
-        let pageLanguage = language
-        let started = currentTime()
-        let analysis: PageAnalysis
-        do {
-            analysis = try await pageAnalyzer.analyzePage(text: text, context: String(transcript.suffix(contextLength)))
-        } catch {
-            guard generation == pageGeneration else { return }
-            pageStatus = .failed(language == .chinese ? "这一页没能分析成功" : "Couldn't analyze the page")
-            appendLog(text: text, method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page: \(error)")
-            return
-        }
-        guard generation == pageGeneration else { return }
-
-        let cues = analysis.cues.filter { catalog.info(for: $0.id) != nil }
-        var armed: [PageCue] = []
-        var shown: [PageSummary.Cue] = []
-        for match in cues {
-            guard let cue = Self.makeCue(match, language: pageLanguage), let info = catalog.info(for: match.id) else { continue }
-            armed.append(cue)
-            shown.append(PageSummary.Cue(soundID: match.id, trigger: match.trigger, isAmbience: info.isAmbience, type: info.type))
-        }
-        pageCues = armed
-        firedCueCount = 0
-        let isAmbience = { (id: String) in self.catalog.info(for: id)?.isAmbience == true }
-        pageAmbience = analysis.ambience?.filter(isAmbience)
-
-        let number: Int
-        if replacing, let current = page {
-            number = current.number
-        } else {
-            number = (story?.pages ?? 0) + 1
-            story?.pages = number
-        }
-        page = PageSummary(number: number, text: text, cues: shown)
-
-        // Everything this page and the next ones need, downloaded before it's read.
-        let upcoming = analysis.upcoming.filter { catalog.info(for: $0) != nil }
-        prefetcher?.prefetch(cues.map(\.id) + (pageAmbience ?? []) + upcoming)
-        // Help recognition with the page's own phrases (used from the next restart).
-        speechService.contextualStrings = Array(
-            (cues.map(\.trigger) + TriggerLibrary.contextualStrings(for: pageLanguage)).prefix(100)
-        )
-        if isListening, let ambience = pageAmbience {
-            applyScene(Set(ambience), sourceText: text)
-        }
-
-        pageStatus = .ready(cues: pageCues.count)
-        let analysisMs = Int(currentTime().timeIntervalSince(started) * 1000)
-        appendLog(
-            text: text, method: .page, waitMs: 0, analysisMs: analysisMs, soundIDs: cues.map(\.id),
-            note: "page: \(pageCues.count) cues" + (pageAmbience.map { $0.isEmpty ? "" : ", scene: " + $0.joined(separator: ", ") } ?? "")
-        )
+    /// Photos of further pages, added to the end of the book.
+    func addPages(_ images: [UIImage]) async {
+        await bookPreparer.add(images, language: language)
     }
 
-    func clearPage() {
-        pageGeneration += 1
+    /// A new photo of one page.
+    func retakePage(_ number: Int, with image: UIImage) async {
+        await bookPreparer.replace(page: number, with: image, language: language)
+    }
+
+    /// Asks the server again for a page whose analysis failed.
+    func retryPage(_ number: Int) async {
+        await bookPreparer.retry(page: number, language: language)
+    }
+
+    /// Opens a page: its cues are armed, and its scene starts if reading.
+    func showPage(_ number: Int) {
+        guard bookPages.indices.contains(number - 1) else { return }
+        let turnedForward = currentPageNumber.map { number == $0 + 1 } ?? false
+        currentPageNumber = number
+        if openedPages.insert(number).inserted, story != nil {
+            story?.pages = openedPages.count
+        }
+        armCurrentPage()
+        // Turning to the next page keeps the scene unless the page sets its
+        // own; jumping back starts the scene that page opened in.
+        let scene = turnedForward ? page?.ambience : scene(atPage: number)
+        if isListening, let scene {
+            applyScene(Set(scene), sourceText: "")
+        }
+        // This page's sounds and the next one's, before they're reached.
+        let next = bookPages.indices.contains(number) ? bookPages[number] : nil
+        prefetcher?.prefetch((page?.soundIDs ?? []) + (page?.upcoming ?? []) + (next?.soundIDs ?? []))
+    }
+
+    func nextPage() {
+        if let number = currentPageNumber { showPage(number + 1) }
+    }
+
+    func previousPage() {
+        if let number = currentPageNumber { showPage(number - 1) }
+    }
+
+    func closeBook() {
+        bookPreparer.reset()
+        currentPageNumber = nil
+        openedPages = []
         pageCues = []
-        pageAmbience = nil
-        pageStatus = .none
-        page = nil
+        armedPage = nil
         firedCueCount = 0
         speechService.contextualStrings = TriggerLibrary.contextualStrings(for: language)
     }
 
-    private static func makeCue(_ match: LLMSoundMatch, language: ReadingLanguage) -> PageCue? {
+    private func setupBookCallbacks() {
+        bookPreparer.currentTime = { [unowned self] in self.currentTime() }
+        bookPreparer.onChange = { [weak self] pages in
+            guard let self else { return }
+            self.bookPages = pages
+            // The open page finished preparing, or was retaken.
+            if let page = self.page, page != self.armedPage {
+                self.armCurrentPage(startingScene: true)
+            }
+        }
+        bookPreparer.onPageReady = { [weak self] page, analysisMs in
+            guard let self else { return }
+            // Download the book's sounds while it's still being prepared.
+            self.prefetcher?.prefetch(page.soundIDs + page.upcoming)
+            self.appendLog(
+                text: page.text, method: .page, waitMs: 0, analysisMs: analysisMs, soundIDs: page.cues.map(\.soundID),
+                note: "page \(page.number): \(page.cues.count) cues"
+                    + (page.ambience.map { $0.isEmpty ? "" : ", scene: " + $0.joined(separator: ", ") } ?? "")
+            )
+        }
+        bookPreparer.onPageFailed = { [weak self] page, error in
+            self?.appendLog(text: page.text, method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page \(page.number): \(error)")
+        }
+    }
+
+    /// Arms the open page's cues from the start of the page.
+    private func armCurrentPage(startingScene: Bool = false) {
+        let page = page
+        let wasArmed = armedPage?.number == page?.number && armedPage?.cues == page?.cues
+        armedPage = page
+        guard !wasArmed else { return }
+        pageCues = (page?.cues ?? []).compactMap { Self.makeCue($0, language: language) }
+        firedCueCount = 0
+        // Help recognition with the page's own phrases (used from the next restart).
+        speechService.contextualStrings = Array(
+            ((page?.cues ?? []).map(\.trigger) + TriggerLibrary.contextualStrings(for: language)).prefix(100)
+        )
+        // A page that finished preparing while open starts its scene now.
+        if startingScene, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
+            applyScene(Set(ambience), sourceText: "")
+        }
+    }
+
+    /// The scene a page opens in: its own, or the last one set before it
+    /// (by an earlier page, or a background-sound cue partway down one).
+    private func scene(atPage number: Int) -> [String]? {
+        guard bookPages.indices.contains(number - 1) else { return nil }
+        if let ambience = bookPages[number - 1].ambience { return ambience }
+        for index in stride(from: number - 2, through: 0, by: -1) {
+            if let cue = bookPages[index].cues.last(where: \.isAmbience) { return [cue.soundID] }
+            if let ambience = bookPages[index].ambience { return ambience }
+        }
+        return nil
+    }
+
+    private static func makeCue(_ match: BookPage.Cue, language: ReadingLanguage) -> PageCue? {
         let whole = SoundCache.normalize(match.trigger, language: language)
         guard whole.count >= 2 else { return nil }
         var patterns = [whole]
@@ -390,7 +398,7 @@ final class ReadingSessionViewModel: ObservableObject {
                 patterns.append(SoundCache.normalize(words.suffix(3).joined(separator: " "), language: language))
             }
         }
-        return PageCue(soundID: match.id, patterns: patterns)
+        return PageCue(soundID: match.soundID, patterns: patterns)
     }
 
     /// Plays page cues whose phrase was just read. Each fires once per reading.
@@ -447,7 +455,7 @@ final class ReadingSessionViewModel: ObservableObject {
             if !speechService.recognitionMode.isEmpty {
                 appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "speech recognition: " + speechService.recognitionMode)
             }
-            if let ambience = pageAmbience, !ambience.isEmpty {
+            if let number = currentPageNumber, let ambience = scene(atPage: number), !ambience.isEmpty {
                 applyScene(Set(ambience), sourceText: "")
             }
             UIApplication.shared.isIdleTimerDisabled = true

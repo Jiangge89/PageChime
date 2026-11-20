@@ -245,6 +245,7 @@ final class ReadingSessionViewModelTests: XCTestCase {
 
     func testScannedPagePlaysCueTheMomentItsPhraseIsRead() async throws {
         addCloudWolfAndCave()
+        recognizer.text = "page text"
         pages.result = PageAnalysis(
             cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the wolf howled at the moon"),
                    LLMSoundMatch(id: "cave_drips", trigger: "into the dark cave"),
@@ -252,9 +253,10 @@ final class ReadingSessionViewModelTests: XCTestCase {
             ambience: ["forest_ambience"],
             upcoming: ["owl_hoot"]
         )
-        await viewModel.loadPage(text: "page text")
+        await viewModel.prepareBook([UIImage()])
 
-        XCTAssertEqual(viewModel.pageStatus, .ready(cues: 2))
+        XCTAssertEqual(viewModel.page?.status, .ready)
+        XCTAssertEqual(viewModel.page?.cues.count, 2)
         XCTAssertEqual(prefetcher.requested.last, ["wolf_howl", "cave_drips", "forest_ambience", "owl_hoot"])
         XCTAssertEqual(player.sceneCalls.last, ["forest_ambience"], "The page's opening scene starts at once")
         XCTAssertTrue(speech.contextualStrings.contains("the wolf howled at the moon"))
@@ -270,76 +272,121 @@ final class ReadingSessionViewModelTests: XCTestCase {
         now = now.addingTimeInterval(10)
         speech.send("Far away the wolf howled at the moon and ran into the dark cave. Again the wolf howled at the moon")
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(player.playedIDs.filter { $0 == "wolf_howl" }.count, 1, "Each cue plays once per reading")
+        XCTAssertEqual(player.playedIDs.filter { $0 == "wolf_howl" }.count, 1, "Each cue plays once per visit to the page")
     }
 
     func testLongCueStillFiresWhenItsFirstWordIsMisheard() async throws {
         addCloudWolfAndCave()
+        recognizer.text = "page text"
         pages.result = PageAnalysis(
             cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the grey wolf howled loudly")], ambience: nil, upcoming: []
         )
-        await viewModel.loadPage(text: "page text")
+        await viewModel.prepareBook([UIImage()])
         llm.close()
 
         speech.send("then the gray wolf howled loudly")
         try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
     }
 
-    func testPageFailuresAreReported() async throws {
-        recognizer.text = "  "
-        await viewModel.scanPage([UIImage()])
-        guard case .failed = viewModel.pageStatus else { return XCTFail("Expected failure, got \(viewModel.pageStatus)") }
-
-        recognizer.text = "The wolf howled"
+    func testPageProblemsAreShownPerPageAndCanBeRetried() async throws {
+        recognizer.texts = ["  ", "The wolf howled", "The owl hooted"]
         pages.error = URLError(.timedOut)
-        await viewModel.scanPage([UIImage()])
-        guard case .failed = viewModel.pageStatus else { return XCTFail("Expected failure, got \(viewModel.pageStatus)") }
-        XCTAssertEqual(pages.texts, ["The wolf howled"])
+        await viewModel.prepareBook([UIImage(), UIImage(), UIImage()])
 
-        viewModel.clearPage()
-        XCTAssertEqual(viewModel.pageStatus, .none)
+        XCTAssertEqual(viewModel.bookPages.map(\.number), [1, 2, 3])
+        XCTAssertEqual(viewModel.bookPages[0].status, .noText, "A page without words isn't sent to the server")
+        guard case .failed = viewModel.bookPages[1].status else { return XCTFail("Expected failure, got \(viewModel.bookPages[1].status)") }
+        XCTAssertTrue(viewModel.bookPages[1].canRetry)
+        XCTAssertEqual(Set(pages.texts), ["The wolf howled", "The owl hooted"])
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.method == .error })
+
+        pages.error = nil
+        await viewModel.retryPage(2)
+        XCTAssertEqual(viewModel.bookPages[1].status, .ready)
+
+        viewModel.closeBook()
+        XCTAssertTrue(viewModel.bookPages.isEmpty)
+        XCTAssertNil(viewModel.page)
     }
 
-    func testPageSummaryNumbersPagesAndCountsTheStory() async throws {
+    func testPhotoThatCantBeReadAsksForARetake() async throws {
+        recognizer.error = PageTextError.unreadableImage
+        await viewModel.prepareBook([UIImage()])
+        guard case .failed = viewModel.bookPages[0].status else { return XCTFail("Expected failure") }
+        XCTAssertFalse(viewModel.bookPages[0].canRetry, "Without its text, only a new photo helps")
+
+        recognizer.error = nil
+        recognizer.text = "The wolf howled"
+        await viewModel.retakePage(1, with: UIImage())
+        XCTAssertEqual(viewModel.bookPages[0].status, .ready)
+        XCTAssertEqual(viewModel.bookPages.count, 1, "A retake replaces the page")
+    }
+
+    func testEachPhotoIsAPageAndPagesAreTurnedByHand() async throws {
         addCloudWolfAndCave()
         viewModel.beginStory()
-        pages.result = PageAnalysis(
-            cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the wolf howled at the moon"),
-                   LLMSoundMatch(id: "cave_drips", trigger: "into the dark cave")],
-            ambience: nil, upcoming: []
-        )
-        await viewModel.loadPage(text: "The wolf howled at the moon.")
+        recognizer.texts = ["The wolf howled at the moon.", "Into the dark cave they went.", "The end."]
+        pages.results = [
+            "The wolf howled at the moon.": PageAnalysis(
+                cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the wolf howled at the moon")], ambience: ["forest_ambience"], upcoming: []
+            ),
+            "Into the dark cave they went.": PageAnalysis(
+                cues: [LLMSoundMatch(id: "cave_drips", trigger: "into the dark cave")], ambience: nil, upcoming: []
+            ),
+        ]
+        await viewModel.prepareBook([UIImage(), UIImage(), UIImage()])
 
+        XCTAssertEqual(viewModel.bookPages.count, 3)
         XCTAssertEqual(viewModel.page?.number, 1)
-        XCTAssertEqual(viewModel.page?.text, "The wolf howled at the moon.")
-        XCTAssertEqual(viewModel.page?.cues.map(\.soundID), ["wolf_howl", "cave_drips"])
-        XCTAssertEqual(viewModel.page?.cues.map(\.isAmbience), [false, true])
-        XCTAssertEqual(viewModel.firedCueCount, 0)
+        XCTAssertEqual(viewModel.story?.pages, 1)
+        XCTAssertEqual(pages.contexts["Into the dark cave they went."], "The wolf howled at the moon.",
+                       "Each page is analyzed with the page before it")
 
         llm.close()
-        speech.send("Far away the wolf howled at the moon")
+        speech.send("The wolf howled at the moon")
         try await waitUntil(timeout: 0.5) { self.viewModel.firedCueCount == 1 }
-        XCTAssertEqual(viewModel.story?.soundIDs, ["wolf_howl"])
-        XCTAssertEqual(viewModel.recentEffects.first?.soundID, "wolf_howl")
+        XCTAssertEqual(viewModel.story?.soundIDs.contains("wolf_howl"), true)
 
-        await viewModel.loadPage(text: "The wolf howled at the moon, again.", replacing: true)
-        XCTAssertEqual(viewModel.page?.number, 1, "A rescan replaces the page")
-        XCTAssertEqual(viewModel.firedCueCount, 0)
-        await viewModel.loadPage(text: "Page two")
+        viewModel.nextPage()
         XCTAssertEqual(viewModel.page?.number, 2)
+        XCTAssertEqual(viewModel.firedCueCount, 0)
         XCTAssertEqual(viewModel.story?.pages, 2)
+        speech.send("The wolf howled at the moon. Into the dark cave")
+        try await waitUntil(timeout: 0.5) { self.player.sceneCalls.last == ["cave_drips"] }
+
+        viewModel.nextPage()
+        viewModel.nextPage()
+        XCTAssertEqual(viewModel.page?.number, 3, "There's no page after the last")
+        viewModel.previousPage()
+        viewModel.previousPage()
+        XCTAssertEqual(viewModel.page?.number, 1)
+        XCTAssertEqual(player.sceneCalls.last, ["forest_ambience"], "Going back restores that page's scene")
+        XCTAssertEqual(viewModel.story?.pages, 3)
 
         viewModel.resetStory()
         XCTAssertNil(viewModel.story)
         XCTAssertNil(viewModel.page)
     }
 
+    func testPagesAreAnalyzedAFewAtATimeAndPageOneFirst() async throws {
+        recognizer.texts = (1...7).map { "Page number \($0) text" }
+        pages.delay = 50_000_000
+        await viewModel.prepareBook(Array(repeating: UIImage(), count: 7))
+
+        XCTAssertEqual(pages.texts.first, "Page number 1 text")
+        XCTAssertEqual(pages.texts.count, 7)
+        XCTAssertLessThanOrEqual(pages.maxInFlight, BookPreparer.maxConcurrentAnalyses)
+        XCTAssertGreaterThan(pages.maxInFlight, 1)
+        XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready })
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
+        recognizer.text = "page text"
         pages.result = PageAnalysis(
             cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the wolf howled at the moon")], ambience: nil, upcoming: []
         )
-        await viewModel.loadPage(text: "page text")
+        await viewModel.prepareBook([UIImage()])
         llm.close()
         speech.send("the wolf howled at the moon")
         try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
@@ -684,18 +731,35 @@ private final class FakeCatalog: SoundCatalogProviding {
 
 private final class FakePageAnalyzer: PageAnalyzing {
     var result = PageAnalysis(cues: [], ambience: nil, upcoming: [])
+    /// Per page text, instead of `result`.
+    var results: [String: PageAnalysis] = [:]
     var error: Error?
+    var delay: UInt64 = 0
     private(set) var texts: [String] = []
-    func analyzePage(text: String, context _: String) async throws -> PageAnalysis {
+    private(set) var contexts: [String: String] = [:]
+    private var inFlight = 0
+    private(set) var maxInFlight = 0
+    func analyzePage(text: String, context: String) async throws -> PageAnalysis {
         texts.append(text)
+        contexts[text] = context
+        inFlight += 1
+        maxInFlight = max(maxInFlight, inFlight)
+        defer { inFlight -= 1 }
+        if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         if let error { throw error }
-        return result
+        return results[text] ?? result
     }
 }
 
 private final class FakeTextRecognizer: PageTextRecognizing {
     var text = ""
-    func recognizeText(in _: [UIImage], language _: ReadingLanguage) async throws -> String { text }
+    /// Read in turn, one per photo, before falling back to `text`.
+    var texts: [String] = []
+    var error: Error?
+    func recognizeText(in _: UIImage, language _: ReadingLanguage) async throws -> String {
+        if let error { throw error }
+        return texts.isEmpty ? text : texts.removeFirst()
+    }
 }
 
 private final class FakePrefetcher: SoundPrefetching {

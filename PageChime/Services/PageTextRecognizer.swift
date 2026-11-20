@@ -2,9 +2,9 @@ import UIKit
 import Vision
 
 protocol PageTextRecognizing {
-    /// The text on photographed book pages, in reading order. Recognition
-    /// runs on device; no image leaves the phone.
-    func recognizeText(in pages: [UIImage], language: ReadingLanguage) async throws -> String
+    /// The text on a photographed book page, in reading order. Recognition
+    /// runs on the phone.
+    func recognizeText(in page: UIImage, language: ReadingLanguage) async throws -> String
 }
 
 enum PageTextError: LocalizedError {
@@ -15,11 +15,9 @@ enum PageTextError: LocalizedError {
 
 /// Apple Vision text recognition.
 final class VisionTextRecognizer: PageTextRecognizing {
-    func recognizeText(in pages: [UIImage], language: ReadingLanguage) async throws -> String {
+    func recognizeText(in page: UIImage, language: ReadingLanguage) async throws -> String {
         try await Task.detached(priority: .userInitiated) {
-            try pages.map { try Self.recognize($0, language: language) }
-                .filter { !$0.isEmpty }
-                .joined(separator: "\n")
+            try Self.recognize(page, language: language)
         }.value
     }
 

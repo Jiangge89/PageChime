@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Before a story: scan the first page, or just start reading.
+/// Before a story: photograph the book, or just start reading.
 struct HomeView: View {
     let copy: Copy
     let language: ReadingLanguage
@@ -21,7 +21,7 @@ struct HomeView: View {
                         .tracking(1)
                         .textCase(.uppercase)
                         .foregroundStyle(Theme.gold)
-                    Text(copy("Open the book to the first page.", "把书翻到第一页。"))
+                    Text(copy("Photograph the book, then read it aloud.", "先把书拍一遍，再大声读。"))
                         .font(Theme.serif(36))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -81,13 +81,13 @@ struct HomeView: View {
         VStack(spacing: 14) {
             if canScan {
                 Button(action: onScan) {
-                    Label(copy("Scan the first page", "扫描第一页"), systemImage: "doc.viewfinder")
+                    Label(copy("Photograph the book", "拍整本书"), systemImage: "doc.viewfinder")
                 }
                 .buttonStyle(GoldButtonStyle(height: 62))
 
                 Text(copy(
-                    "Sounds load before you start, and play the moment you read the words.",
-                    "开始前先准备好音效，读到那句话就立刻响起。"
+                    "Photograph every page in order, one photo each. Sounds get ready before you read and play the moment you reach the words.",
+                    "按顺序把每一页各拍一张。音效会提前准备好，读到那句话就立刻响起。"
                 ))
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
@@ -110,9 +110,9 @@ struct HomeView: View {
             Text(copy("How it works", "怎么用"))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.muted)
-            step(1, canScan ? copy("Scan the page you're about to read", "扫描要读的这一页") : copy("Tap Start reading", "点「开始阅读」"))
+            step(1, canScan ? copy("Photograph the book, page by page", "把书一页一页拍下来") : copy("Tap Start reading", "点「开始阅读」"))
             step(2, copy("Read aloud as you always do", "像平常一样大声朗读"))
-            step(3, canScan ? copy("Turn the page and scan the next one", "翻页后扫描下一页") : copy("Sounds follow the story", "音效会跟着故事响起"))
+            step(3, canScan ? copy("Swipe to the next page as you turn it", "翻书时在手机上滑到下一页") : copy("Sounds follow the story", "音效会跟着故事响起"))
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)

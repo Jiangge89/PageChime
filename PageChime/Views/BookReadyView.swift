@@ -1,0 +1,335 @@
+import SwiftUI
+
+/// After photographing the book: how far each page has got, what's wrong
+/// with the ones that need attention, and a way to start reading as soon as
+/// page 1 is ready.
+struct BookReadyView: View {
+    let copy: Copy
+    let chinese: Bool
+    let pages: [BookPage]
+    let onBack: () -> Void
+    let onAddPages: () -> Void
+    let onRetake: (Int) -> Void
+    let onRetry: (Int) -> Void
+    let onStart: () -> Void
+
+    @State private var openPage: Int?
+
+    private var progress: BookProgress { BookProgress(pages) }
+    private var canStart: Bool { pages.first?.isSettled == true }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    summary
+                    VStack(spacing: 10) {
+                        ForEach(pages) { page in
+                            row(page)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 18)
+                .padding(.bottom, 16)
+            }
+        }
+        .safeAreaInset(edge: .bottom) { startBar }
+        .sheet(item: Binding(get: { openPage.flatMap { number in pages.first { $0.number == number } } },
+                             set: { openPage = $0?.number })) { page in
+            PageDetailView(copy: copy, chinese: chinese, page: page) {
+                openPage = nil
+                onRetake(page.number)
+            } onRetry: {
+                onRetry(page.number)
+            }
+            .presentationDetents([.large])
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            CircleIconButton(systemName: "chevron.left", label: copy("Back", "返回"), action: onBack)
+            Spacer()
+            Text(copy("Your book", "这本书"))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Spacer()
+            CircleIconButton(systemName: "plus", label: copy("Photograph more pages", "继续拍"), action: onAddPages)
+        }
+    }
+
+    // MARK: - Progress
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: progress.isDone ? "checkmark.circle" : "hourglass")
+                    .foregroundStyle(progress.isDone ? Theme.success : Theme.gold)
+                Text(summaryText)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("bookProgress")
+            if !progress.isDone {
+                ProgressView(value: Double(progress.read + progress.settled), total: Double(max(progress.total * 2, 1)))
+                    .tint(Theme.gold)
+            }
+            if attentionCount > 0 {
+                Text(copy("\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it.",
+                          "有 \(attentionCount) 页需要看一下，见下方。点一页可以重拍。"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var summaryText: String {
+        let p = progress
+        if p.read < p.total {
+            return copy("Reading the text… \(p.read) of \(p.total) pages", "正在识别文字 \(p.read)/\(p.total) 页")
+        }
+        if p.settled < p.total {
+            return copy("Finding the sounds… \(p.settled) of \(p.total) pages", "正在准备音效 \(p.settled)/\(p.total) 页")
+        }
+        return copy("\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")",
+                    "\(p.total) 页已就绪 · 共 \(p.soundCount) 个音效")
+    }
+
+    private var attentionCount: Int {
+        pages.filter { page in
+            if case .failed = page.status { return true }
+            return page.status == .noText
+        }.count
+    }
+
+    // MARK: - Pages
+
+    private func row(_ page: BookPage) -> some View {
+        Button {
+            openPage = page.number
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
+                Text("\(page.number)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.gold)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.numberFill, in: Circle())
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        statusIcon(page)
+                        Text(statusText(page))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !page.cues.isEmpty {
+                        Text(uniqueSounds(page).map { SoundName.display($0) }.joined(separator: " · "))
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    if page.canRetry {
+                        Button(copy("Try again", "重试")) { onRetry(page.number) }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.gold)
+                            .padding(.top, 2)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+                    .padding(.top, 8)
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("pageRow\(page.number)")
+        .accessibilityLabel(copy("Page \(page.number): ", "第 \(page.number) 页：") + statusText(page))
+    }
+
+    @ViewBuilder
+    private func statusIcon(_ page: BookPage) -> some View {
+        switch page.status {
+        case .waiting:
+            Image(systemName: "clock").foregroundStyle(Theme.faint)
+        case .reading, .analyzing:
+            ProgressView().controlSize(.small).tint(Theme.gold)
+        case .ready:
+            Image(systemName: "checkmark.circle").foregroundStyle(Theme.success)
+        case .noText, .failed:
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.gold)
+        }
+    }
+
+    private func statusText(_ page: BookPage) -> String {
+        switch page.status {
+        case .waiting: return copy("Waiting its turn", "排队中")
+        case .reading: return copy("Reading the text…", "正在识别文字…")
+        case .analyzing: return copy("Finding the sounds…", "正在准备音效…")
+        case .ready:
+            let count = page.cues.count
+            return count == 0
+                ? copy("No sounds on this page", "这一页没有找到音效")
+                : copy("\(count) \(count == 1 ? "sound" : "sounds") ready", "\(count) 个音效已就绪")
+        case .noText:
+            return copy("No words found. Keyword sounds still play here; retake it if the photo is blurry.",
+                        "没找到文字。读到这页时关键词音效照常响；如果照片糊了可以重拍。")
+        case .failed(let message):
+            return message
+        }
+    }
+
+    private func uniqueSounds(_ page: BookPage) -> [String] {
+        var seen = Set<String>()
+        return page.cues.map(\.soundID).filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - Start
+
+    private var startBar: some View {
+        VStack(spacing: 10) {
+            Button(action: onStart) {
+                Label(copy("Start reading", "开始朗读"), systemImage: "play.fill")
+            }
+            .buttonStyle(GoldButtonStyle(height: 62))
+            .disabled(!canStart)
+            .opacity(canStart ? 1 : 0.5)
+            Text(canStart && !progress.isDone
+                ? copy("You can start now; later pages get ready while you read.", "可以先开始读，后面的页会边读边准备。")
+                : canStart
+                ? copy("Swipe or tap the arrows to turn pages as you read.", "读的时候左右滑动或点箭头翻页。")
+                : copy("Page 1 is almost ready…", "第 1 页马上就好…"))
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.faint)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(Theme.night)
+    }
+}
+
+/// One page: its text with the trigger words marked, and its sounds.
+struct PageDetailView: View {
+    let copy: Copy
+    let chinese: Bool
+    let page: BookPage
+    let onRetake: () -> Void
+    let onRetry: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if page.text.isEmpty {
+                        Text(copy("No words were found on this page.", "这一页没有找到文字。"))
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.muted)
+                    } else {
+                        Text(highlighted)
+                            .font(Theme.serif(19, weight: .regular))
+                            .lineSpacing(7)
+                            .foregroundStyle(Theme.ink)
+                            .padding(22)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+
+                    if !page.cues.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(copy("Highlighted words start each sound", "高亮的词会触发对应音效"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.muted)
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                                ForEach(uniqueCues) { cue in
+                                    chip(cue)
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(spacing: 12) {
+                        if page.canRetry {
+                            Button(copy("Try again", "重试"), action: onRetry)
+                                .buttonStyle(OutlineButtonStyle())
+                        }
+                        Button(action: onRetake) {
+                            Label(copy("Retake this page", "重拍这一页"), systemImage: "camera")
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                    }
+                }
+                .padding(24)
+            }
+            .background(Theme.night)
+            .navigationTitle(copy("Page \(page.number)", "第 \(page.number) 页"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(copy("Done", "完成")) { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var uniqueCues: [BookPage.Cue] {
+        var seen = Set<String>()
+        return page.cues.filter { seen.insert($0.soundID).inserted }
+    }
+
+    private func chip(_ cue: BookPage.Cue) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: cue.isAmbience ? "wind" : SoundName.symbol(for: cue.type))
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.gold)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(SoundName.display(cue.soundID))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(cue.isAmbience ? copy("Background", "背景声") : copy("Sound", "音效"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The page as one paragraph, with each cue's trigger marked.
+    private var highlighted: AttributedString {
+        let separator = chinese ? "" : " "
+        let flat = page.text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: separator)
+        var result = AttributedString(flat)
+        for cue in page.cues {
+            guard let range = result.range(of: cue.trigger, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            result[range].backgroundColor = Theme.highlight
+        }
+        return result
+    }
+}

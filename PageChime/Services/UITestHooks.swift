@@ -29,16 +29,13 @@ enum UITestHooks {
         return pages.components(separatedBy: "||").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
-    private static var nextPageIndex = 0
-
-    /// The next page photo, or the current one again for a rescan; nil when
-    /// pages aren't scripted.
-    static func nextPagePhoto(replacing: Bool) -> UIImage? {
+    /// The whole book as rendered photos, or the one page being retaken;
+    /// nil when pages aren't scripted.
+    static func bookPhotos(retaking page: Int?) -> [UIImage]? {
         let pages = pageTexts
         guard !pages.isEmpty else { return nil }
-        let index = replacing ? max(nextPageIndex - 1, 0) : nextPageIndex
-        if !replacing { nextPageIndex += 1 }
-        return renderPage(pages[min(index, pages.count - 1)])
+        if let page { return [renderPage(pages[min(max(page, 1), pages.count) - 1])] }
+        return pages.map(renderPage)
     }
 
     /// Clears saved settings (onboarding, language) for a first-launch test.

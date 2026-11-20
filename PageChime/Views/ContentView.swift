@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// The reading flow: home → page scanned → reading → the end.
+/// The reading flow: home → book photographed → reading → the end.
 struct ContentView: View {
     @StateObject private var viewModel = ReadingSessionViewModel.forLaunch()
     @State private var screen: Screen = .home
@@ -9,13 +9,19 @@ struct ContentView: View {
     @State private var showScanner = false
     @State private var showPhotoPicker = false
     @State private var photo: PhotosPickerItem?
-    /// The scan in progress redoes the current page instead of adding one.
-    @State private var rescanning = false
+    /// What the photos being taken are for.
+    @State private var scanTarget: ScanTarget = .newBook
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     /// Onboarding opened again from Settings.
     @State private var replayingOnboarding = false
 
-    enum Screen { case home, page, reading, recap }
+    enum Screen { case home, book, reading, recap }
+
+    enum ScanTarget: Equatable {
+        case newBook
+        case morePages
+        case retake(page: Int)
+    }
 
     private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
 
@@ -69,22 +75,22 @@ struct ContentView: View {
                     copy: copy,
                     language: viewModel.language,
                     canScan: viewModel.canScanPages,
-                    onScan: { scan(replacing: false) },
+                    onScan: { scan(.newBook) },
                     onReadWithoutScanning: readWithoutScanning,
                     onLanguage: { viewModel.changeLanguage($0) },
                     onSettings: { showSettings = true }
                 )
                 .transition(.opacity)
-            case .page:
-                PageReadyView(
+            case .book:
+                BookReadyView(
                     copy: copy,
                     chinese: viewModel.language == .chinese,
-                    status: viewModel.pageStatus,
-                    page: viewModel.page,
-                    pageNumberHint: rescanning ? (viewModel.page?.number ?? 1) : (viewModel.story?.pages ?? 0) + 1,
-                    onBack: backFromPage,
-                    onRescan: { scan(replacing: isCurrentPageScan || rescanning) },
-                    onStart: startFromPage
+                    pages: viewModel.bookPages,
+                    onBack: backFromBook,
+                    onAddPages: { scan(.morePages) },
+                    onRetake: { scan(.retake(page: $0)) },
+                    onRetry: { number in Task { await viewModel.retryPage(number) } },
+                    onStart: startFromBook
                 )
                 .transition(.opacity)
             case .reading:
@@ -93,13 +99,13 @@ struct ContentView: View {
                     state: viewModel.state,
                     isPaused: viewModel.isPaused,
                     page: viewModel.page,
+                    pageCount: viewModel.bookPages.count,
                     firedCueCount: viewModel.firedCueCount,
                     sceneIDs: viewModel.sceneIDs,
                     lastSound: viewModel.lastOneShot,
                     heard: viewModel.transcript,
                     soundStatus: viewModel.soundStatus,
                     notice: viewModel.notice,
-                    canScan: viewModel.canScanPages,
                     onStop: {
                         viewModel.endStory()
                         screen = .recap
@@ -107,10 +113,8 @@ struct ContentView: View {
                     onPauseToggle: {
                         if viewModel.isPaused { viewModel.resumeReading() } else { viewModel.pauseReading() }
                     },
-                    onNextPage: {
-                        viewModel.pauseReading()
-                        scan(replacing: false)
-                    }
+                    onNextPage: viewModel.nextPage,
+                    onPreviousPage: viewModel.previousPage
                 )
                 .transition(.opacity)
             case .recap:
@@ -127,17 +131,11 @@ struct ContentView: View {
 
     // MARK: - Flow
 
-    /// Whether the page screen shows a page that scanned successfully.
-    private var isCurrentPageScan: Bool {
-        if case .ready = viewModel.pageStatus { return true }
-        return false
-    }
-
     /// The document camera on a device, a photo picker in the simulator.
-    private func scan(replacing: Bool) {
-        rescanning = replacing
-        if let photo = UITestHooks.nextPagePhoto(replacing: replacing) {
-            handleScan([photo])
+    private func scan(_ target: ScanTarget) {
+        scanTarget = target
+        if let photos = UITestHooks.bookPhotos(retaking: { if case .retake(let page) = target { return page } else { return nil } }()) {
+            handleScan(photos)
             return
         }
         if DocumentScannerView.isAvailable {
@@ -148,37 +146,38 @@ struct ContentView: View {
     }
 
     private func handleScan(_ images: [UIImage]) {
-        viewModel.beginStory()
-        screen = .page
-        let replacing = rescanning
-        Task { await viewModel.scanPage(images, replacing: replacing) }
+        screen = .book
+        switch scanTarget {
+        case .newBook:
+            Task { await viewModel.prepareBook(images) }
+        case .morePages:
+            Task { await viewModel.addPages(images) }
+        case .retake(let page):
+            // One photo replaces the page; any more are added to the end.
+            guard let first = images.first else { return }
+            Task { await viewModel.retakePage(page, with: first) }
+            if images.count > 1 { Task { await viewModel.addPages(Array(images.dropFirst())) } }
+        }
     }
 
-    private func startFromPage() {
+    private func startFromBook() {
         if viewModel.isPaused {
             viewModel.resumeReading()
         } else {
             viewModel.startReading()
         }
-        rescanning = false
         screen = .reading
     }
 
     private func readWithoutScanning() {
-        viewModel.clearPage()
+        viewModel.closeBook()
         viewModel.startReading()
         screen = .reading
     }
 
-    private func backFromPage() {
-        if viewModel.isPaused {
-            // Mid-story: back to the paused reading screen.
-            screen = .reading
-        } else {
-            viewModel.resetStory()
-            screen = .home
-        }
-        rescanning = false
+    private func backFromBook() {
+        viewModel.resetStory()
+        screen = .home
     }
 
     private func finishStory() {

@@ -21,7 +21,7 @@ final class PageTextRecognizerTests: XCTestCase {
 
     func testReadsEnglishLinesInOrder() async throws {
         let text = try await VisionTextRecognizer().recognizeText(
-            in: [page(["The wolf knocked on the door.", "Knock, knock!", "Who is there?"])],
+            in: page(["The wolf knocked on the door.", "Knock, knock!", "Who is there?"]),
             language: .english
         )
         let lines = text.split(separator: "\n").map(String.init)
@@ -32,18 +32,15 @@ final class PageTextRecognizerTests: XCTestCase {
 
     func testReadsChinese() async throws {
         let text = try await VisionTextRecognizer().recognizeText(
-            in: [page(["大灰狼来敲门", "小猪说不开不开"])],
+            in: page(["大灰狼来敲门", "小猪说不开不开"]),
             language: .chinese
         )
         XCTAssertTrue(text.contains("大灰狼"), text)
         XCTAssertTrue(text.contains("敲门"), text)
     }
 
-    func testJoinsSeveralPages() async throws {
-        let text = try await VisionTextRecognizer().recognizeText(
-            in: [page(["First page"]), page([]), page(["Second page"])],
-            language: .english
-        )
-        XCTAssertEqual(text, "First page\nSecond page")
+    func testBlankPageHasNoText() async throws {
+        let text = try await VisionTextRecognizer().recognizeText(in: page([]), language: .english)
+        XCTAssertEqual(text, "")
     }
 }

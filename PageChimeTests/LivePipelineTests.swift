@@ -61,10 +61,11 @@ final class LivePipelineTests: XCTestCase {
         let (viewModel, speech) = makeViewModel(script: Self.pageOne, player: player)
         viewModel.beginStory()
 
-        await viewModel.scanPage([UITestHooks.renderPage(Self.pageOne)])
-        guard case .ready(let cueCount) = viewModel.pageStatus, let page = viewModel.page else {
-            return XCTFail("Page didn't analyze: \(viewModel.pageStatus)")
+        await viewModel.prepareBook([UITestHooks.renderPage(Self.pageOne)])
+        guard let page = viewModel.page, page.status == .ready else {
+            return XCTFail("Page didn't analyze: \(String(describing: viewModel.page?.status))")
         }
+        let cueCount = page.cues.count
         print("page cues:", page.cues.map { "\($0.soundID) ← \"\($0.trigger)\"" })
         XCTAssertGreaterThanOrEqual(cueCount, 3, "A page this eventful should have several cues")
         XCTAssertTrue(page.text.lowercased().contains("wolf howled"), "OCR text: \(page.text)")
@@ -76,7 +77,7 @@ final class LivePipelineTests: XCTestCase {
         // One-shots play in reading order.
         // Recognized text keeps the page's line breaks; phrases may span them.
         let pageText = page.text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        func position(_ cue: PageSummary.Cue) -> Int {
+        func position(_ cue: BookPage.Cue) -> Int {
             pageText.range(of: cue.trigger.lowercased()).map { pageText.distance(from: pageText.startIndex, to: $0.lowerBound) } ?? .max
         }
         let expected = page.cues.filter { !$0.isAmbience }.sorted { position($0) < position($1) }.map(\.soundID)

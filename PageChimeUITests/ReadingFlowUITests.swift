@@ -45,14 +45,14 @@ final class ReadingFlowUITests: XCTestCase {
         let app = launch(onboarding: true)
         XCTAssertTrue(app.staticTexts["Read any book aloud. Hear it come alive."].waitForExistence(timeout: 10))
         app.buttons["Skip"].tap()
-        XCTAssertTrue(app.buttons["Scan the first page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
 
         // Remembered across launches.
         app.terminate()
         let again = XCUIApplication()
         again.launchArguments = ["-ui-testing"]
         again.launch()
-        XCTAssertTrue(again.buttons["Scan the first page"].waitForExistence(timeout: 10))
+        XCTAssertTrue(again.buttons["Photograph the book"].waitForExistence(timeout: 10))
         XCTAssertFalse(again.staticTexts["Read any book aloud. Hear it come alive."].exists)
     }
 
@@ -64,7 +64,7 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Continue"].tap()
         XCTAssertTrue(app.staticTexts["For the best results"].waitForExistence(timeout: 5))
         app.buttons["Start my first story"].tap()
-        XCTAssertTrue(app.buttons["Scan the first page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
     }
 
     func testGuideCanBeReplayedFromSettings() {
@@ -75,7 +75,7 @@ final class ReadingFlowUITests: XCTestCase {
         guide.tap()
         XCTAssertTrue(app.staticTexts["Read any book aloud. Hear it come alive."].waitForExistence(timeout: 5))
         app.buttons["Skip"].tap()
-        XCTAssertTrue(app.buttons["Scan the first page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
     }
 
     // MARK: - Reading
@@ -127,35 +127,43 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Thunder"].exists)
 
         app.buttons["Done for tonight"].tap()
-        XCTAssertTrue(app.buttons["Scan the first page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
     }
 
-    func testScanReadNextPageAndRecap() throws {
+    func testPhotographBookReadTurnPagesAndRecap() throws {
         try requireLiveBackend()
         let app = launch(speech: Self.pageOne + " || " + Self.pageTwo, pages: [Self.pageOne, Self.pageTwo])
 
-        // Page 1: scan, see its sounds, read it through.
-        app.buttons["Scan the first page"].tap()
-        let ready = app.staticTexts["soundsReady"]
-        XCTAssertTrue(ready.waitForExistence(timeout: 30), "Page 1 should analyze")
-        let firstCount = number(in: ready)
-        XCTAssertGreaterThanOrEqual(firstCount, 3, ready.label)
-        XCTAssertTrue(app.staticTexts["Page 1"].exists)
+        // Both pages are photographed at once and prepared one by one.
+        app.buttons["Photograph the book"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        waitFor(progress, label: "2 pages ready", timeout: 60)
+        let firstCount = soundCount(in: app.buttons["pageRow1"])
+        let secondCount = soundCount(in: app.buttons["pageRow2"])
+        XCTAssertGreaterThanOrEqual(firstCount, 3, app.buttons["pageRow1"].label)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "book ready"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         app.buttons["Start reading"].tap()
 
-        let progress = app.descendants(matching: .any)["pageProgress"]
-        waitFor(progress, label: "\(firstCount) of \(firstCount)", timeout: 45)
+        // Page 1, read through.
+        let pageNumber = app.staticTexts["pageNumber"]
+        waitFor(pageNumber, label: "Page 1 of 2", timeout: 10)
+        let cues = app.descendants(matching: .any)["pageProgress"]
+        waitFor(cues, label: "\(firstCount) of \(firstCount)", timeout: 45)
         // A parent turns the page after its last words, which follow the last cue.
         sleep(3)
 
-        // Page 2: next page pauses, scans and resumes where the reader is.
-        app.buttons["Scan the next page"].tap()
-        XCTAssertTrue(app.staticTexts["Page 2"].waitForExistence(timeout: 10))
-        XCTAssertTrue(ready.waitForExistence(timeout: 30), "Page 2 should analyze")
-        let secondCount = number(in: ready)
-        app.buttons["Start reading"].tap()
+        // Page 2: turned by hand, no scanning in between.
+        app.buttons["Pause"].tap()
+        app.buttons["Next page"].tap()
+        waitFor(pageNumber, label: "Page 2 of 2", timeout: 5)
+        XCTAssertFalse(app.buttons["Next page"].isHittable, "There's no page after the last")
+        app.buttons["Resume"].tap()
         if secondCount > 0 {
-            waitFor(progress, label: "\(secondCount) of \(secondCount)", timeout: 45)
+            waitFor(cues, label: "\(secondCount) of \(secondCount)", timeout: 45)
         }
 
         app.buttons["Stop reading"].tap()
@@ -164,7 +172,7 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), firstCount + secondCount)
 
         app.buttons["Read another story"].tap()
-        XCTAssertTrue(app.buttons["Scan the first page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
     }
 
     func testChineseReading() {
@@ -190,6 +198,12 @@ final class ReadingFlowUITests: XCTestCase {
         let found = XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
         XCTAssertTrue(found, "Expected \"\(first)\"\(second.map { " or \"\($0)\"" } ?? ""), got \"\(element.exists ? element.label : "<missing>")\"",
                       file: file, line: line)
+    }
+
+    /// How many sounds a page row says it has ("Page 2: 5 sounds ready" → 5).
+    private func soundCount(in element: XCUIElement) -> Int {
+        guard element.exists, let range = element.label.range(of: "[0-9]+(?= sounds? ready)", options: .regularExpression) else { return 0 }
+        return Int(element.label[range]) ?? 0
     }
 
     /// The first whole number in an element's label ("5 sounds ready" → 5).
