@@ -109,6 +109,10 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var isPageLost = false
     /// The page just turned to by following the reading, shown briefly.
     @Published private(set) var autoTurnedTo: Int?
+    /// Books photographed before, most recently read first.
+    @Published private(set) var shelf: [StoredBook] = []
+    /// The open book's place on the shelf.
+    @Published private(set) var openBookID: UUID?
     /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
@@ -140,6 +144,9 @@ final class ReadingSessionViewModel: ObservableObject {
     private let prefetcher: SoundPrefetching?
     private let pageAnalyzer: PageAnalyzing?
     private let bookPreparer: BookPreparer
+    private let bookStore: BookStore?
+    private var bookCreatedAt: Date?
+    private var savedPages: [BookPage] = []
     private var sessionID: UInt = 0
     private var downloadObserver: NSObjectProtocol?
 
@@ -200,8 +207,10 @@ final class ReadingSessionViewModel: ObservableObject {
         catalog: SoundCatalogProviding = SoundLibrary.shared,
         prefetcher: SoundPrefetching? = SoundLibrary.shared,
         pageAnalyzer: PageAnalyzing? = Backend.shared == nil ? nil : BackendSoundMatcher(),
-        textRecognizer: PageTextRecognizing = VisionTextRecognizer()
+        textRecognizer: PageTextRecognizing = VisionTextRecognizer(),
+        bookStore: BookStore? = .shared
     ) {
+        self.bookStore = bookStore
         self.speechService = speechService
         self.eventEngine = eventEngine
         self.soundPlayer = soundPlayer
@@ -213,6 +222,7 @@ final class ReadingSessionViewModel: ObservableObject {
         self.bookPreparer = BookPreparer(textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog)
         setupCallbacks()
         setupBookCallbacks()
+        shelf = bookStore?.all() ?? []
     }
 
     deinit {
@@ -258,6 +268,7 @@ final class ReadingSessionViewModel: ObservableObject {
     /// Starts reading the current page from its beginning.
     func startReading() {
         beginStory()
+        markBookRead()
         isPaused = false
         Task { await startSession(resetCues: true) }
     }
@@ -302,6 +313,14 @@ final class ReadingSessionViewModel: ObservableObject {
     func prepareBook(_ images: [UIImage]) async {
         closeBook()
         beginStory()
+        let id = UUID()
+        openBookID = id
+        bookCreatedAt = currentTime()
+        if let cover = images.first, let bookStore {
+            Task.detached(priority: .utility) {
+                if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
+            }
+        }
         let work = bookPreparer.append(images)
         tracker = PageTracker(pages: bookPages.map(\.text), language: language)
         showPage(1)
@@ -366,8 +385,73 @@ final class ReadingSessionViewModel: ObservableObject {
         if let number = currentPageNumber { showPage(number - 1) }
     }
 
+    // MARK: - Bookshelf
+
+    /// Opens a book from the shelf: its pages and sounds are ready, with no
+    /// photos and no AI.
+    func openStoredBook(_ id: UUID) {
+        guard let book = bookStore?.book(id) else { return }
+        if isStartingOrListening { stopSession() }
+        closeBook()
+        language = book.language
+        beginStory()
+        openBookID = id
+        bookCreatedAt = book.createdAt
+        bookPreparer.load(pages: book.pages, overview: book.overview)
+        savedPages = bookPages
+        tracker = PageTracker(pages: bookPages.map(\.text), language: language)
+        showPage(1)
+        prefetcher?.prefetch((book.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs))
+    }
+
+    func renameBook(_ id: UUID, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var book = bookStore?.book(id), !trimmed.isEmpty else { return }
+        book.title = String(trimmed.prefix(60))
+        book.titleIsCustom = true
+        bookStore?.save(book)
+        shelf = bookStore?.all() ?? []
+    }
+
+    func deleteBook(_ id: UUID) {
+        bookStore?.delete(id)
+        if openBookID == id { openBookID = nil }
+        shelf = bookStore?.all() ?? []
+    }
+
+    func coverImage(for id: UUID) -> UIImage? {
+        bookStore?.cover(for: id)
+    }
+
+    /// Puts the open book on the shelf once every page is prepared, and
+    /// again after a page is retaken or added.
+    private func saveBookIfPrepared() {
+        guard let id = openBookID, let bookStore, !bookPages.isEmpty, bookPages.allSatisfy(\.isSettled),
+              bookPages.contains(where: { $0.status == .ready }), bookPages != savedPages else { return }
+        var book = bookStore.book(id) ?? StoredBook(
+            id: id, title: "", language: language, createdAt: bookCreatedAt ?? currentTime(), pages: []
+        )
+        book.pages = bookPages
+        book.overview = bookPreparer.overview
+        book.language = language
+        if !book.titleIsCustom { book.title = StoredBook.title(from: bookPages, language: language, date: book.createdAt) }
+        bookStore.save(book)
+        savedPages = bookPages
+        shelf = bookStore.all()
+    }
+
+    private func markBookRead() {
+        guard let id = openBookID, var book = bookStore?.book(id) else { return }
+        book.lastReadAt = currentTime()
+        bookStore?.save(book)
+        shelf = bookStore?.all() ?? []
+    }
+
     func closeBook() {
         bookPreparer.reset()
+        openBookID = nil
+        bookCreatedAt = nil
+        savedPages = []
         bookDownloads = nil
         tracker = nil
         isPageLost = false
@@ -390,6 +474,7 @@ final class ReadingSessionViewModel: ObservableObject {
             self.tracker?.update(pages: pages.map(\.text))
             self.isUnderstandingBook = self.bookPreparer.isUnderstandingBook
             self.updateBookDownloads()
+            self.saveBookIfPrepared()
             // The open page finished preparing, or was retaken.
             if let page = self.page, page != self.armedPage {
                 self.armCurrentPage(startingScene: true)
@@ -859,6 +944,14 @@ final class ReadingSessionViewModel: ObservableObject {
         let segmentStart = dispatchedLength
         let segment = String(text.dropFirst(segmentStart))
         dispatchedLength = text.count
+
+        // Reading a prepared page: its own cues have it covered, so there's
+        // nothing to ask the AI. Only what's said off the page is analyzed.
+        if let page, page.status == .ready, page.hasWords, let tracker, !tracker.isLost,
+           tracker.isFromTheBook(segment) ?? true {
+            appendLog(text: segment, method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "from the book: no live analysis")
+            return
+        }
 
         let analysisStart = currentTime()
         let waitMs = Int(analysisStart.timeIntervalSince(triggeredAt) * 1000)

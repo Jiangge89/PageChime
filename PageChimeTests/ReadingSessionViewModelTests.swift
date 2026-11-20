@@ -7,6 +7,7 @@ final class ReadingSessionViewModelTests: XCTestCase {
     private var player: FakePlayer!
     private var llm: FakeLLM!
     private var cacheURL: URL!
+    private var bookStore: BookStore!
     private var viewModel: ReadingSessionViewModel!
     private var catalog: FakeCatalog!
     private var prefetcher: FakePrefetcher!
@@ -24,6 +25,7 @@ final class ReadingSessionViewModelTests: XCTestCase {
         recognizer = FakeTextRecognizer()
         cacheURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("sound_cache_\(UUID().uuidString).json")
+        bookStore = BookStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Books-\(UUID().uuidString)"))
         viewModel = ReadingSessionViewModel(
             speechService: speech,
             soundPlayer: player,
@@ -32,7 +34,8 @@ final class ReadingSessionViewModelTests: XCTestCase {
             catalog: catalog,
             prefetcher: prefetcher,
             pageAnalyzer: pages,
-            textRecognizer: recognizer
+            textRecognizer: recognizer,
+            bookStore: bookStore
         )
         viewModel.currentTime = { [unowned self] in self.now }
 
@@ -566,6 +569,58 @@ final class ReadingSessionViewModelTests: XCTestCase {
         say("One day the wolf walked into the dark cave", after: &transcript)
         try await waitUntil(timeout: 0.5) { self.player.sceneCalls.last == ["cave_drips"] }
         XCTAssertEqual(viewModel.page?.number, 2)
+        viewModel.endStory()
+    }
+
+    // MARK: - Bookshelf
+
+    func testAPreparedBookGoesOnTheShelfAndOpensAgainWithoutPhotosOrAI() async throws {
+        await prepareFollowBook()
+        XCTAssertEqual(viewModel.shelf.count, 1)
+        let stored = try XCTUnwrap(viewModel.shelf.first)
+        XCTAssertEqual(stored.title, "Once upon a time a little wolf lived in…")
+        XCTAssertEqual(stored.pages.count, 4)
+        XCTAssertEqual(stored.pages[0].cues.map(\.soundID), ["wolf_howl"])
+        let analyzed = pages.requests.count
+
+        viewModel.resetStory()
+        XCTAssertNil(viewModel.page)
+        viewModel.openStoredBook(stored.id)
+        XCTAssertEqual(pages.requests.count, analyzed, "No AI for a book on the shelf")
+        XCTAssertEqual(viewModel.bookPages.map(\.status), [.ready, .ready, .ready, .ready])
+        XCTAssertEqual(viewModel.page?.number, 1)
+        XCTAssertEqual(viewModel.openBookID, stored.id)
+
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
+        XCTAssertNotNil(viewModel.shelf.first?.lastReadAt, "Reading it moves it to the front of the shelf")
+        viewModel.endStory()
+
+        viewModel.renameBook(stored.id, to: "  Little Wolf  ")
+        XCTAssertEqual(viewModel.shelf.first?.title, "Little Wolf")
+        viewModel.deleteBook(stored.id)
+        XCTAssertTrue(viewModel.shelf.isEmpty)
+    }
+
+    func testReadingTheBookAsksTheAINothingButTalkingAboutItDoes() async throws {
+        await prepareFollowBook()
+        llm.open()
+        viewModel.segmentPolicy = { _ in SegmentPolicy(maxChars: 30, hotWordMinChars: .max, pauseTiers: [(0.05, 1)]) }
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(llm.calls, [], "The page's own plan covers its words")
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.note == "from the book: no live analysis" })
+
+        say("oh look at that funny little hat he is wearing today", after: &transcript)
+        try await waitUntil(timeout: 1) { !self.llm.calls.isEmpty }
+        XCTAssertTrue(llm.calls.joined(separator: " ").contains("funny little hat"), "What's said off the page is analyzed")
         viewModel.endStory()
     }
 

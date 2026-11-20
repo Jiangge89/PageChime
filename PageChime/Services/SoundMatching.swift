@@ -48,7 +48,7 @@ struct PageAnalysisRequest: Equatable {
 }
 
 /// Who and what the whole book is about, in sounds.
-struct BookOverview: Equatable {
+struct BookOverview: Equatable, Codable {
     /// Sent with each page, so the page is analyzed knowing the whole story.
     let brief: String
     /// Every sound the book will probably need.

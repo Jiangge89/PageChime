@@ -9,6 +9,14 @@ struct HomeView: View {
     let onReadWithoutScanning: () -> Void
     let onLanguage: (ReadingLanguage) -> Void
     let onSettings: () -> Void
+    var shelf: [StoredBook] = []
+    var cover: (UUID) -> UIImage? = { _ in nil }
+    var onOpenBook: (UUID) -> Void = { _ in }
+    var onRenameBook: (UUID, String) -> Void = { _, _ in }
+    var onDeleteBook: (UUID) -> Void = { _ in }
+    @State private var renaming: StoredBook?
+    @State private var newTitle = ""
+    @State private var deleting: StoredBook?
     @AppStorage(ReadingSessionViewModel.analyzePicturesKey) private var analyzePictures = true
 
     var body: some View {
@@ -30,6 +38,7 @@ struct HomeView: View {
                 .padding(.top, 20)
 
                 actions
+                if !shelf.isEmpty { bookshelf }
                 howItWorks
             }
             .padding(.horizontal, 24)
@@ -38,10 +47,14 @@ struct HomeView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            Label(copy("Your voice and pages are never saved", "你的声音和书页都不会被保存"), systemImage: "lock.shield")
+            Label(copy("Your voice is never saved. Books stay on this phone.", "你的声音不会被保存，拍过的书只存在这台手机上"), systemImage: "lock.shield")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.faint)
+                .padding(.top, 10)
                 .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                // Content scrolls under it, so it needs its own background.
+                .background(Theme.night)
         }
     }
 
@@ -109,6 +122,86 @@ struct HomeView: View {
         }
     }
 
+    private var bookshelf: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(copy("Your bookshelf", "我的书架"))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+            Text(copy("Read again with no photos and no waiting.", "直接再读，不用拍照，也不用等。"))
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.faint)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(shelf) { book in
+                        shelfBook(book)
+                    }
+                }
+            }
+        }
+        .alert(copy("Rename book", "给书改名"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(copy("Title", "书名"), text: $newTitle)
+            Button(copy("Save", "保存")) {
+                if let book = renaming { onRenameBook(book.id, newTitle) }
+                renaming = nil
+            }
+            Button(copy("Cancel", "取消"), role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog(
+            copy("Remove this book from the shelf?", "从书架上删掉这本书？"),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(copy("Remove", "删除"), role: .destructive) {
+                if let book = deleting { onDeleteBook(book.id) }
+                deleting = nil
+            }
+        } message: {
+            Text(copy("To read it with sounds again you'd photograph it again.", "删掉后要再拍一遍才能带音效读。"))
+        }
+    }
+
+    private func shelfBook(_ book: StoredBook) -> some View {
+        Button {
+            onOpenBook(book.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Group {
+                    if let image = cover(book.id) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        ZStack {
+                            Theme.surface
+                            Image(systemName: "book.closed").font(.system(size: 28)).foregroundStyle(Theme.gold)
+                        }
+                    }
+                }
+                .frame(width: 108, height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text(book.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(copy("\(book.pages.count) pages", "\(book.pages.count) 页"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.faint)
+            }
+            .frame(width: 108, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("shelfBook")
+        .accessibilityLabel(book.title + ", " + copy("\(book.pages.count) pages", "\(book.pages.count) 页"))
+        .contextMenu {
+            Button {
+                newTitle = book.title
+                renaming = book
+            } label: { Label(copy("Rename", "改名"), systemImage: "pencil") }
+            Button(role: .destructive) {
+                deleting = book
+            } label: { Label(copy("Remove", "删除"), systemImage: "trash") }
+        }
+    }
+
     private var howItWorks: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(copy("How it works", "怎么用"))
@@ -116,7 +209,7 @@ struct HomeView: View {
                 .foregroundStyle(Theme.muted)
             step(1, canScan ? copy("Photograph the book, page by page", "把书一页一页拍下来") : copy("Tap Start reading", "点「开始阅读」"))
             step(2, copy("Read aloud as you always do", "像平常一样大声朗读"))
-            step(3, canScan ? copy("Swipe to the next page as you turn it", "翻书时在手机上滑到下一页") : copy("Sounds follow the story", "音效会跟着故事响起"))
+            step(3, canScan ? copy("Pages follow your reading; read it again any time from your shelf", "页码会自动跟上；拍过的书可以从书架直接再读") : copy("Sounds follow the story", "音效会跟着故事响起"))
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)

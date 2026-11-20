@@ -201,6 +201,33 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertEqual(number(in: app.descendants(matching: .any)["recapPages"]), 2)
     }
 
+    func testBookGoesOnTheShelfAndOpensReadyToRead() throws {
+        try requireLiveBackend()
+        let app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo])
+        XCTAssertFalse(app.buttons["shelfBook"].exists, "An empty shelf isn't shown")
+        app.buttons["Photograph the book"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        waitFor(progress, label: "2 pages ready", timeout: 60)
+        app.buttons["Back"].tap()
+
+        let shelfBook = app.buttons["shelfBook"].firstMatch
+        XCTAssertTrue(shelfBook.waitForExistence(timeout: 5))
+        XCTAssertTrue(shelfBook.label.contains("Suddenly a big grey wolf"), shelfBook.label)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "bookshelf"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        // Opening it again: everything is ready at once, no photos.
+        shelfBook.tap()
+        waitFor(app.descendants(matching: .any)["bookProgress"], label: "2 pages ready", timeout: 3)
+        app.buttons["Start reading"].tap()
+        waitFor(app.descendants(matching: .any)["pageNumber"].firstMatch, label: "Page 1 of 2", timeout: 10)
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+    }
+
     func testChineseReading() {
         let app = launch(speech: Self.demoChinese)
         app.buttons["Reading language: English"].tap()

@@ -78,7 +78,12 @@ struct ContentView: View {
                     onScan: { scan(.newBook) },
                     onReadWithoutScanning: readWithoutScanning,
                     onLanguage: { viewModel.changeLanguage($0) },
-                    onSettings: { showSettings = true }
+                    onSettings: { showSettings = true },
+                    shelf: viewModel.shelf,
+                    cover: viewModel.coverImage,
+                    onOpenBook: openStoredBook,
+                    onRenameBook: viewModel.renameBook,
+                    onDeleteBook: viewModel.deleteBook
                 )
                 .transition(.opacity)
             case .book:
@@ -163,6 +168,11 @@ struct ContentView: View {
             Task { await viewModel.retakePage(page, with: first) }
             if images.count > 1 { Task { await viewModel.addPages(Array(images.dropFirst())) } }
         }
+    }
+
+    private func openStoredBook(_ id: UUID) {
+        viewModel.openStoredBook(id)
+        screen = .book
     }
 
     private func startFromBook() {

@@ -79,7 +79,8 @@ final class StoryRunTests: XCTestCase {
             catalog: library,
             prefetcher: library,
             pageAnalyzer: matcher,
-            textRecognizer: VisionTextRecognizer()
+            textRecognizer: VisionTextRecognizer(),
+            bookStore: nil
         )
         viewModel.changeLanguage(language)
         viewModel.beginStory()
@@ -109,7 +110,8 @@ final class StoryRunTests: XCTestCase {
             catalog: library,
             prefetcher: library,
             pageAnalyzer: matcher,
-            textRecognizer: VisionTextRecognizer()
+            textRecognizer: VisionTextRecognizer(),
+            bookStore: nil
         )
         viewModel.changeLanguage(language)
         player.downloaded = { [library = library!] id in library.localFile(for: id) != nil || AudioBufferCache.bundledFile(for: id) != nil }

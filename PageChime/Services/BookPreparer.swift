@@ -78,6 +78,22 @@ final class BookPreparer {
         await analyze(number, language: language, generation: generation)
     }
 
+    /// A book from the shelf, already prepared: no photos, no analysis.
+    func load(pages stored: [BookPage], overview stored2: BookOverview?) {
+        generation += 1
+        pictures = [:]
+        overview = stored2
+        isUnderstandingBook = false
+        // The photos weren't kept, so a page can only be retried from its text.
+        pages = stored.map { page in
+            var page = page
+            page.hasPicture = false
+            if !page.isSettled { page.status = page.hasWords ? .failed("") : .noText }
+            return page
+        }
+        changed()
+    }
+
     func reset() {
         generation += 1
         pages = []

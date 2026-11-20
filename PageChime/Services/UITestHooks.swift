@@ -43,6 +43,7 @@ enum UITestHooks {
         guard isActive, ProcessInfo.processInfo.arguments.contains("-ui-reset-state"),
               let id = Bundle.main.bundleIdentifier else { return }
         UserDefaults.standard.removePersistentDomain(forName: id)
+        BookStore.shared.removeAll()
     }
 
     /// A plain book page with the text set in a large serif, for Vision to read.

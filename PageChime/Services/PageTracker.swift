@@ -143,6 +143,17 @@ struct PageTracker {
         return nil
     }
 
+    /// Whether `text` is the book being read (the open page or its
+    /// neighbours), as opposed to the reader talking about it. Nil when
+    /// it's too short to tell.
+    func isFromTheBook(_ text: String) -> Bool? {
+        let recent = Self.positionedGrams(Self.tokens(text, language), n)
+        guard recent.count >= 2 else { return nil }
+        let nearby = (current - 1...current + 1).compactMap { grams[safe: $0 - 1] }
+        let hits = recent.keys.filter { gram in nearby.contains { $0[gram] != nil } }.count
+        return Double(hits) / Double(recent.count) >= 0.5
+    }
+
     /// The reader has been quiet for a while. If the current page was read
     /// to its end and the next page has no words, they're looking at its
     /// pictures now.

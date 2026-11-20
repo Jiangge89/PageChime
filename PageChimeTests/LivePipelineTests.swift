@@ -49,7 +49,8 @@ final class LivePipelineTests: XCTestCase {
             catalog: library,
             prefetcher: library,
             pageAnalyzer: matcher,
-            textRecognizer: VisionTextRecognizer()
+            textRecognizer: VisionTextRecognizer(),
+            bookStore: nil
         )
         return (viewModel, speech)
     }

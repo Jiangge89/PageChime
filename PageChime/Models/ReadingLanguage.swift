@@ -1,6 +1,6 @@
 import Foundation
 
-enum ReadingLanguage: String, CaseIterable, Identifiable {
+enum ReadingLanguage: String, CaseIterable, Identifiable, Codable {
     case english = "en"
     case chinese = "zh"
 
