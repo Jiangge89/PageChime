@@ -151,7 +151,7 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Start reading"].tap()
 
         // Page 1, read through.
-        let pageNumber = app.staticTexts["pageNumber"]
+        let pageNumber = app.descendants(matching: .any)["pageNumber"].firstMatch
         waitFor(pageNumber, label: "Page 1 of 2", timeout: 10)
         let cues = app.descendants(matching: .any)["pageProgress"]
         waitFor(cues, label: "\(firstCount) of \(firstCount)", timeout: 45)
@@ -175,6 +175,30 @@ final class ReadingFlowUITests: XCTestCase {
 
         app.buttons["Read another story"].tap()
         XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+    }
+
+    func testPagesFollowTheReading() throws {
+        try requireLiveBackend()
+        // Read straight through both pages without touching the phone.
+        let app = launch(speech: Self.pageOne + " " + Self.pageTwo, pages: [Self.pageOne, Self.pageTwo])
+        app.buttons["Photograph the book"].tap()
+        let progress = app.descendants(matching: .any)["bookProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        waitFor(progress, label: "2 pages ready", timeout: 60)
+        app.buttons["Start reading"].tap()
+
+        let pageNumber = app.descendants(matching: .any)["pageNumber"].firstMatch
+        waitFor(pageNumber, label: "Page 1 of 2", timeout: 10)
+        XCTAssertTrue(app.descendants(matching: .any)["pageFollow"].firstMatch.label.contains("Following"))
+        waitFor(pageNumber, label: "Page 2 of 2", timeout: 60)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "followed to page 2"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+        XCTAssertEqual(number(in: app.descendants(matching: .any)["recapPages"]), 2)
     }
 
     func testChineseReading() {

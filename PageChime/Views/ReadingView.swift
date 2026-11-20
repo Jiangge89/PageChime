@@ -22,6 +22,11 @@ struct ReadingView: View {
     let onPauseToggle: () -> Void
     var onNextPage: () -> Void = {}
     var onPreviousPage: () -> Void = {}
+    /// What's being read hasn't matched a page for a while.
+    var isPageLost = false
+    /// The page just turned to by following the reading.
+    var autoTurnedTo: Int?
+    var onPickPage: (Int) -> Void = { _ in }
 
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("showHeardWords") private var showHeardWords = true
@@ -112,13 +117,54 @@ struct ReadingView: View {
                     .opacity(canGoBack ? 1 : 0.3)
                     .disabled(!canGoBack)
             }
-            Text(page.map { copy("Page \($0.number) of \(pageCount)", "第 \($0.number) / \(pageCount) 页") } ?? copy("Reading", "朗读中"))
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.muted)
-                .accessibilityIdentifier("pageNumber")
+            if let page {
+                // Tap to say which page you're on, when following goes wrong.
+                Menu {
+                    ForEach(1...max(pageCount, 1), id: \.self) { number in
+                        Button(copy("Page \(number)", "第 \(number) 页")) { onPickPage(number) }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(copy("Page \(page.number) of \(pageCount)", "第 \(page.number) / \(pageCount) 页"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityIdentifier("pageNumber")
+                        Text(followLine)
+                            .font(.system(size: 12))
+                            .foregroundStyle(isPageLost ? Theme.gold : Theme.faint)
+                            .accessibilityIdentifier("pageFollow")
+                    }
+                }
+                .accessibilityIdentifier("pagePicker")
+            } else {
+                Text(copy("Reading", "朗读中"))
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("pageNumber")
+            }
             Spacer()
         }
         .frame(height: 44)
+        .overlay(alignment: .bottom) {
+            if let autoTurnedTo {
+                Text(copy("Turned to page \(autoTurnedTo)", "翻到第 \(autoTurnedTo) 页了"))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Theme.surface, in: Capsule())
+                    .offset(y: 34)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("autoTurn")
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: autoTurnedTo)
+    }
+
+    private var followLine: String {
+        isPageLost
+            ? copy("Lost the page · tap to pick it", "没跟上页码 · 点这里选")
+            : copy("Following your reading", "自动跟页")
     }
 
     @ViewBuilder

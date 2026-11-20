@@ -469,6 +469,106 @@ final class ReadingSessionViewModelTests: XCTestCase {
         }
     }
 
+    // MARK: - Following the reading
+
+    private static let followBook = [
+        "Once upon a time a little wolf lived in the woods. Every night the wolf howled at the moon.",
+        "One day the wolf walked into the dark cave and sat down by the water.",
+        "",
+        "In the morning the sun came up and the birds began to sing.",
+    ]
+
+    private func prepareFollowBook() async {
+        addCloudWolfAndCave()
+        recognizer.texts = Self.followBook
+        pages.results = [
+            Self.followBook[0]: PageAnalysis(cues: [LLMSoundMatch(id: "wolf_howl", trigger: "the wolf howled at the moon")], ambience: nil, upcoming: []),
+            Self.followBook[1]: PageAnalysis(cues: [LLMSoundMatch(id: "cave_drips", trigger: "into the dark cave")], ambience: nil, upcoming: []),
+            Self.followBook[3]: PageAnalysis(cues: [LLMSoundMatch(id: "bird_chirp", trigger: "the birds began to sing")], ambience: nil, upcoming: []),
+        ]
+        await viewModel.prepareBook([Self.photo(), Self.photo(), Self.photo(), Self.photo()])
+        // Page 3 is pictures only: the fake analyzer gives it a sound for arriving.
+        llm.close()
+    }
+
+    /// Sends `text` to the transcript a word at a time.
+    private func say(_ text: String, after transcript: inout String) {
+        for word in text.split(separator: " ") {
+            transcript += (transcript.isEmpty ? "" : " ") + word
+            speech.send(transcript)
+        }
+    }
+
+    func testReadingStraightOnTurnsThePageAndPlaysItsCue() async throws {
+        await prepareFollowBook()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
+        XCTAssertEqual(viewModel.page?.number, 1)
+
+        say("One day the wolf walked into the dark cave", after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.sceneCalls.last == ["cave_drips"] }
+        XCTAssertEqual(viewModel.page?.number, 2, "The page follows the reading")
+        XCTAssertEqual(viewModel.autoTurnedTo, 2)
+        XCTAssertEqual(viewModel.firedCueCount, 1, "The cue that turned the page counts on its page")
+        XCTAssertEqual(viewModel.story?.pages, 2)
+        viewModel.endStory()
+    }
+
+    func testTheNextPagesCueWaitsUntilThisPageIsMostlyRead() async throws {
+        await prepareFollowBook()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        var transcript = ""
+        // A parent jumping in with the next page's words right away is
+        // more likely talking than turning.
+        say("Once upon a time look into the dark cave", after: &transcript)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(viewModel.page?.number, 1)
+        XCTAssertFalse(player.sceneCalls.contains(["cave_drips"]))
+        viewModel.endStory()
+    }
+
+    func testAPicturePageIsReachedAfterAPauseAndPlaysItsArrivalSound() async throws {
+        pages.result = PageAnalysis(cues: [], ambience: nil, upcoming: [], arrival: "owl_hoot")
+        await prepareFollowBook()
+        viewModel.picturePagePause = 0.1
+        viewModel.showPage(2)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        var transcript = ""
+        say(Self.followBook[1], after: &transcript)
+        try await waitUntil(timeout: 1) { self.viewModel.page?.number == 3 }
+        XCTAssertEqual(player.playedIDs.last, "owl_hoot", "Turning to a picture page plays its sound")
+
+        // Reading the next page's words goes on to it.
+        say("In the morning the sun came up and", after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.page?.number == 4 }
+        viewModel.endStory()
+    }
+
+    func testTalkingAboutThePicturesIsShownAsLostAndPickingAPageFixesIt() async throws {
+        await prepareFollowBook()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        var transcript = ""
+        say("look at him can you see the little fellow there he is hiding behind that tree do you think he is cold tonight", after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.isPageLost }
+
+        viewModel.showPage(2)
+        XCTAssertFalse(viewModel.isPageLost)
+        say("One day the wolf walked into the dark cave", after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.sceneCalls.last == ["cave_drips"] }
+        XCTAssertEqual(viewModel.page?.number, 2)
+        viewModel.endStory()
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
         recognizer.text = "page text"

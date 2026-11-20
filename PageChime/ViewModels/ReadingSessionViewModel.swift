@@ -80,6 +80,8 @@ enum ReadingNotice: Equatable {
 }
 
 private struct PageCue {
+    /// The page it's on: the open page, or the next one.
+    let page: Int
     let soundID: String
     /// Normalized phrases, any of which fires the cue: the whole trigger and,
     /// for long ones, its end, in case recognition garbles the start.
@@ -103,6 +105,10 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var isUnderstandingBook = false
     /// Of the book's sounds, how many are on the phone.
     @Published private(set) var bookDownloads: BookDownloads?
+    /// What's being read hasn't matched a page for a while.
+    @Published private(set) var isPageLost = false
+    /// The page just turned to by following the reading, shown briefly.
+    @Published private(set) var autoTurnedTo: Int?
     /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
@@ -161,9 +167,17 @@ final class ReadingSessionViewModel: ObservableObject {
     private var currentScene: Set<String> = []
 
     private var pageCues: [PageCue] = []
+    /// Follows the reading from page to page.
+    private var tracker: PageTracker?
+    private var pageFollowPauseItem: DispatchWorkItem?
+    private var autoTurnNoticeItem: DispatchWorkItem?
+    /// Quiet this long at the end of a page before a page of pictures only
+    /// counts as reached.
+    var picturePagePause: TimeInterval = 4
     /// The page cues were armed from, to re-arm when it changes (finished
     /// preparing, or retaken).
     private var armedPage: BookPage?
+    private var armedNext: BookPage?
     /// Pages opened in this story, for the recap.
     private var openedPages: Set<Int> = []
 
@@ -289,6 +303,7 @@ final class ReadingSessionViewModel: ObservableObject {
         closeBook()
         beginStory()
         let work = bookPreparer.append(images)
+        tracker = PageTracker(pages: bookPages.map(\.text), language: language)
         showPage(1)
         await bookPreparer.prepare(work, language: language)
     }
@@ -308,8 +323,17 @@ final class ReadingSessionViewModel: ObservableObject {
         await bookPreparer.retry(page: number, language: language)
     }
 
-    /// Opens a page: its cues are armed, and its scene starts if reading.
+    /// Opens a page the reader picked (turned by hand); following the
+    /// reading carries on from there.
     func showPage(_ number: Int) {
+        guard bookPages.indices.contains(number - 1) else { return }
+        tracker?.move(to: number)
+        isPageLost = false
+        openPage(number)
+    }
+
+    /// Opens a page: its cues are armed, and its scene starts if reading.
+    private func openPage(_ number: Int) {
         guard bookPages.indices.contains(number - 1) else { return }
         let turnedForward = currentPageNumber.map { number == $0 + 1 } ?? false
         currentPageNumber = number
@@ -345,6 +369,10 @@ final class ReadingSessionViewModel: ObservableObject {
     func closeBook() {
         bookPreparer.reset()
         bookDownloads = nil
+        tracker = nil
+        isPageLost = false
+        autoTurnedTo = nil
+        pageFollowPauseItem?.cancel()
         currentPageNumber = nil
         openedPages = []
         pageCues = []
@@ -359,6 +387,7 @@ final class ReadingSessionViewModel: ObservableObject {
         bookPreparer.onChange = { [weak self] pages in
             guard let self else { return }
             self.bookPages = pages
+            self.tracker?.update(pages: pages.map(\.text))
             self.isUnderstandingBook = self.bookPreparer.isUnderstandingBook
             self.updateBookDownloads()
             // The open page finished preparing, or was retaken.
@@ -404,22 +433,110 @@ final class ReadingSessionViewModel: ObservableObject {
         if downloads != bookDownloads { bookDownloads = downloads }
     }
 
-    /// Arms the open page's cues from the start of the page.
+    /// Arms the open page's cues from the start of the page, and the next
+    /// page's too, so reading straight on plays them (and turns the page).
     private func armCurrentPage(startingScene: Bool = false) {
         let page = page
+        let next = page.flatMap { bookPages.indices.contains($0.number) ? bookPages[$0.number] : nil }
         let wasArmed = armedPage?.number == page?.number && armedPage?.cues == page?.cues
+            && armedNext?.number == next?.number && armedNext?.cues == next?.cues
         armedPage = page
+        armedNext = next
         guard !wasArmed else { return }
-        pageCues = (page?.cues ?? []).compactMap { Self.makeCue($0, language: language) }
-        firedCueCount = 0
-        // Help recognition with the page's own phrases (used from the next restart).
+        let previous = pageCues
+        pageCues = [page, next].compactMap { $0 }.flatMap { page in
+            page.cues.compactMap { Self.makeCue($0, page: page.number, language: language) }
+        }
+        // Cues of a page already played as the next one stay played.
+        for index in pageCues.indices {
+            let cue = pageCues[index]
+            if previous.contains(where: { $0.fired && $0.page == cue.page && $0.soundID == cue.soundID && $0.patterns == cue.patterns }) {
+                pageCues[index].fired = true
+            }
+        }
+        updateFiredCount()
+        // Help recognition with the pages' own phrases (used from the next restart).
         speechService.contextualStrings = Array(
-            ((page?.cues ?? []).map(\.trigger) + TriggerLibrary.contextualStrings(for: language)).prefix(100)
+            (([page, next].compactMap { $0 }.flatMap(\.cues)).map(\.trigger) + TriggerLibrary.contextualStrings(for: language)).prefix(100)
         )
         // A page that finished preparing while open starts its scene now.
         if startingScene, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
             applyScene(Set(ambience), sourceText: "")
         }
+    }
+
+    private func updateFiredCount() {
+        firedCueCount = pageCues.filter { $0.fired && $0.page == currentPageNumber }.count
+    }
+
+    // MARK: - Following the reading
+
+    /// Moves to the page being read, if the words say it changed.
+    private func followPages(_ text: String) {
+        guard var tracker, currentPageNumber != nil else { return }
+        let event = tracker.observe(text)
+        self.tracker = tracker
+        handle(event)
+        schedulePicturePageCheck()
+    }
+
+    private func handle(_ event: PageTracker.Event?) {
+        guard let event else { return }
+        switch event {
+        case .turned(let number):
+            turnFollowingTheReading(to: number)
+        case .lost:
+            isPageLost = true
+            appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page follow: lost on page \(currentPageNumber ?? 0)")
+        case .found(let number):
+            isPageLost = false
+            if number != currentPageNumber { turnFollowingTheReading(to: number) }
+        }
+    }
+
+    private func turnFollowingTheReading(to number: Int) {
+        guard number != currentPageNumber else { return }
+        isPageLost = false
+        openPage(number)
+        appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page follow: turned to page \(number)")
+        autoTurnedTo = number
+        autoTurnNoticeItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                if self?.autoTurnedTo == number { self?.autoTurnedTo = nil }
+            }
+        }
+        autoTurnNoticeItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: item)
+    }
+
+    /// After a quiet spell at the end of a page, a following page of
+    /// pictures only counts as reached.
+    private func schedulePicturePageCheck() {
+        pageFollowPauseItem?.cancel()
+        guard let tracker, tracker.finishedPage, tracker.current < tracker.pageCount, !tracker.hasWords(tracker.current + 1) else { return }
+        let capturedSession = sessionID
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == capturedSession, self.isListening, var tracker = self.tracker else { return }
+                let event = tracker.pause()
+                self.tracker = tracker
+                self.handle(event)
+            }
+        }
+        pageFollowPauseItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + picturePagePause, execute: item)
+    }
+
+    /// A keyword for something drawn on the next page, a page of pictures
+    /// only: the reader is looking at it.
+    private func heardSomethingOnNextPage(_ soundID: String) {
+        guard let number = currentPageNumber, bookPages.indices.contains(number) else { return }
+        let next = bookPages[number]
+        guard !next.hasWords, next.soundIDs.contains(soundID), var tracker else { return }
+        let event = tracker.heardSomethingOnNextPage()
+        self.tracker = tracker
+        handle(event)
     }
 
     /// The scene a page opens in: its own, or the last one set before it
@@ -434,7 +551,7 @@ final class ReadingSessionViewModel: ObservableObject {
         return nil
     }
 
-    private static func makeCue(_ match: BookPage.Cue, language: ReadingLanguage) -> PageCue? {
+    private static func makeCue(_ match: BookPage.Cue, page: Int, language: ReadingLanguage) -> PageCue? {
         let whole = SoundCache.normalize(match.trigger, language: language)
         guard whole.count >= 2 else { return nil }
         var patterns = [whole]
@@ -446,30 +563,59 @@ final class ReadingSessionViewModel: ObservableObject {
                 patterns.append(SoundCache.normalize(words.suffix(3).joined(separator: " "), language: language))
             }
         }
-        return PageCue(soundID: match.soundID, patterns: patterns)
+        return PageCue(page: page, soundID: match.soundID, patterns: patterns)
     }
 
-    /// Plays page cues whose phrase was just read. Each fires once per reading.
+    /// Plays page cues whose phrase was just read. Each fires once per
+    /// visit to its page. A cue of the next page means the reader has
+    /// turned the page: the page follows, then the sound plays.
     private func runPageCues(_ text: String) {
         guard pageCues.contains(where: { !$0.fired }) else { return }
         // The longest trigger is 80 characters; look a little further back.
         let tail = SoundCache.normalize(String(text.suffix(120)), language: language)
         var played: [String] = []
         for index in pageCues.indices where !pageCues[index].fired {
-            guard pageCues[index].patterns.contains(where: { tail.contains($0) }) else { continue }
-            pageCues[index].fired = true
-            let soundID = pageCues[index].soundID
-            if catalog.info(for: soundID)?.isAmbience == true {
-                applyScene([soundID], sourceText: text)
-                played.append(soundID)
-            } else if playSound(soundID, sourceText: text, position: text.count) {
-                played.append(soundID)
+            let cue = pageCues[index]
+            guard cue.patterns.contains(where: { tail.contains($0) }) else { continue }
+            if cue.page != currentPageNumber {
+                // Only once this page is mostly read, and not when one of its
+                // own cues has the same words.
+                let readFar = tracker.map { $0.progress >= 0.5 || !$0.hasWords($0.current) } ?? false
+                let ownCue = pageCues.contains { $0.page == currentPageNumber && !$0.fired && $0.patterns.contains(where: { tail.contains($0) }) }
+                guard readFar, !ownCue else { continue }
+                pageCues[index].fired = true
+                if var tracker {
+                    tracker.move(to: cue.page)
+                    self.tracker = tracker
+                }
+                turnFollowingTheReading(to: cue.page)
+                // Re-arming kept this cue fired; find it again.
+                return runPageCuesAfterTurn(text, firstSound: cue.soundID, played: played)
             }
+            pageCues[index].fired = true
+            if play(cue.soundID, text: text) { played.append(cue.soundID) }
         }
-        firedCueCount = pageCues.filter(\.fired).count
+        updateFiredCount()
         if !played.isEmpty {
             appendLog(text: String(text.suffix(60)), method: .page, waitMs: 0, analysisMs: 0, soundIDs: played)
         }
+    }
+
+    private func runPageCuesAfterTurn(_ text: String, firstSound: String, played: [String]) {
+        var played = played
+        if play(firstSound, text: text) { played.append(firstSound) }
+        updateFiredCount()
+        appendLog(text: String(text.suffix(60)), method: .page, waitMs: 0, analysisMs: 0, soundIDs: played)
+        runPageCues(text)
+    }
+
+    /// Plays a page cue's sound: ambience changes the scene.
+    private func play(_ soundID: String, text: String) -> Bool {
+        if catalog.info(for: soundID)?.isAmbience == true {
+            applyScene([soundID], sourceText: text)
+            return true
+        }
+        return playSound(soundID, sourceText: text, position: text.count)
     }
 
     // MARK: - Session Lifecycle
@@ -490,6 +636,8 @@ final class ReadingSessionViewModel: ObservableObject {
             for index in pageCues.indices { pageCues[index].fired = false }
             firedCueCount = 0
         }
+        // Speech recognition starts a new transcript.
+        tracker?.transcriptRestarted()
 
         do {
             if pageCues.isEmpty {
@@ -514,6 +662,8 @@ final class ReadingSessionViewModel: ObservableObject {
 
     private func stopSession() {
         sessionID &+= 1
+        pageFollowPauseItem?.cancel()
+        pageFollowPauseItem = nil
         segmentWorkItem?.cancel()
         segmentWorkItem = nil
         keywordSettleWorkItem?.cancel()
@@ -587,6 +737,7 @@ final class ReadingSessionViewModel: ObservableObject {
         // Partial results can be revised shorter; never point past the end.
         dispatchedLength = min(dispatchedLength, newTranscript.count)
 
+        followPages(newTranscript)
         runPageCues(newTranscript)
         runKeywordPath(newTranscript, settled: false)
         scheduleKeywordSettle(newTranscript)
@@ -638,6 +789,7 @@ final class ReadingSessionViewModel: ObservableObject {
             let end = offset + match.end
             guard !heardKeywords.contains(where: { $0.soundID == match.soundID && abs($0.end - end) <= tolerance }) else { continue }
             heardKeywords.append((match.soundID, end))
+            heardSomethingOnNextPage(match.soundID)
             if let entity = catalog.info(for: match.soundID)?.entity, pageEntities.contains(entity) { continue }
             if playSound(match.soundID, sourceText: tail, position: end) {
                 played.append(match.soundID)

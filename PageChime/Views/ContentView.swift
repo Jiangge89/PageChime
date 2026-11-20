@@ -116,7 +116,10 @@ struct ContentView: View {
                         if viewModel.isPaused { viewModel.resumeReading() } else { viewModel.pauseReading() }
                     },
                     onNextPage: viewModel.nextPage,
-                    onPreviousPage: viewModel.previousPage
+                    onPreviousPage: viewModel.previousPage,
+                    isPageLost: viewModel.isPageLost,
+                    autoTurnedTo: viewModel.autoTurnedTo,
+                    onPickPage: viewModel.showPage
                 )
                 .transition(.opacity)
             case .recap:
