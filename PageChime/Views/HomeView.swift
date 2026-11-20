@@ -9,6 +9,7 @@ struct HomeView: View {
     let onReadWithoutScanning: () -> Void
     let onLanguage: (ReadingLanguage) -> Void
     let onSettings: () -> Void
+    @AppStorage(ReadingSessionViewModel.analyzePicturesKey) private var analyzePictures = true
 
     var body: some View {
         ScrollView {
@@ -88,7 +89,10 @@ struct HomeView: View {
                 Text(copy(
                     "Photograph every page in order, one photo each. Sounds get ready before you read and play the moment you reach the words.",
                     "按顺序把每一页各拍一张。音效会提前准备好，读到那句话就立刻响起。"
-                ))
+                ) + (analyzePictures ? copy(
+                    " A small copy of each page is sent for AI analysis and not kept (you can turn this off in Settings).",
+                    "页面的缩小图会发给 AI 分析，不保存（可在设置里关掉）。"
+                ) : ""))
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)

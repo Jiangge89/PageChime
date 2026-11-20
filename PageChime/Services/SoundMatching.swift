@@ -22,14 +22,43 @@ struct PageAnalysis {
     /// One-shots and mid-page ambience changes, in reading order, each with
     /// the phrase from the page that sets it off.
     let cues: [LLMSoundMatch]
-    /// Ambience at the top of the page, or nil to keep the current scene.
+    /// Ambience at the top of the page (from its text or its picture), or
+    /// nil to keep the current scene.
     let ambience: [String]?
     /// Sounds the following pages will probably need.
     let upcoming: [String]
+    /// Things drawn on the page that make a sound, beyond the cues.
+    var elements: [String] = []
+    /// For a page without words: a sound to play on reaching it.
+    var arrival: String?
+}
+
+/// What is sent to analyze one page.
+struct PageAnalysisRequest: Equatable {
+    var text: String
+    /// The end of the page before.
+    var context = ""
+    /// The start of the page after.
+    var next = ""
+    /// The whole book's overview, if there is one.
+    var overview = ""
+    var pageNumber: Int?
+    /// A small JPEG of the page, when pictures are analyzed.
+    var picture: Data?
+}
+
+/// Who and what the whole book is about, in sounds.
+struct BookOverview: Equatable {
+    /// Sent with each page, so the page is analyzed knowing the whole story.
+    let brief: String
+    /// Every sound the book will probably need.
+    let sounds: [String]
 }
 
 protocol PageAnalyzing: AnyObject {
-    func analyzePage(text: String, context: String) async throws -> PageAnalysis
+    func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis
+    /// The whole book from every page's text (no pictures).
+    func overview(of pages: [String]) async throws -> BookOverview
 }
 
 protocol SoundMatching: AnyObject {

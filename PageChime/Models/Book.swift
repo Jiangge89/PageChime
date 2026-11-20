@@ -10,8 +10,8 @@ struct BookPage: Equatable, Identifiable {
         /// Finding its sounds on the server.
         case analyzing
         case ready
-        /// No words found (a picture-only page, or a blurry photo). While
-        /// reading it, keyword sounds still play.
+        /// No words found (a picture-only page, or a blurry photo), and its
+        /// picture wasn't analyzed. While reading it, keyword sounds still play.
         case noText
         /// The photo couldn't be read, or the server couldn't be reached.
         case failed(String)
@@ -36,8 +36,18 @@ struct BookPage: Equatable, Identifiable {
     var ambience: [String]?
     /// Sounds the following pages will probably need.
     var upcoming: [String] = []
+    /// Things drawn on the page that make a sound (a parent pointing at the
+    /// duck), downloaded ahead so their keyword plays at once.
+    var elements: [String] = []
+    /// For a page without words: a sound played on turning to it.
+    var arrival: String?
+    /// A small copy of the photo is kept for the server to look at.
+    var hasPicture = false
 
     var id: Int { number }
+
+    /// Words were found on the page.
+    var hasWords: Bool { text.count >= 3 }
 
     /// Done preparing, one way or another.
     var isSettled: Bool {
@@ -50,19 +60,31 @@ struct BookPage: Equatable, Identifiable {
     /// Analysis failed but the text was read, so it can be retried without
     /// a new photo.
     var canRetry: Bool {
-        if case .failed = status { return !text.isEmpty }
+        if case .failed = status { return !text.isEmpty || hasPicture }
         return false
     }
 
     /// Every sound the page may play.
     var soundIDs: [String] {
         var seen = Set<String>()
-        return (cues.map(\.soundID) + (ambience ?? [])).filter { seen.insert($0).inserted }
+        return (cues.map(\.soundID) + (ambience ?? []) + elements + [arrival].compactMap { $0 })
+            .filter { seen.insert($0).inserted }
     }
+}
+
+/// How many of the book's sounds are on the phone.
+struct BookDownloads: Equatable {
+    let ready: Int
+    let total: Int
 }
 
 /// Where preparing the book has got, for the progress line.
 struct BookProgress: Equatable {
+    /// The whole-book overview is being worked out.
+    var understandingBook = false
+    /// Of the book's sounds, how many are on the phone, when known.
+    var downloads: BookDownloads?
+
     let total: Int
     /// Pages whose text has been read (or failed to be).
     let read: Int
@@ -70,12 +92,15 @@ struct BookProgress: Equatable {
     let settled: Int
     let soundCount: Int
 
-    init(_ pages: [BookPage]) {
+    init(_ pages: [BookPage], understandingBook: Bool = false, downloads: BookDownloads? = nil) {
+        self.understandingBook = understandingBook
+        self.downloads = downloads
         total = pages.count
         read = pages.filter { ![.waiting, .reading].contains($0.status) }.count
         settled = pages.filter(\.isSettled).count
         soundCount = Set(pages.flatMap(\.soundIDs)).count
     }
 
-    var isDone: Bool { total > 0 && settled == total }
+    /// Every page prepared and every sound downloaded.
+    var isDone: Bool { total > 0 && settled == total && (downloads.map { $0.ready >= $0.total } ?? true) }
 }

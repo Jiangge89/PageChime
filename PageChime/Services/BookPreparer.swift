@@ -1,32 +1,44 @@
 import UIKit
 
-/// Prepares a photographed book page by page: reads each photo's text on
-/// the phone, in order, and has the server find each page's sounds, a few
-/// pages at a time. Page 1 is ready first, so reading can start while the
-/// rest of the book is still being prepared.
+/// Prepares a photographed book: reads each photo's text on the phone, in
+/// order; has the server look over the whole book once (text only); then has
+/// it find each page's sounds from the page's text and a small copy of its
+/// picture, a few pages at a time. Page 1 is analyzed first, so reading can
+/// start while the rest of the book is still being prepared.
 @MainActor
 final class BookPreparer {
     private(set) var pages: [BookPage] = []
-    /// Called after every change to `pages`.
+    /// The whole book, once looked over.
+    private(set) var overview: BookOverview?
+    /// The whole-book overview is being worked out.
+    private(set) var isUnderstandingBook = false
+    /// Called after every change to `pages` or the overview.
     var onChange: (([BookPage]) -> Void)?
+    /// Called when the book has been looked over.
+    var onOverview: ((BookOverview, _ analysisMs: Int) -> Void)?
     /// Called when a page's sounds are known.
     var onPageReady: ((BookPage, _ analysisMs: Int) -> Void)?
     /// Called when a page couldn't be analyzed.
     var onPageFailed: ((BookPage, Error) -> Void)?
 
     var currentTime: () -> Date = { Date() }
+    /// Whether page pictures are sent for analysis (a setting).
+    var analyzesPictures: () -> Bool = { true }
 
     private let textRecognizer: PageTextRecognizing
     private let pageAnalyzer: PageAnalyzing?
     private let catalog: SoundCatalogProviding
+    /// Small JPEGs of the pages, by page number, kept for retries.
+    private var pictures: [Int: Data] = [:]
     /// Bumped when the book is closed, so late results are dropped.
     private var generation = 0
 
     /// Pages analyzed at the same time. The server allows 60 requests a
     /// minute per device, and live reading needs some of them.
     static let maxConcurrentAnalyses = 3
-    /// Characters of the previous page sent along, for the story so far.
+    /// Characters of the neighbouring pages sent along.
     private let contextLength = 300
+    private let nextPageLength = 200
 
     init(textRecognizer: PageTextRecognizing, pageAnalyzer: PageAnalyzing?, catalog: SoundCatalogProviding) {
         self.textRecognizer = textRecognizer
@@ -55,6 +67,7 @@ final class BookPreparer {
     func replace(page number: Int, with image: UIImage, language: ReadingLanguage) async {
         guard pages.indices.contains(number - 1) else { return }
         pages[number - 1] = BookPage(number: number)
+        pictures[number] = nil
         changed()
         await prepare([(number, image)], language: language)
     }
@@ -68,22 +81,33 @@ final class BookPreparer {
     func reset() {
         generation += 1
         pages = []
+        pictures = [:]
+        overview = nil
+        isUnderstandingBook = false
         changed()
     }
 
     // MARK: - Steps
 
-    /// Reads the photos' text in order, and analyzes a few pages at a time.
+    /// Reads the photos' text in order, looks over the whole book once, then
+    /// analyzes a few pages at a time.
     func prepare(_ work: Work, language: ReadingLanguage) async {
         let generation = generation
+        let withPictures = analyzesPictures() && pageAnalyzer != nil
+        // Text recognition is quick and on the phone: one page at a time, in
+        // order. The small picture for the server is made alongside.
+        for (number, image) in work {
+            guard generation == self.generation else { return }
+            await recognize(number, image: image, language: language, withPicture: withPictures, generation: generation)
+        }
+        guard generation == self.generation else { return }
+        if overview == nil { await understandBook(generation: generation) }
+
         await withTaskGroup(of: Void.self) { group in
             var running = 0
-            for (number, image) in work {
+            for (number, _) in work {
                 guard generation == self.generation else { break }
-                // Text recognition is quick and on the phone: one page at a
-                // time, in order, so page 1 reaches the server first.
-                await recognize(number, image: image, language: language, generation: generation)
-                guard generation == self.generation, self.pages[number - 1].status == .waiting else { continue }
+                guard pages.indices.contains(number - 1), pages[number - 1].status == .waiting else { continue }
                 if running == Self.maxConcurrentAnalyses {
                     await group.next()
                     running -= 1
@@ -94,26 +118,59 @@ final class BookPreparer {
         }
     }
 
-    private func recognize(_ number: Int, image: UIImage, language: ReadingLanguage, generation: Int) async {
+    private func recognize(_ number: Int, image: UIImage, language: ReadingLanguage, withPicture: Bool, generation: Int) async {
         update(number, generation) { $0.status = .reading }
+        async let picture: Data? = withPicture ? PagePicture.jpeg(from: image) : nil
         do {
             let text = try await textRecognizer.recognizeText(in: image, language: language)
+            let jpeg = await picture
+            guard generation == self.generation else { return }
+            pictures[number] = jpeg
             update(number, generation) { page in
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                page.text = trimmed
-                page.status = trimmed.count >= 3 ? .waiting : .noText
+                page.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                page.hasPicture = jpeg != nil
+                // A page without words is still worth analyzing for its picture.
+                page.status = page.hasWords || page.hasPicture ? .waiting : .noText
             }
         } catch {
+            _ = await picture
             update(number, generation) {
                 $0.status = .failed(language == .chinese ? "照片没能识别，请重拍这一页" : "The photo couldn't be read. Retake this page.")
             }
         }
     }
 
+    /// Looks over the whole book once, so each page is analyzed knowing the
+    /// story. Without it pages are still analyzed, just on their own.
+    private func understandBook(generation: Int) async {
+        guard let pageAnalyzer else { return }
+        let texts = pages.map(\.text)
+        guard texts.contains(where: { $0.count >= 3 }) else { return }
+        isUnderstandingBook = true
+        changed()
+        let started = currentTime()
+        let result = try? await pageAnalyzer.overview(of: texts)
+        guard generation == self.generation else { return }
+        isUnderstandingBook = false
+        if let result {
+            overview = BookOverview(brief: result.brief, sounds: result.sounds.filter { catalog.info(for: $0) != nil })
+            onOverview?(overview!, Int(currentTime().timeIntervalSince(started) * 1000))
+        }
+        changed()
+    }
+
     private func analyze(_ number: Int, language: ReadingLanguage, generation: Int) async {
         guard generation == self.generation, pages.indices.contains(number - 1) else { return }
         let text = pages[number - 1].text
-        let context = number > 1 ? String(pages[number - 2].text.suffix(contextLength)) : ""
+        let picture = pictures[number]
+        let request = PageAnalysisRequest(
+            text: text,
+            context: number > 1 ? String(pages[number - 2].text.suffix(contextLength)) : "",
+            next: pages.indices.contains(number) ? String(pages[number].text.prefix(nextPageLength)) : "",
+            overview: overview?.brief ?? "",
+            pageNumber: number,
+            picture: picture
+        )
         update(number, generation) { $0.status = .analyzing }
 
         guard let pageAnalyzer else {
@@ -122,21 +179,24 @@ final class BookPreparer {
         }
         let started = currentTime()
         do {
-            let analysis = try await pageAnalyzer.analyzePage(text: text, context: context)
+            let analysis = try await pageAnalyzer.analyzePage(request)
             // The page may have been retaken meanwhile.
-            guard generation == self.generation, pages[number - 1].text == text else { return }
+            guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
+            let known = { (id: String) in self.catalog.info(for: id) != nil }
             update(number, generation) { page in
                 page.cues = analysis.cues.compactMap { match in
                     guard let info = self.catalog.info(for: match.id) else { return nil }
                     return BookPage.Cue(soundID: match.id, trigger: match.trigger, isAmbience: info.isAmbience, type: info.type)
                 }
                 page.ambience = analysis.ambience?.filter { self.catalog.info(for: $0)?.isAmbience == true }
-                page.upcoming = analysis.upcoming.filter { self.catalog.info(for: $0) != nil }
+                page.upcoming = analysis.upcoming.filter(known)
+                page.elements = analysis.elements.filter { known($0) && self.catalog.info(for: $0)?.isAmbience == false }
+                page.arrival = page.hasWords ? nil : analysis.arrival.flatMap { known($0) ? $0 : nil }
                 page.status = .ready
             }
             onPageReady?(pages[number - 1], Int(currentTime().timeIntervalSince(started) * 1000))
         } catch {
-            guard generation == self.generation, pages[number - 1].text == text else { return }
+            guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
             update(number, generation) {
                 $0.status = .failed(language == .chinese ? "这一页的音效没能准备好" : "Couldn't find this page's sounds")
             }
@@ -152,5 +212,29 @@ final class BookPreparer {
 
     private func changed() {
         onChange?(pages)
+    }
+}
+
+/// The small copy of a page photo the server looks at: long edge 768
+/// pixels, JPEG, which OpenAI reads at "low detail" (a fixed, small cost).
+enum PagePicture {
+    static let maxEdge: CGFloat = 768
+
+    static func jpeg(from image: UIImage) async -> Data? {
+        await Task.detached(priority: .userInitiated) { resized(image) }.value
+    }
+
+    nonisolated static func resized(_ image: UIImage) -> Data? {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        let scale = min(1, maxEdge / max(size.width, size.height))
+        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let small = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return small.jpegData(compressionQuality: 0.6)
     }
 }

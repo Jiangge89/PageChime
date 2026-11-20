@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLED_CATALOG, UpstreamError } from "../src/analyze";
 import { handleRequest } from "../src/index";
-import { parsePageRequest, sanitizePage } from "../src/page";
+import { buildPageMessage, parsePageRequest, sanitizePage } from "../src/page";
 import { testEnv } from "./helpers";
 
 const page = `The wind howled around the little house.
@@ -41,7 +41,14 @@ describe("sanitizePage", () => {
   it("caps cues and handles empty or invalid answers", () => {
     const many = Array.from({ length: 20 }, () => ({ id: "door_knock", trigger: "knock" }));
     expect(sanitizePage(JSON.stringify({ cues: many }), page, BUNDLED_CATALOG).cues).toHaveLength(16);
-    expect(sanitizePage("{}", page, BUNDLED_CATALOG)).toEqual({ cues: [], ambience: null, upcoming: [], missing: [] });
+    expect(sanitizePage("{}", page, BUNDLED_CATALOG)).toEqual({
+      cues: [],
+      ambience: null,
+      upcoming: [],
+      elements: [],
+      arrival: null,
+      missing: [],
+    });
     expect(() => sanitizePage("nope", page, BUNDLED_CATALOG)).toThrow(UpstreamError);
   });
 
@@ -60,6 +67,60 @@ describe("parsePageRequest", () => {
     expect(parsePageRequest({ text: " " })).toBeNull();
     expect(parsePageRequest({ text: "x", context: 5 })).toBeNull();
     expect(parsePageRequest({ text: "x".repeat(5000) })?.text).toHaveLength(4000);
+  });
+
+  it("takes a picture instead of text, but only a JPEG of sensible size", () => {
+    expect(parsePageRequest({ text: "", image: jpeg })?.image).toBe(jpeg);
+    expect(parsePageRequest({ text: "", image: "iVBORw0KGgo=" })).toBeNull(); // PNG
+    expect(parsePageRequest({ text: "", image: "/9j/" + "A".repeat(400_000) })).toBeNull();
+    expect(parsePageRequest({ text: "", image: "/9j/<script>" })).toBeNull();
+    expect(parsePageRequest({ text: "x", pageNumber: 0 })).toBeNull();
+    expect(parsePageRequest({ text: "x", pageNumber: 2.5 })).toBeNull();
+  });
+});
+
+const jpeg = "/9j/4AAQSkZJRgABAQ==";
+
+describe("pictures and overview", () => {
+  it("sends the picture at low detail with the overview and neighbouring pages", () => {
+    const request = parsePageRequest({
+      text: "The duck looked out.",
+      context: "It was a grey day.",
+      next: "Then the thunder came.",
+      overview: "Characters: duck (duck_quack).",
+      pageNumber: 3,
+      image: jpeg,
+    })!;
+    const message = buildPageMessage(request) as { type: string; text?: string; image_url?: { url: string; detail: string } }[];
+    expect(message[0].text).toBe(
+      "Book overview (a guess from the words alone; for this page's setting and what is drawn, trust the picture): Characters: duck (duck_quack).\n\nStory so far: It was a grey day.\n\nPage 3: The duck looked out.\n\nNext page begins: Then the thunder came.",
+    );
+    expect(message[1].image_url).toEqual({ url: `data:image/jpeg;base64,${jpeg}`, detail: "low" });
+  });
+
+  it("says when a page has only a picture", () => {
+    const message = buildPageMessage(parsePageRequest({ text: " ", image: jpeg, pageNumber: 4, next: "Knock knock." })!) as { text?: string }[];
+    expect(message[0].text).toBe("Page 4: (no text on this page, only the picture)");
+  });
+
+  it("keeps drawn sounds the cues don't cover, and an arrival sound only for a page without words", () => {
+    const answer = JSON.stringify({
+      cues: [{ id: "duck_quack", trigger: "asked the duck" }],
+      ambience: ["rain_light"],
+      elements: ["duck_quack", "dog_bark", "rain_light", "nope"],
+      arrival: "thunder",
+      upcoming: ["dog_bark", "owl_hoot"],
+    });
+    const withText = sanitizePage(answer, page, BUNDLED_CATALOG);
+    expect(withText.elements).toEqual(["dog_bark"]);
+    expect(withText.arrival).toBeNull();
+    expect(withText.upcoming).toEqual(["owl_hoot"]);
+
+    const pictureOnly = sanitizePage(answer, "", BUNDLED_CATALOG);
+    expect(pictureOnly.cues).toEqual([]);
+    expect(pictureOnly.ambience).toEqual(["rain_light"]);
+    expect(pictureOnly.elements).toEqual(["duck_quack", "dog_bark"]);
+    expect(pictureOnly.arrival).toBe("thunder");
   });
 });
 
@@ -92,10 +153,21 @@ describe("POST /v1/analyze-page", () => {
 
     const response = await post({ text: page });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ cues: [{ id: "door_knock", trigger: "knock knock" }], ambience: ["wind"], upcoming: [] });
+    expect(await response.json()).toEqual({
+      cues: [{ id: "door_knock", trigger: "knock knock" }],
+      ambience: ["wind"],
+      upcoming: [],
+      elements: [],
+      arrival: null,
+    });
     const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(sent.messages[1].content).toBe(`Page: ${page}`);
 
     expect((await post({ text: "" })).status).toBe(400);
+
+    // A page with its picture.
+    expect((await post({ text: "", image: jpeg, pageNumber: 2 })).status).toBe(200);
+    const withPicture = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(withPicture.messages[1].content[1].image_url.detail).toBe("low");
   });
 });

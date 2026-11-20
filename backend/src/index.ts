@@ -6,7 +6,8 @@
  *   2. POST /v1/attest  (new key)    → App Attest attestation  → session token
  *      POST /v1/assert  (known key)  → App Attest assertion    → session token
  *   3. POST /v1/analyze (Bearer)     → sound analysis for new story text
- *      POST /v1/analyze-page (Bearer) → sound cues for a whole scanned page
+ *      POST /v1/analyze-page (Bearer) → sound cues for a photographed page (text, picture)
+ *      POST /v1/book/overview (Bearer) → who and what a whole book is about, in sounds
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
  *      GET  /v1/sounds/<file> (Bearer) → audio file from the library
  *
@@ -18,6 +19,7 @@ import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } f
 import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
+import { overviewWithOpenAI, parseOverviewRequest } from "./book";
 import { analyzePageWithOpenAI, parsePageRequest } from "./page";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
@@ -39,6 +41,8 @@ export interface Env {
   /** "<Team ID>.<bundle ID>" — App Attest keys are bound to it. */
   APP_ID: string;
   OPENAI_MODEL?: string;
+  /** Model for whole-book work (overview, pages with pictures); defaults to OPENAI_MODEL. */
+  OPENAI_BOOK_MODEL?: string;
   ALLOW_DEV_SESSIONS?: string;
   DEVICE_KEYS: KeyStore;
   /** Per-device limit on analysis requests. */
@@ -110,6 +114,10 @@ async function serveSound(file: string, env: Env): Promise<Response> {
 }
 
 const MAX_BODY_BYTES = 32 * 1024;
+/** A page with its picture (base64 JPEG). */
+const MAX_PAGE_BODY_BYTES = 512 * 1024;
+/** Every page's text, up to 60 pages. */
+const MAX_BOOK_BODY_BYTES = 128 * 1024;
 const APPLE_ROOT_DER = pemToDer(APPLE_APP_ATTEST_ROOT_PEM);
 
 function json(body: unknown, status = 200): Response {
@@ -123,9 +131,11 @@ function error(status: number, message: string): Response {
   return json({ error: message }, status);
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+async function readJson(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown> | null> {
+  const declared = Number(request.headers.get("Content-Length") ?? 0);
+  if (declared > maxBytes) return null;
   const text = await request.text();
-  if (textEncoder.encode(text).length > MAX_BODY_BYTES) return null;
+  if (textEncoder.encode(text).length > maxBytes) return null;
   try {
     const parsed = JSON.parse(text);
     return typeof parsed === "object" && parsed !== null ? parsed : null;
@@ -272,13 +282,13 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!session) return error(401, "session invalid or expired");
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
 
-      const pageRequest = parsePageRequest(await readJson(request));
-      if (!pageRequest) return error(400, "text is required");
+      const pageRequest = parsePageRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
+      if (!pageRequest) return error(400, "text or image is required");
 
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
           apiKey: env.OPENAI_API_KEY,
-          model: env.OPENAI_MODEL || "gpt-4o-mini",
+          model: bookModel(env),
           catalog: await currentCatalog(env),
         });
         await logMissing(env, options, missing, session.sub);
@@ -292,9 +302,38 @@ export async function handleRequest(request: Request, env: Env, options: Request
       }
     }
 
+    case "/v1/book/overview": {
+      const session = await sessionFrom(request, env);
+      if (!session) return error(401, "session invalid or expired");
+      if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+
+      const overviewRequest = parseOverviewRequest(await readJson(request, MAX_BOOK_BODY_BYTES));
+      if (!overviewRequest) return error(400, "pages are required");
+
+      try {
+        return json(
+          await overviewWithOpenAI(overviewRequest, {
+            apiKey: env.OPENAI_API_KEY,
+            model: bookModel(env),
+            catalog: await currentCatalog(env),
+          }),
+        );
+      } catch (e) {
+        if (e instanceof UpstreamError) {
+          console.warn(`overview failed: ${e.message}`);
+          return error(e.status, e.message);
+        }
+        throw e;
+      }
+    }
+
     default:
       return error(404, "not found");
   }
+}
+
+function bookModel(env: Env): string {
+  return env.OPENAI_BOOK_MODEL || env.OPENAI_MODEL || "gpt-4o-mini";
 }
 
 export default {

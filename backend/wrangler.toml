@@ -10,6 +10,10 @@ compatibility_date = "2026-11-01"
 # "<Apple Team ID>.<bundle ID>". App Attest keys are bound to this app.
 APP_ID = "GY7SG2DH82.com.pagechime.app"
 OPENAI_MODEL = "gpt-4o-mini"
+# Whole-book analysis (overview, pages with pictures); defaults to OPENAI_MODEL.
+# In the stage 2 sample, gpt-4.1-mini read pictures better at about the same
+# cost per page (see docs/book-mode-design.md, section 8).
+# OPENAI_BOOK_MODEL = "gpt-4.1-mini"
 # Never enable in production: issues sessions without App Attest.
 ALLOW_DEV_SESSIONS = "false"
 

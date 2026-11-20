@@ -90,6 +90,29 @@ final class LivePipelineTests: XCTestCase {
         XCTAssertNotNil(viewModel.story?.endedAt)
     }
 
+    /// A book with a page of pictures only: the book is looked over first,
+    /// and the picture page still gets sounds, from what is drawn (a wolf
+    /// under the moon in a forest).
+    func testPicturePageGetsSoundsFromItsPicture() async throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../backend/test/fixtures/book/2-wolf-night.jpg")
+        let picture = try XCTUnwrap(UIImage(contentsOfFile: fixture.path), "Missing \(fixture.path)")
+        let (viewModel, _) = makeViewModel(script: "", player: RecordingPlayer())
+        viewModel.analyzesPictures = true
+
+        await viewModel.prepareBook([UITestHooks.renderPage(Self.pageOne), picture])
+        print("logs:", viewModel.analysisLogs.map { "\($0.method.rawValue) \($0.note ?? "")" })
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.note?.hasPrefix("book:") == true }, "The book is looked over")
+        let page = viewModel.bookPages[1]
+        print("picture page:", page.status, "ambience:", page.ambience ?? [], "elements:", page.elements, "arrival:", page.arrival ?? "-")
+        XCTAssertEqual(page.status, .ready)
+        XCTAssertTrue(page.hasPicture)
+        XCTAssertFalse(page.hasWords)
+        let sounds = Set(page.soundIDs)
+        XCTAssertFalse(sounds.isDisjoint(with: ["wolf_howl", "wolf_growl", "night_ambience", "forest_ambience", "owl_hoot", "crickets"]),
+                       "Sounds should come from the wolf, the night or the forest, got \(sounds)")
+    }
+
     /// Reading without scanning: the keyword path plays obvious sounds at
     /// once, and the scene LLM sets the ambience from the story.
     func testReadingWithoutScanningFollowsTheScene() async throws {

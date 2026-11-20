@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("onDeviceRecognition") private var onDeviceRecognition = true
     @AppStorage("showHeardWords") private var showHeardWords = true
+    @AppStorage(ReadingSessionViewModel.analyzePicturesKey) private var analyzePictures = true
     @Environment(\.dismiss) private var dismiss
 
     private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
@@ -61,6 +62,20 @@ struct SettingsView: View {
                 .listRowBackground(Theme.surface)
 
                 Section {
+                    Toggle(copy("Use the pictures too", "也分析图画"), isOn: $analyzePictures)
+                        .tint(Theme.gold)
+                        .accessibilityIdentifier("analyzePicturesToggle")
+                } header: {
+                    Text(copy("Photographing the book", "拍书"))
+                } footer: {
+                    Text(copy(
+                        "A small copy of each page photo is sent through the PageChime server to OpenAI, so sounds can come from the pictures too (rain that's drawn but not written). Neither keeps it. Turn this off to send only the words read on this phone.",
+                        "每页照片的缩小版会经 PageChime 服务器发给 OpenAI 分析，这样图里画了但字里没写的声音（比如下雨）也能配上。两边都不保存。关掉后只发送手机上识别出的文字。"
+                    ))
+                }
+                .listRowBackground(Theme.surface)
+
+                Section {
                     Button(action: onShowGuide) {
                         Label(copy("How to use PageChime", "PageChime 使用指南"), systemImage: "sparkles")
                             .foregroundStyle(Theme.text)
@@ -70,8 +85,8 @@ struct SettingsView: View {
 
                 Section(copy("Privacy", "隐私")) {
                     Label(copy(
-                        "Your voice and transcript are processed for this session only and are not saved. Page photos are read on this phone and never uploaded.",
-                        "语音和文本仅在本次阅读中处理，不会被保存。书页照片在手机上识别，不会上传。"
+                        "Your voice and transcript are processed for this session only and are not saved. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
+                        "语音和文本仅在本次阅读中处理，不会被保存。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
                     ), systemImage: "lock.shield")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

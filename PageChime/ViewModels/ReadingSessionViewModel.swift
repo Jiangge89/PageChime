@@ -99,6 +99,10 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var bookPages: [BookPage] = []
     /// The page being read (1-based), when there's a book.
     @Published private(set) var currentPageNumber: Int?
+    /// The server is looking over the whole book.
+    @Published private(set) var isUnderstandingBook = false
+    /// Of the book's sounds, how many are on the phone.
+    @Published private(set) var bookDownloads: BookDownloads?
     /// How many of the page's cues have played since it was opened.
     @Published private(set) var firedCueCount = 0
     @Published private(set) var isPaused = false
@@ -113,6 +117,12 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var notice: ReadingNotice?
 
     var currentTime: () -> Date = { Date() }
+    /// Whether page pictures are sent for analysis (Settings).
+    var analyzesPictures: Bool {
+        get { UserDefaults.standard.object(forKey: Self.analyzePicturesKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.analyzePicturesKey) }
+    }
+    static let analyzePicturesKey = "analyzePictures"
     var segmentPolicy: (ReadingLanguage) -> SegmentPolicy = SegmentPolicy.standard
 
     private let speechService: SpeechRecognizing
@@ -125,6 +135,7 @@ final class ReadingSessionViewModel: ObservableObject {
     private let pageAnalyzer: PageAnalyzing?
     private let bookPreparer: BookPreparer
     private var sessionID: UInt = 0
+    private var downloadObserver: NSObjectProtocol?
 
     /// Keyword occurrences already handled, by sound and where the keyword
     /// ends in the transcript, so a word plays once however often the
@@ -188,6 +199,10 @@ final class ReadingSessionViewModel: ObservableObject {
         self.bookPreparer = BookPreparer(textRecognizer: textRecognizer, pageAnalyzer: pageAnalyzer, catalog: catalog)
         setupCallbacks()
         setupBookCallbacks()
+    }
+
+    deinit {
+        if let downloadObserver { NotificationCenter.default.removeObserver(downloadObserver) }
     }
 
     // MARK: - User Actions
@@ -308,6 +323,12 @@ final class ReadingSessionViewModel: ObservableObject {
         if isListening, let scene {
             applyScene(Set(scene), sourceText: "")
         }
+        // A page of pictures only may have a sound for turning to it.
+        if isListening, let arrival = page?.arrival, !(page?.hasWords ?? true) {
+            if playSound(arrival, sourceText: "", position: transcript.count) {
+                appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [arrival], note: "page \(number): picture only")
+            }
+        }
         // This page's sounds and the next one's, before they're reached.
         let next = bookPages.indices.contains(number) ? bookPages[number] : nil
         prefetcher?.prefetch((page?.soundIDs ?? []) + (page?.upcoming ?? []) + (next?.soundIDs ?? []))
@@ -323,6 +344,7 @@ final class ReadingSessionViewModel: ObservableObject {
 
     func closeBook() {
         bookPreparer.reset()
+        bookDownloads = nil
         currentPageNumber = nil
         openedPages = []
         pageCues = []
@@ -333,9 +355,12 @@ final class ReadingSessionViewModel: ObservableObject {
 
     private func setupBookCallbacks() {
         bookPreparer.currentTime = { [unowned self] in self.currentTime() }
+        bookPreparer.analyzesPictures = { [unowned self] in self.analyzesPictures }
         bookPreparer.onChange = { [weak self] pages in
             guard let self else { return }
             self.bookPages = pages
+            self.isUnderstandingBook = self.bookPreparer.isUnderstandingBook
+            self.updateBookDownloads()
             // The open page finished preparing, or was retaken.
             if let page = self.page, page != self.armedPage {
                 self.armCurrentPage(startingScene: true)
@@ -351,9 +376,32 @@ final class ReadingSessionViewModel: ObservableObject {
                     + (page.ambience.map { $0.isEmpty ? "" : ", scene: " + $0.joined(separator: ", ") } ?? "")
             )
         }
+        bookPreparer.onOverview = { [weak self] overview, analysisMs in
+            guard let self else { return }
+            self.prefetcher?.prefetch(overview.sounds)
+            self.appendLog(
+                text: overview.brief, method: .page, waitMs: 0, analysisMs: analysisMs, soundIDs: [],
+                note: "book: \(overview.sounds.count) sounds"
+            )
+        }
+        downloadObserver = NotificationCenter.default.addObserver(forName: SoundLibrary.didDownload, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateBookDownloads() }
+        }
         bookPreparer.onPageFailed = { [weak self] page, error in
             self?.appendLog(text: page.text, method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page \(page.number): \(error)")
         }
+    }
+
+    /// Every sound the book needs, and how many are on the phone.
+    private func updateBookDownloads() {
+        guard !bookPages.isEmpty, let prefetcher else {
+            bookDownloads = nil
+            return
+        }
+        var seen = Set<String>()
+        let ids = ((bookPreparer.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs)).filter { seen.insert($0).inserted }
+        let downloads = BookDownloads(ready: ids.filter(prefetcher.isOnDevice).count, total: ids.count)
+        if downloads != bookDownloads { bookDownloads = downloads }
     }
 
     /// Arms the open page's cues from the start of the page.

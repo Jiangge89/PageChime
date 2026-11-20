@@ -7,6 +7,8 @@ struct BookReadyView: View {
     let copy: Copy
     let chinese: Bool
     let pages: [BookPage]
+    var understandingBook = false
+    var downloads: BookDownloads?
     let onBack: () -> Void
     let onAddPages: () -> Void
     let onRetake: (Int) -> Void
@@ -15,7 +17,7 @@ struct BookReadyView: View {
 
     @State private var openPage: Int?
 
-    private var progress: BookProgress { BookProgress(pages) }
+    private var progress: BookProgress { BookProgress(pages, understandingBook: understandingBook, downloads: downloads) }
     private var canStart: Bool { pages.first?.isSettled == true }
 
     var body: some View {
@@ -77,7 +79,7 @@ struct BookReadyView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("bookProgress")
             if !progress.isDone {
-                ProgressView(value: Double(progress.read + progress.settled), total: Double(max(progress.total * 2, 1)))
+                ProgressView(value: progressValue, total: 1)
                     .tint(Theme.gold)
             }
             if attentionCount > 0 {
@@ -92,13 +94,27 @@ struct BookReadyView: View {
         .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    /// Reading the text, then the sounds, then downloads, as one bar.
+    private var progressValue: Double {
+        let p = progress
+        guard p.total > 0 else { return 0 }
+        let downloaded = p.downloads.map { $0.total == 0 ? 1 : Double($0.ready) / Double($0.total) } ?? 1
+        return (Double(p.read) / Double(p.total)) * 0.3 + (Double(p.settled) / Double(p.total)) * 0.5 + downloaded * 0.2
+    }
+
     private var summaryText: String {
         let p = progress
         if p.read < p.total {
             return copy("Reading the text… \(p.read) of \(p.total) pages", "正在识别文字 \(p.read)/\(p.total) 页")
         }
+        if p.understandingBook {
+            return copy("Getting to know the whole book…", "正在了解整本书…")
+        }
         if p.settled < p.total {
             return copy("Finding the sounds… \(p.settled) of \(p.total) pages", "正在准备音效 \(p.settled)/\(p.total) 页")
+        }
+        if let d = p.downloads, d.ready < d.total {
+            return copy("Downloading sounds… \(d.ready) of \(d.total)", "正在下载音效 \(d.ready)/\(d.total)")
         }
         return copy("\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")",
                     "\(p.total) 页已就绪 · 共 \(p.soundCount) 个音效")
@@ -132,7 +148,7 @@ struct BookReadyView: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !page.cues.isEmpty {
+                    if !uniqueSounds(page).isEmpty {
                         Text(uniqueSounds(page).map { SoundName.display($0) }.joined(separator: " · "))
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
@@ -181,6 +197,12 @@ struct BookReadyView: View {
         case .analyzing: return copy("Finding the sounds…", "正在准备音效…")
         case .ready:
             let count = page.cues.count
+            if !page.hasWords {
+                let scene = !(page.ambience ?? []).isEmpty || page.arrival != nil || !page.elements.isEmpty
+                return scene
+                    ? copy("No words; sounds chosen from the picture", "这一页没有字，按图配了声音")
+                    : copy("No words, and nothing in the picture to hear", "这一页没有字，图里也没找到声音")
+            }
             return count == 0
                 ? copy("No sounds on this page", "这一页没有找到音效")
                 : copy("\(count) \(count == 1 ? "sound" : "sounds") ready", "\(count) 个音效已就绪")
@@ -193,8 +215,7 @@ struct BookReadyView: View {
     }
 
     private func uniqueSounds(_ page: BookPage) -> [String] {
-        var seen = Set<String>()
-        return page.cues.map(\.soundID).filter { seen.insert($0).inserted }
+        page.soundIDs
     }
 
     // MARK: - Start
@@ -251,6 +272,17 @@ struct PageDetailView: View {
                             .background(Theme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
 
+                    if !pictureSounds.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(copy("From the picture", "从图里找到的"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.muted)
+                            Text(pictureSounds.map { SoundName.display($0) }.joined(separator: " · "))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Theme.text)
+                        }
+                    }
+
                     if !page.cues.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(copy("Highlighted words start each sound", "高亮的词会触发对应音效"))
@@ -287,6 +319,14 @@ struct PageDetailView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// Background and drawn things that aren't set off by words.
+    private var pictureSounds: [String] {
+        let cued = Set(page.cues.map(\.soundID))
+        var seen = Set<String>()
+        return ((page.ambience ?? []) + page.elements + [page.arrival].compactMap { $0 })
+            .filter { !cued.contains($0) && seen.insert($0).inserted }
     }
 
     private var uniqueCues: [BookPage.Cue] {

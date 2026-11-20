@@ -70,7 +70,9 @@ final class ReadingFlowUITests: XCTestCase {
     func testGuideCanBeReplayedFromSettings() {
         let app = launch()
         app.buttons["Settings"].tap()
+        XCTAssertTrue(app.switches["analyzePicturesToggle"].waitForExistence(timeout: 5), "The picture setting is there")
         let guide = app.buttons["How to use PageChime"]
+        if !guide.waitForExistence(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         guide.tap()
         XCTAssertTrue(app.staticTexts["Read any book aloud. Hear it come alive."].waitForExistence(timeout: 5))

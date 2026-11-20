@@ -380,6 +380,95 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready })
     }
 
+    func testWholeBookIsLookedOverFirstAndEachPageKnowsTheStory() async throws {
+        addCloudWolfAndCave()
+        recognizer.texts = ["Once there was a wolf.", "The wolf howled.", "The end."]
+        pages.overviewResult = BookOverview(brief: "Characters: wolf (wolf_howl).", sounds: ["wolf_howl", "made_up"])
+        await viewModel.prepareBook(Array(repeating: UIImage(), count: 3))
+
+        XCTAssertEqual(pages.overviewPages, [["Once there was a wolf.", "The wolf howled.", "The end."]])
+        XCTAssertEqual(pages.overviewAfterPages, 0, "The overview comes before any page is analyzed")
+        XCTAssertEqual(pages.requests.map(\.overview), Array(repeating: "Characters: wolf (wolf_howl).", count: 3))
+        XCTAssertEqual(pages.requests.map(\.pageNumber), [1, 2, 3])
+        let second = try XCTUnwrap(pages.requests.first { $0.pageNumber == 2 })
+        XCTAssertEqual(second.context, "Once there was a wolf.")
+        XCTAssertEqual(second.next, "The end.")
+        XCTAssertTrue(prefetcher.requested.contains(["wolf_howl"]), "The book's sounds download before reading; unknown ones are dropped")
+        XCTAssertFalse(viewModel.isUnderstandingBook)
+    }
+
+    func testPagesAreStillAnalyzedWhenTheOverviewFails() async throws {
+        recognizer.texts = ["Page one words.", "Page two words."]
+        pages.overviewError = URLError(.timedOut)
+        await viewModel.prepareBook([UIImage(), UIImage()])
+
+        XCTAssertEqual(pages.requests.map(\.overview), ["", ""])
+        XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready })
+    }
+
+    func testPicturePagesAreAnalyzedAndPlayTheirSoundOnArrival() async throws {
+        addCloudWolfAndCave()
+        recognizer.texts = ["The wolf walked into the night.", ""]
+        pages.results = [
+            "The wolf walked into the night.": PageAnalysis(cues: [], ambience: nil, upcoming: [], elements: ["owl_hoot"]),
+            "": PageAnalysis(cues: [], ambience: ["cave_drips"], upcoming: [], elements: [], arrival: "wolf_howl"),
+        ]
+        await viewModel.prepareBook([Self.photo(), Self.photo()])
+
+        XCTAssertEqual(pages.requests.count, 2, "A page without words is analyzed for its picture")
+        XCTAssertTrue(pages.requests.allSatisfy { $0.picture != nil })
+        let jpeg = try XCTUnwrap(pages.requests.first?.picture)
+        let image = try XCTUnwrap(UIImage(data: jpeg))
+        XCTAssertLessThanOrEqual(max(image.size.width, image.size.height), PagePicture.maxEdge)
+        XCTAssertEqual(viewModel.bookPages[0].elements, ["owl_hoot"])
+        XCTAssertEqual(viewModel.bookPages[1].status, .ready)
+        XCTAssertEqual(viewModel.bookPages[1].arrival, "wolf_howl")
+        XCTAssertNil(viewModel.bookPages[0].arrival)
+
+        llm.close()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        XCTAssertTrue(prefetcher.requested.flatMap { $0 }.contains("owl_hoot"), "Drawn things are downloaded ahead")
+        viewModel.nextPage()
+        XCTAssertEqual(player.playedIDs.last, "wolf_howl", "Turning to a picture-only page plays its sound")
+        XCTAssertEqual(viewModel.sceneIDs, ["cave_drips"], "Its scene comes from the picture")
+        viewModel.endStory()
+    }
+
+    func testPicturesStayOnThePhoneWhenTurnedOff() async throws {
+        viewModel.analyzesPictures = false
+        defer { viewModel.analyzesPictures = true }
+        recognizer.texts = ["Words on the page.", ""]
+        await viewModel.prepareBook([Self.photo(), Self.photo()])
+
+        XCTAssertEqual(pages.requests.count, 1)
+        XCTAssertNil(pages.requests.first?.picture)
+        XCTAssertEqual(viewModel.bookPages[1].status, .noText)
+    }
+
+    func testBookDownloadProgressCountsTheBooksSounds() async throws {
+        addCloudWolfAndCave()
+        prefetcher.onDevice = ["cave_drips"]
+        recognizer.texts = ["The wolf howled in the cave."]
+        pages.result = PageAnalysis(
+            cues: [LLMSoundMatch(id: "wolf_howl", trigger: "The wolf howled")], ambience: ["cave_drips"], upcoming: []
+        )
+        await viewModel.prepareBook([UIImage()])
+        XCTAssertEqual(viewModel.bookDownloads, BookDownloads(ready: 1, total: 2))
+        XCTAssertFalse(BookProgress(viewModel.bookPages, downloads: viewModel.bookDownloads).isDone)
+
+        prefetcher.onDevice = ["cave_drips", "wolf_howl"]
+        NotificationCenter.default.post(name: SoundLibrary.didDownload, object: nil)
+        try await waitUntil { self.viewModel.bookDownloads == BookDownloads(ready: 2, total: 2) }
+    }
+
+    private static func photo() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 1600)).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1200, height: 1600))
+        }
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
         recognizer.text = "page text"
@@ -739,9 +828,23 @@ private final class FakePageAnalyzer: PageAnalyzing {
     private(set) var contexts: [String: String] = [:]
     private var inFlight = 0
     private(set) var maxInFlight = 0
-    func analyzePage(text: String, context: String) async throws -> PageAnalysis {
+    private(set) var requests: [PageAnalysisRequest] = []
+    var overviewResult = BookOverview(brief: "", sounds: [])
+    var overviewError: Error?
+    private(set) var overviewPages: [[String]] = []
+    /// When the overview was asked for, relative to page requests.
+    private(set) var overviewAfterPages: Int?
+    func overview(of pages: [String]) async throws -> BookOverview {
+        overviewPages.append(pages)
+        overviewAfterPages = texts.count
+        if let overviewError { throw overviewError }
+        return overviewResult
+    }
+    func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis {
+        let text = request.text
+        requests.append(request)
         texts.append(text)
-        contexts[text] = context
+        contexts[text] = request.context
         inFlight += 1
         maxInFlight = max(maxInFlight, inFlight)
         defer { inFlight -= 1 }
@@ -764,6 +867,9 @@ private final class FakeTextRecognizer: PageTextRecognizing {
 
 private final class FakePrefetcher: SoundPrefetching {
     private(set) var requested: [[String]] = []
+    /// Sounds already on the phone; nil means all of them.
+    var onDevice: Set<String>?
+    func isOnDevice(_ soundID: String) -> Bool { onDevice?.contains(soundID) ?? true }
     func prefetch(_ soundIDs: [String]) -> [String] {
         if !soundIDs.isEmpty { requested.append(soundIDs) }
         return soundIDs

@@ -86,6 +86,8 @@ struct ContentView: View {
                     copy: copy,
                     chinese: viewModel.language == .chinese,
                     pages: viewModel.bookPages,
+                    understandingBook: viewModel.isUnderstandingBook,
+                    downloads: viewModel.bookDownloads,
                     onBack: backFromBook,
                     onAddPages: { scan(.morePages) },
                     onRetake: { scan(.retake(page: $0)) },

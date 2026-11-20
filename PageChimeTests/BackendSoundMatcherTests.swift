@@ -48,16 +48,49 @@ final class BackendSoundMatcherTests: XCTestCase {
         StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
         StubServer.routes["/v1/analyze-page"] = { request in
             XCTAssertEqual(request.body["text"] as? String, "Knock, knock! The wolf howled.")
+            XCTAssertNil(request.body["image"], "No picture, no image field")
             return (200, [
                 "cues": [["id": "door_knock", "trigger": "Knock, knock"], ["id": "wolf_howl"], ["id": "wolf_howl", "trigger": "wolf howled"]],
                 "ambience": ["night_ambience"],
             ])
         }
 
-        let page = try await matcher().analyzePage(text: "Knock, knock! The wolf howled.", context: "")
+        let page = try await matcher().analyzePage(PageAnalysisRequest(text: "Knock, knock! The wolf howled."))
         XCTAssertEqual(page.cues.map(\.id), ["door_knock", "wolf_howl"], "Cues without a trigger are dropped")
         XCTAssertEqual(page.ambience, ["night_ambience"])
         XCTAssertEqual(page.upcoming, [])
+        XCTAssertEqual(page.elements, [])
+        XCTAssertNil(page.arrival)
+    }
+
+    func testAnalyzePageSendsPictureOverviewAndNeighbours() async throws {
+        StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
+        let picture = Data([0xFF, 0xD8, 0xFF, 0xE0])
+        StubServer.routes["/v1/analyze-page"] = { request in
+            XCTAssertEqual(request.body["image"] as? String, picture.base64EncodedString())
+            XCTAssertEqual(request.body["overview"] as? String, "Characters: duck (duck_quack).")
+            XCTAssertEqual(request.body["next"] as? String, "Then it rained.")
+            XCTAssertEqual(request.body["pageNumber"] as? Int, 3)
+            return (200, ["ambience": ["rain_light"], "elements": ["duck_quack"], "arrival": "thunder"])
+        }
+
+        let page = try await matcher().analyzePage(PageAnalysisRequest(
+            text: "", next: "Then it rained.", overview: "Characters: duck (duck_quack).", pageNumber: 3, picture: picture
+        ))
+        XCTAssertEqual(page.ambience, ["rain_light"])
+        XCTAssertEqual(page.elements, ["duck_quack"])
+        XCTAssertEqual(page.arrival, "thunder")
+    }
+
+    func testOverviewSendsEveryPage() async throws {
+        StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
+        StubServer.routes["/v1/book/overview"] = { request in
+            XCTAssertEqual(request.body["pages"] as? [String], ["One.", "", "Three."])
+            return (200, ["brief": "Characters: duck (duck_quack).", "sounds": ["duck_quack"]])
+        }
+
+        let overview = try await matcher().overview(of: ["One.", "", "Three."])
+        XCTAssertEqual(overview, BookOverview(brief: "Characters: duck (duck_quack).", sounds: ["duck_quack"]))
     }
 
     // MARK: - Analysis

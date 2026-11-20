@@ -179,10 +179,13 @@ export interface OpenAIOptions {
   timeoutMs?: number;
 }
 
+/** Part of a user message: text, or a picture sent at low detail. */
+export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "low" } };
+
 /** One JSON-mode chat completion; returns the message content. */
 export async function completeJSON(
   system: string,
-  user: string,
+  user: string | ContentPart[],
   options: OpenAIOptions & { maxTokens: number; label: string },
 ): Promise<string> {
   const fetcher = options.fetcher ?? fetch;

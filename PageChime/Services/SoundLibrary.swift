@@ -64,6 +64,12 @@ protocol SoundPrefetching: AnyObject {
     /// Returns the IDs newly queued.
     @discardableResult
     func prefetch(_ soundIDs: [String]) -> [String]
+    /// The sound can play at once (shipped with the app, or downloaded).
+    func isOnDevice(_ soundID: String) -> Bool
+}
+
+extension SoundPrefetching {
+    func isOnDevice(_ soundID: String) -> Bool { true }
 }
 
 /// Bundled sounds only (from `TriggerLibrary`).
@@ -262,6 +268,13 @@ final class SoundLibrary: SoundCatalogProviding, CloudSoundSource, SoundPrefetch
         return queued
     }
 
+    func isOnDevice(_ soundID: String) -> Bool {
+        AudioBufferCache.bundledFile(for: soundID) != nil || !hasCloudVariants(soundID) || hasDownloadedVariant(soundID)
+    }
+
+    /// Posted on any thread after a sound file is downloaded.
+    static let didDownload = Notification.Name("SoundLibrary.didDownload")
+
     private func hasDownloadedVariant(_ soundID: String) -> Bool {
         sound(soundID)?.variants.contains { fileManager.fileExists(atPath: fileURL($0.file).path) } ?? false
     }
@@ -320,6 +333,7 @@ final class SoundLibrary: SoundCatalogProviding, CloudSoundSource, SoundPrefetch
             try? fileManager.removeItem(at: destination)
             try fileManager.moveItem(at: temp, to: destination)
             evictIfNeeded(keeping: destination)
+            NotificationCenter.default.post(name: Self.didDownload, object: nil)
             return destination
         }
     }

@@ -21,15 +21,29 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         return try Self.parse(json)
     }
 
-    func analyzePage(text: String, context: String) async throws -> PageAnalysis {
+    func analyzePage(_ request: PageAnalysisRequest) async throws -> PageAnalysis {
         guard let backend else { throw BackendError.notConfigured }
 
-        let body: [String: Any] = ["text": text, "context": context]
+        var body: [String: Any] = ["text": request.text, "context": request.context]
+        if !request.next.isEmpty { body["next"] = request.next }
+        if !request.overview.isEmpty { body["overview"] = request.overview }
+        if let number = request.pageNumber { body["pageNumber"] = number }
+        if let picture = request.picture { body["image"] = picture.base64EncodedString() }
         let (status, json) = try await backend.authorized { token in
             try await backend.pages.post("/v1/analyze-page", body: body, bearer: token)
         }
         guard status == 200 else { throw BackendError.http(status) }
         return Self.parsePage(json)
+    }
+
+    func overview(of pages: [String]) async throws -> BookOverview {
+        guard let backend else { throw BackendError.notConfigured }
+
+        let (status, json) = try await backend.authorized { token in
+            try await backend.pages.post("/v1/book/overview", body: ["pages": pages], bearer: token)
+        }
+        guard status == 200 else { throw BackendError.http(status) }
+        return BookOverview(brief: json["brief"] as? String ?? "", sounds: json["sounds"] as? [String] ?? [])
     }
 
     static func parsePage(_ json: [String: Any]) -> PageAnalysis {
@@ -40,7 +54,9 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         return PageAnalysis(
             cues: cues,
             ambience: json["ambience"] as? [String],
-            upcoming: json["upcoming"] as? [String] ?? []
+            upcoming: json["upcoming"] as? [String] ?? [],
+            elements: json["elements"] as? [String] ?? [],
+            arrival: json["arrival"] as? String
         )
     }
 
