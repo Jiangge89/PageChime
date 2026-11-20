@@ -90,14 +90,14 @@ describe("sanitizeResult", () => {
           { id: "Bad Id", kind: "oneShot", description: "x" },
           { id: "lion_roar", kind: "music", description: "x" },
           { id: "lion_roar", kind: "oneShot", description: "" },
-          { id: "seal_bark", kind: "oneShot", description: "  a seal barking  " },
+          { id: "seal_bark", kind: "oneShot", description: "  a seal barking  ", trigger: " the seal barked " },
           { id: "jungle_ambience", kind: "ambience", description: "x".repeat(300) },
           { id: "cricket_chirp", kind: "oneShot", description: "a cricket chirping" },
         ],
       }),
     );
     expect(result.missing).toEqual([
-      { id: "seal_bark", kind: "oneShot", description: "a seal barking" },
+      { id: "seal_bark", kind: "oneShot", description: "a seal barking", trigger: "the seal barked" },
       { id: "jungle_ambience", kind: "ambience", description: "x".repeat(120) },
     ]);
     expect(sanitizeResult(JSON.stringify({ sounds: [] })).missing).toEqual([]);

@@ -55,7 +55,8 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         return SoundAnalysis(
             sounds: matches,
             ambience: json["ambience"] as? [String],
-            upcoming: json["upcoming"] as? [String] ?? []
+            upcoming: json["upcoming"] as? [String] ?? [],
+            missing: (json["missing"] as? [[String: Any]] ?? []).map { $0["trigger"] as? String ?? "" }
         )
     }
 }

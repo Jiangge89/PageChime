@@ -33,6 +33,7 @@ final class SoundEffectPlayer: SoundEffectPlaying {
     /// Ambience requested but still downloading, with when the request expires.
     private var pendingAmbience: [String: (event: StoryEvent, holdUntil: Date)] = [:]
     private var cloudBuffers = CloudBufferCache(limit: 24)
+    var onDownload: ((SoundDownload) -> Void)?
 
     /// Format of cloud library files (see backend/scripts/build-library.mjs).
     static let cloudFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
@@ -245,13 +246,20 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         // Not on the device yet: download, and play only if still timely.
         let requestedAt = Date()
         let generation = playbackGeneration
+        onDownload?(SoundDownload(soundID: soundID, phase: .started))
         Task { @MainActor [weak self] in
-            guard let url = try? await cloud.fetchFile(for: soundID),
-                  let self, self.playbackGeneration == generation,
-                  Date().timeIntervalSince(requestedAt) <= self.oneShotDownloadDeadline,
-                  let buffer = self.cloudBuffer(url)
-            else { return }
+            let url = try? await cloud.fetchFile(for: soundID)
+            guard let self, self.playbackGeneration == generation else { return }
+            guard let url, let buffer = self.cloudBuffer(url) else {
+                self.onDownload?(SoundDownload(soundID: soundID, phase: .failed))
+                return
+            }
+            guard Date().timeIntervalSince(requestedAt) <= self.oneShotDownloadDeadline else {
+                self.onDownload?(SoundDownload(soundID: soundID, phase: .tooLate))
+                return
+            }
             self.startVoice(in: self.cloudVoices, buffer: buffer, event: event)
+            self.onDownload?(SoundDownload(soundID: soundID, phase: .played))
         }
     }
 
@@ -329,14 +337,24 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         // Download, then start the bed if the scene still wants it.
         pendingAmbience[soundID] = (event, holdUntil)
         let generation = playbackGeneration
+        onDownload?(SoundDownload(soundID: soundID, phase: .started))
         Task { @MainActor [weak self] in
             let url = try? await cloud.fetchFile(for: soundID)
-            guard let self, self.playbackGeneration == generation,
-                  let pending = self.pendingAmbience.removeValue(forKey: soundID),
-                  Date() < pending.holdUntil,
-                  let url, let file = try? AVAudioFile(forReading: url)
-            else { return }
+            guard let self, self.playbackGeneration == generation else { return }
+            guard let pending = self.pendingAmbience.removeValue(forKey: soundID) else {
+                self.onDownload?(SoundDownload(soundID: soundID, phase: url == nil ? .failed : .notNeeded))
+                return
+            }
+            guard let url, let file = try? AVAudioFile(forReading: url) else {
+                self.onDownload?(SoundDownload(soundID: soundID, phase: .failed))
+                return
+            }
+            guard Date() < pending.holdUntil else {
+                self.onDownload?(SoundDownload(soundID: soundID, phase: .tooLate))
+                return
+            }
             self.startBed(pending.event) { bed in self.startFileBed(bed, file: file) }
+            self.onDownload?(SoundDownload(soundID: soundID, phase: .played))
         }
     }
 

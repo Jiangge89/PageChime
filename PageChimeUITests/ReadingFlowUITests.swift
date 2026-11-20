@@ -20,11 +20,14 @@ final class ReadingFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(onboarding: Bool = false, speech: String? = nil, pages: [String] = []) -> XCUIApplication {
+    private func launch(
+        onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
         if !onboarding { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         if let speech { app.launchEnvironment["UITEST_SPEECH"] = speech }
+        if let backendURL { app.launchEnvironment["UITEST_BACKEND_URL"] = backendURL }
         if !pages.isEmpty { app.launchEnvironment["UITEST_PAGES"] = pages.joined(separator: "||") }
         app.launch()
         return app
@@ -77,6 +80,29 @@ final class ReadingFlowUITests: XCTestCase {
 
     // MARK: - Reading
 
+    func testNoConnectionIsExplainedWhileKeywordSoundsStillPlay() {
+        // Nothing listens on port 9, like a phone with no internet.
+        let app = launch(
+            speech: "Once upon a time a little dog lived in a quiet house on the hill, and the dog barked at the moon.",
+            backendURL: "http://127.0.0.1:9"
+        )
+        app.buttons["Read without scanning"].tap()
+
+        let notice = app.descendants(matching: .any)["noticeLine"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        let offline = NSPredicate(format: "label CONTAINS 'No internet'")
+        expectation(for: offline, evaluatedWith: notice)
+        waitForExpectations(timeout: 20)
+
+        // The keyword sound shipped with the app still plays.
+        waitFor(app.descendants(matching: .any)["readingCenter"], label: "Dog bark", timeout: 20)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "offline notice"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["Stop reading"].tap()
+    }
+
     func testReadingWithoutScanningPauseResumeAndRecap() {
         let app = launch(speech: Self.demoEnglish)
         app.buttons["Read without scanning"].tap()
@@ -84,6 +110,10 @@ final class ReadingFlowUITests: XCTestCase {
         let center = app.descendants(matching: .any)["readingCenter"]
         XCTAssertTrue(center.waitForExistence(timeout: 5))
         waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        // The words heard so far show under the rings.
+        let heard = app.staticTexts["heardLine"]
+        XCTAssertTrue(heard.exists)
+        XCTAssertTrue(heard.label.lowercased().contains("dog"), heard.label)
 
         app.buttons["Pause"].tap()
         waitFor(center, label: "Paused", timeout: 5)

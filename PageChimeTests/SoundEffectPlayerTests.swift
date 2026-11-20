@@ -107,9 +107,12 @@ final class SoundEffectPlayerTests: XCTestCase {
         let player = cloudPlayer(cloud)
         defer { player.stopAll() }
 
+        let downloads = DownloadRecorder(player)
         player.setAmbience([event("cave_drips")])
         XCTAssertTrue(player.activeAmbienceIDs.isEmpty)
+        XCTAssertEqual(downloads.phases, [.started])
         try await waitUntil { player.streamedAmbienceIDs == ["cave_drips"] }
+        XCTAssertEqual(downloads.phases, [.started, .played])
     }
 
     func testAmbienceLeftTheSceneWhileDownloadingDoesNotStart() async throws {
@@ -119,10 +122,12 @@ final class SoundEffectPlayerTests: XCTestCase {
         let player = cloudPlayer(cloud)
         defer { player.stopAll() }
 
+        let downloads = DownloadRecorder(player)
         player.setAmbience([event("cave_drips")])
         player.setAmbience([])
         try await Task.sleep(nanoseconds: 700_000_000)
         XCTAssertTrue(player.activeAmbienceIDs.isEmpty)
+        XCTAssertEqual(downloads.phases, [.started, .notNeeded])
     }
 
     func testMonoLowRateCloudFileStillStreams() async throws {
@@ -142,8 +147,37 @@ final class SoundEffectPlayerTests: XCTestCase {
         let player = cloudPlayer(cloud)
         defer { player.stopAll() }
 
+        let downloads = DownloadRecorder(player)
         player.play(event: event("wolf_howl"))
+        XCTAssertEqual(downloads.phases, [.started])
         try await waitUntil { player.recentOneShots == ["wolf_howl"] }
+        XCTAssertEqual(downloads.phases, [.started, .played])
+    }
+
+    func testFailedDownloadIsReported() async throws {
+        let cloud = FakeCloud()
+        cloud.add("wolf_howl", ambience: false, file: try toneFile(seconds: 0.5), downloaded: false)
+        cloud.failing = true
+        let player = cloudPlayer(cloud)
+        defer { player.stopAll() }
+
+        let downloads = DownloadRecorder(player)
+        player.play(event: event("wolf_howl"))
+        try await waitUntil { downloads.phases == [.started, .failed] }
+        XCTAssertTrue(player.recentOneShots.isEmpty)
+    }
+
+    func testSoundOnTheDeviceReportsNoDownload() async throws {
+        let cloud = FakeCloud()
+        cloud.add("wolf_howl", ambience: false, file: try toneFile(seconds: 0.5), downloaded: true)
+        let player = cloudPlayer(cloud)
+        defer { player.stopAll() }
+
+        let downloads = DownloadRecorder(player)
+        player.play(event: event("wolf_howl"))
+        player.play(event: event("thunder"))
+        XCTAssertEqual(player.recentOneShots, ["wolf_howl", "thunder"])
+        XCTAssertTrue(downloads.phases.isEmpty)
     }
 
     func testCloudOneShotIsSkippedWhenDownloadIsTooSlow() async throws {
@@ -153,10 +187,12 @@ final class SoundEffectPlayerTests: XCTestCase {
         let player = cloudPlayer(cloud)
         defer { player.stopAll() }
 
+        let downloads = DownloadRecorder(player)
         player.play(event: event("wolf_howl"))
         try await waitUntil(timeout: 4) { cloud.fetches == 1 && cloud.downloaded.contains("wolf_howl") }
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(player.recentOneShots.isEmpty)
+        XCTAssertEqual(downloads.phases, [.started, .tooLate], "Too late to play, but saved for next time")
     }
 
     func testBundledSoundPlaysAtOnceAndFetchesCloudVariantForNextTime() async throws {
@@ -189,11 +225,26 @@ final class SoundEffectPlayerTests: XCTestCase {
     }
 }
 
+/// Collects the download reports of a player.
+private final class DownloadRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [SoundDownload.Phase] = []
+    var phases: [SoundDownload.Phase] { lock.withLock { recorded } }
+
+    init(_ player: SoundEffectPlayer) {
+        player.onDownload = { [weak self] download in
+            guard let self else { return }
+            self.lock.withLock { self.recorded.append(download.phase) }
+        }
+    }
+}
+
 /// Cloud library stand-in serving local files, with an optional download delay.
 private final class FakeCloud: SoundCatalogProviding, CloudSoundSource, @unchecked Sendable {
     private var sounds: [String: (ambience: Bool, file: URL)] = [:]
     var downloaded: Set<String> = []
     var fetchDelay: TimeInterval = 0
+    var failing = false
     private(set) var fetches = 0
 
     func add(_ id: String, ambience: Bool, file: URL, downloaded isDownloaded: Bool) {
@@ -216,6 +267,7 @@ private final class FakeCloud: SoundCatalogProviding, CloudSoundSource, @uncheck
     func fetchFile(for soundID: String) async throws -> URL {
         fetches += 1
         try await Task.sleep(nanoseconds: UInt64(fetchDelay * 1_000_000_000))
+        if failing { throw URLError(.notConnectedToInternet) }
         guard let file = sounds[soundID]?.file else { throw BackendError.invalidResponse }
         await MainActor.run { _ = downloaded.insert(soundID) }
         return file

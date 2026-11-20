@@ -7,6 +7,7 @@ const MAX_SOUNDS = 4;
 const MAX_AMBIENCE = 3;
 const MAX_UPCOMING = 6;
 const MAX_MISSING = 2;
+const MAX_GAP_TRIGGER = 60;
 
 export interface AnalyzeRequest {
   text: string;
@@ -74,15 +75,16 @@ ${catalogSection(sounds, false)}
 Ambience beds (looping background for the current setting):
 ${catalogSection(sounds, true)}
 
-Return JSON: {"sounds": [{"id": "sound_id", "trigger": "phrase"}], "ambience": ["sound_id"] or null, "upcoming": ["sound_id"], "missing": [{"id": "new_sound_id", "kind": "oneShot" or "ambience", "description": "..."}]}
+Return JSON: {"sounds": [{"id": "sound_id", "trigger": "phrase"}], "ambience": ["sound_id"] or null, "upcoming": ["sound_id"], "missing": [{"id": "new_sound_id", "kind": "oneShot" or "ambience", "description": "...", "trigger": "phrase"}]}
 Leave out "sounds", "upcoming" and "missing" when empty, and "ambience" when null, so most answers are just {}.
 
 Rules:
 - "sounds": one-shots for things happening in the NEW text only, never for things only in the context. Skip negated events (e.g. "not a dog", "没有狗"). At most ${MAX_SOUNDS}.
+- A one-shot must be the very thing in the story making that sound, not a word that merely appears or a loose association: a crackling fire is not a fire truck, wind howling is not a wolf. Check each sound's description against what is happening; if none truly fits, leave it out (and report it as missing): a wrong sound is worse than none.
 - "trigger": the shortest phrase copied verbatim from the new text that identifies the sound.
 - "ambience": 0-${MAX_AMBIENCE} ambience ids for where the story is at the end of the new text. Use the context to understand the setting, and keep the same set while the setting doesn't change. Return null if the new text says nothing about the setting. Return [] only if the story clearly moves somewhere quiet.
 - "upcoming": 0-${MAX_UPCOMING} ids (one-shots or ambience) the new text doesn't trigger but the next pages probably will: sounds of characters and places already in the story and, if you recognise a well-known tale, of its later scenes (e.g. the giant in Jack and the Beanstalk). They are downloaded in advance, so prefer sounds specific to this story over generic ones like footsteps. Only when the new text brings in a new character, place or turn of events; otherwise leave it out.
-- "missing": at most ${MAX_MISSING} sounds the new text clearly calls for that no id above fits, e.g. {"id": "trumpet_fanfare", "kind": "oneShot", "description": "a royal trumpet fanfare"}. Report one whenever an animal, voice, object or place in the new text would make a distinct sound and no id is a real match, even if you return nothing else. Don't stand in a loosely related id (no magic_sparkle for a witch's cackle): report it as missing instead. Give a short new snake_case id and a short English description.
+- "missing": at most ${MAX_MISSING} sounds the new text clearly calls for that no id above fits, e.g. {"id": "trumpet_fanfare", "kind": "oneShot", "description": "a royal trumpet fanfare", "trigger": "the trumpets sounded"}. Report one whenever an animal, voice, object or place in the new text would make a distinct sound and no id is a real match, even if you return nothing else. Don't stand in a loosely related id (no magic_sparkle for a witch's cackle): report it as missing instead. Give a short new snake_case id, a short English description, and as "trigger" the shortest phrase from the new text that calls for it.
 - Apart from "missing", only use ids from the lists above.`;
 }
 
@@ -156,12 +158,14 @@ export function parseMissing(value: unknown, catalog: SoundCatalog): SoundGap[] 
   const gaps: SoundGap[] = [];
   for (const item of Array.isArray(value) ? value : []) {
     if (typeof item !== "object" || item === null) continue;
-    const { id, kind, description } = item as Record<string, unknown>;
+    const { id, kind, description, trigger } = item as Record<string, unknown>;
     if (typeof id !== "string" || !GAP_ID_PATTERN.test(id) || catalog.has(id)) continue;
     if (kind !== "oneShot" && kind !== "ambience") continue;
     if (typeof description !== "string" || !description.trim()) continue;
     if (gaps.some((g) => g.id === id)) continue;
-    gaps.push({ id, kind, description: description.trim().slice(0, MAX_GAP_DESCRIPTION) });
+    const gap: SoundGap = { id, kind, description: description.trim().slice(0, MAX_GAP_DESCRIPTION) };
+    if (typeof trigger === "string" && trigger.trim()) gap.trigger = trigger.trim().slice(0, MAX_GAP_TRIGGER);
+    gaps.push(gap);
     if (gaps.length === MAX_MISSING) break;
   }
   return gaps;

@@ -10,12 +10,19 @@ struct ReadingView: View {
     let firedCueCount: Int
     let sceneIDs: [String]
     let lastSound: StoryEvent?
+    /// What speech recognition has heard so far.
+    var heard: String = ""
+    /// Sounds set off but not (yet) heard, by sound ID.
+    var soundStatus: [String: SoundStatus] = [:]
+    /// What the reader should know right now.
+    var notice: ReadingNotice?
     let canScan: Bool
     let onStop: () -> Void
     let onPauseToggle: () -> Void
     let onNextPage: () -> Void
 
     @AppStorage("dimWhileReading") private var dimWhileReading = true
+    @AppStorage("showHeardWords") private var showHeardWords = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var dimmer = ScreenDimmer()
     @State private var drift = false
@@ -53,7 +60,8 @@ struct ReadingView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, dimWhileReading { dimmer.dim() } else { dimmer.restore() }
         }
-        .onChange(of: lastSound?.id) { _, id in
+        // Ripple when a sound is heard, not while it is still downloading.
+        .onChange(of: playingSoundID) { _, id in
             guard id != nil else { return }
             ripple = 0.6
             withAnimation(.easeOut(duration: 1.6)) { ripple = 1 }
@@ -111,6 +119,8 @@ struct ReadingView: View {
             VStack(spacing: 18) {
                 rings
                 sceneLine
+                if showHeardWords { heardLine }
+                noticeLine
             }
         }
     }
@@ -127,13 +137,13 @@ struct ReadingView: View {
                     .font(Theme.serif(28))
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(Theme.text.opacity(isShowingSilentSound ? 0.55 : 1))
                     .multilineTextAlignment(.center)
                     .contentTransition(.opacity)
                     .animation(.easeInOut(duration: 0.4), value: centerTitle)
                 Text(centerCaption)
                     .font(.system(size: 13))
-                    .foregroundStyle(Theme.faint)
+                    .foregroundStyle(isShowingSilentSound ? Theme.gold : Theme.faint)
             }
             .padding(.horizontal, 70)
         }
@@ -145,7 +155,9 @@ struct ReadingView: View {
     /// The background sounds playing now, under the latest sound. Space is
     /// kept when there are none, so the rings don't jump.
     private var sceneLine: some View {
-        let names = sceneIDs.prefix(3).map(SoundName.scene).joined(separator: " · ")
+        let names = sceneIDs.prefix(3).map { id in
+            soundStatus[id] == .downloading ? SoundName.scene(id) + copy(" (downloading)", "（下载中）") : SoundName.scene(id)
+        }.joined(separator: " · ")
         return HStack(spacing: 8) {
             Circle().fill(mood.dot).frame(width: 7, height: 7)
             Text(names)
@@ -162,6 +174,98 @@ struct ReadingView: View {
         .accessibilityIdentifier("sceneLine")
     }
 
+    /// The last words heard, so the reader can tell a sound that wasn't
+    /// matched (the words appear) from recognition that has stopped (they
+    /// don't).
+    private var heardLine: some View {
+        let tail = String(heard.suffix(80))
+        return Text(tail.isEmpty ? " " : tail)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.faint)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(maxWidth: 300, minHeight: 18)
+            .opacity(isPaused || state != .listening ? 0 : 1)
+            .accessibilityLabel(copy("Heard", "听到") + ": " + tail)
+            .accessibilityHidden(tail.isEmpty || isPaused)
+            .accessibilityIdentifier("heardLine")
+    }
+
+    /// What the app is doing about something the reader might wonder
+    /// about (a silent sound, a stalled microphone, no connection), and what
+    /// happens next. Space is kept so the rings don't jump.
+    private var noticeLine: some View {
+        let content = notice.map(noticeContent)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: content?.icon ?? "info.circle")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.gold)
+            Text(content?.text ?? " ")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.text.opacity(0.85))
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: 320, minHeight: 52)
+        .opacity(content == nil || isPaused ? 0 : 1)
+        .animation(.easeInOut(duration: 0.3), value: notice)
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(content == nil || isPaused)
+        .accessibilityIdentifier("noticeLine")
+    }
+
+    private func noticeContent(_ notice: ReadingNotice) -> (icon: String, text: String) {
+        switch notice {
+        case .offline:
+            return ("wifi.slash", copy(
+                "No internet: sounds on this phone still play, the rest return once you're online.",
+                "没有网络。手机里已有的音效照常播放，其他的联网后自动恢复。"))
+        case .serviceTrouble:
+            return ("exclamationmark.icloud", copy(
+                "The sound service isn't answering. Keyword sounds still play; retrying.",
+                "音效服务暂时没有响应。关键词音效照常播放，会自动重试。"))
+        case .listeningAgain:
+            return ("arrow.clockwise", copy(
+                "Recognition got stuck, restarting it. Just keep reading.",
+                "语音识别卡住了，正在重新开始，继续读就好。"))
+        case .noSoundYet(let phrase):
+            return ("sparkles", phrase.isEmpty
+                ? copy("No sound for this part yet. Noted for a future update.",
+                       "这一段还没有合适的音效，已经记下，以后会补上。")
+                : copy("No sound for “\(phrase)” yet. Noted for a future update.",
+                       "“\(phrase)”还没有音效，已经记下，以后会补上。"))
+        case .downloading(let soundID):
+            return ("arrow.down.circle", copy(
+                "First time for “\(SoundName.display(soundID))”: downloading, it plays as soon as it's here.",
+                "第一次用到“\(SoundName.display(soundID))”，正在下载，下好马上播放。"))
+        case .downloadedLate(let soundID):
+            return ("checkmark.circle", copy(
+                "“\(SoundName.display(soundID))” arrived a moment late. Saved, it plays right away next time.",
+                "“\(SoundName.display(soundID))”下载慢了一步没赶上，已经存好，下次马上就能听到。"))
+        case .downloadFailed(let soundID):
+            return ("exclamationmark.triangle", copy(
+                "Couldn't download “\(SoundName.display(soundID))”. Check the internet; it retries next time.",
+                "“\(SoundName.display(soundID))”下载失败，请检查网络，下次会自动重试。"))
+        }
+    }
+
+    private var lastSoundStatus: SoundStatus {
+        lastSound.flatMap { soundStatus[$0.soundID] } ?? .playing
+    }
+
+    /// The center names a sound that isn't being heard (yet).
+    private var isShowingSilentSound: Bool {
+        !isPaused && state == .listening && lastSound != nil && lastSoundStatus != .playing
+    }
+
+    private var playingSoundID: UUID? {
+        lastSoundStatus == .playing ? lastSound?.id : nil
+    }
+
     private var centerTitle: String {
         if isPaused { return copy("Paused", "已暂停") }
         if state == .starting { return copy("Starting…", "正在启动…") }
@@ -171,7 +275,14 @@ struct ReadingView: View {
 
     private var centerCaption: String {
         if isPaused { return copy("Tap play to keep reading", "点播放继续朗读") }
-        if lastSound != nil, state == .listening { return copy("Last sound", "刚刚的音效") }
+        if lastSound != nil, state == .listening {
+            switch lastSoundStatus {
+            case .playing: return copy("Last sound", "刚刚的音效")
+            case .downloading: return copy("Downloading…", "下载中…")
+            case .nextTime: return copy("Plays next time", "下次播放")
+            case .failed: return copy("Not downloaded", "没下载成功")
+            }
+        }
         return copy("Start reading aloud", "开始大声朗读吧")
     }
 

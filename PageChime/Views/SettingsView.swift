@@ -7,6 +7,7 @@ struct SettingsView: View {
     var onShowGuide: () -> Void = {}
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("onDeviceRecognition") private var onDeviceRecognition = true
+    @AppStorage("showHeardWords") private var showHeardWords = true
     @Environment(\.dismiss) private var dismiss
 
     private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
@@ -45,14 +46,16 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                     Toggle(copy("Dim the screen", "调暗屏幕"), isOn: $dimWhileReading)
                         .tint(Theme.gold)
+                    Toggle(copy("Show the words it hears", "显示听到的文字"), isOn: $showHeardWords)
+                        .tint(Theme.gold)
                     Toggle(copy("Recognize speech on this phone", "在手机上识别语音"), isOn: $onDeviceRecognition)
                         .tint(Theme.gold)
                 } header: {
                     Text(copy("While reading", "朗读时"))
                 } footer: {
                     Text(copy(
-                        "Speech on this phone is faster and steadier, and works without internet. Turn it off if words are often misheard. Applies from the next reading.",
-                        "更快、更稳定，不联网也能用。如果经常听错，可以关闭。下次开始朗读时生效。"
+                        "If your words keep appearing but a sound doesn't play, PageChime heard you but found no sound for it. If they stop appearing while you read, recognition is stuck and restarts by itself. Anything else that keeps a sound from playing (downloading, no internet, no sound for it yet) is explained under the words.\n\nSpeech on this phone is faster and steadier, and works without internet. Turn it off if words are often misheard. Applies from the next reading.",
+                        "如果文字一直在出现但没有音效，说明听到了但没找到对应的音效；如果读的时候文字不再出现，说明识别卡住了，会自动重启。其他让音效没响的原因（正在下载、没有网络、还没有这个音效）会显示在文字下方。\n\n在手机上识别更快、更稳定，不联网也能用。如果经常听错，可以关闭。下次开始朗读时生效。"
                     ))
                 }
                 .listRowBackground(Theme.surface)
@@ -113,6 +116,13 @@ struct DebugLogView: View {
                 Text("No analysis yet").foregroundStyle(.secondary)
             } else {
                 Section { stats }
+                if !viewModel.transcript.isEmpty {
+                    Section("Heard") {
+                        Text(String(viewModel.transcript.suffix(160)))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section {
                     ForEach(viewModel.analysisLogs) { log in
                         row(log)

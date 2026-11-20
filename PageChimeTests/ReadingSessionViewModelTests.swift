@@ -434,6 +434,58 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertEqual(player.playedIDs.filter { $0 == "dog_bark" }.count, 1, "The second segment never mentions the dog")
     }
 
+    /// The model sometimes names a sound the new text doesn't describe
+    /// (a howl for "jumped out from behind a rock"): its phrase isn't in
+    /// the text, so it isn't played.
+    func testLLMSoundWhosePhraseIsNotInTheTextIsSkipped() async throws {
+        addCloudWolfAndCave()
+        llm.responder = { _ in .sounds([LLMSoundMatch(id: "wolf_howl", trigger: "howled at the moon")]) }
+        speech.send("Then something jumped out from behind a big grey rock")
+        try await waitUntil { self.viewModel.analysisLogs.contains { $0.method == .llm } }
+        XCTAssertFalse(player.playedIDs.contains("wolf_howl"))
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.note?.contains("not in the new text") == true })
+    }
+
+    /// A wolf the keyword path just howled for isn't growled for again by
+    /// the LLM a moment later.
+    func testLLMDoesNotAddASecondSoundForTheSameThing() async throws {
+        addCloudWolfAndCave()
+        catalog.cloud["wolf_growl"] = SoundInfo(isAmbience: false, type: .animal, entity: "wolf", intensity: .normal)
+        llm.responder = { _ in .sounds([LLMSoundMatch(id: "wolf_growl", trigger: "grey wolf")]) }
+        speech.send("Suddenly a big grey wolf jumped out from behind a rock")
+        try await waitUntil { self.viewModel.analysisLogs.contains { $0.method == .llm } }
+        XCTAssertEqual(player.playedIDs.filter { $0.hasPrefix("wolf") }, ["wolf_howl"])
+    }
+
+    /// Recognition reports "窗外猫" and "窗外猫头" before "窗外猫头鹰": the
+    /// cat in them must wait for the next words, while "小猫" on its own
+    /// plays once the words stop.
+    func testOwlHeardInPiecesIsNotACat() async throws {
+        viewModel.changeLanguage(.chinese)
+        try await waitUntil { self.viewModel.state == .listening }
+        llm.close()
+        speech.send("窗外猫")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        speech.send("窗外猫头")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        speech.send("窗外猫头鹰")
+        try await waitUntil { self.player.playedIDs.contains("owl_hoot") }
+        XCTAssertFalse(player.playedIDs.contains("cat_meow"))
+
+        speech.send("窗外猫头鹰在叫，我的小猫")
+        try await waitUntil(timeout: 1) { self.player.playedIDs.contains("cat_meow") }
+    }
+
+    func testSingleWordTriggersAreNotCached() {
+        let cache = SoundCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("cache-\(UUID().uuidString).json"))
+        cache.store(triggers: [LLMSoundMatch(id: "wolf_howl", trigger: "howled"), LLMSoundMatch(id: "dog_bark", trigger: "Max barked")], language: .english)
+        XCTAssertEqual(cache.lookup(text: "the wind howled", language: .english), [])
+        XCTAssertEqual(cache.lookup(text: "then Max barked loudly", language: .english), ["dog_bark"])
+        cache.store(triggers: [LLMSoundMatch(id: "wolf_growl", trigger: "大灰狼"), LLMSoundMatch(id: "dog_bark", trigger: "叫")], language: .chinese)
+        XCTAssertEqual(cache.lookup(text: "大灰狼又来了", language: .chinese), ["wolf_growl"])
+        XCTAssertEqual(cache.lookup(text: "小猫叫", language: .chinese), [])
+    }
+
     // MARK: - Timeline: a page read at a natural pace
 
     /// Reads a short story a word at a time (4 words per second, real
@@ -479,6 +531,97 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertLessThan(delay(of: "wolf_howl", occurrence: 0, afterWord: 20), 1.2, "Hot word sent at once, plus the 0.5s round trip")
     }
 
+    // MARK: - Telling the reader what's happening
+
+    func testSoundStillDownloadingIsShownUntilItPlays() async throws {
+        player.notOnDevice = ["frog_croak"]
+        speech.send("The frog")
+        try await waitUntil { self.player.playedIDs.contains("frog_croak") }
+        XCTAssertEqual(viewModel.soundStatus["frog_croak"], .downloading)
+        XCTAssertEqual(viewModel.notice, .downloading(soundID: "frog_croak"))
+
+        player.finishDownload("frog_croak", .played)
+        XCTAssertNil(viewModel.soundStatus["frog_croak"])
+        XCTAssertNil(viewModel.notice)
+    }
+
+    func testSoundArrivingTooLateSaysItPlaysNextTime() async throws {
+        player.notOnDevice = ["frog_croak"]
+        speech.send("The frog")
+        try await waitUntil { self.player.playedIDs.contains("frog_croak") }
+        player.finishDownload("frog_croak", .tooLate)
+        XCTAssertEqual(viewModel.soundStatus["frog_croak"], .nextTime)
+        XCTAssertEqual(viewModel.notice, .downloadedLate(soundID: "frog_croak"))
+
+        // Next time it is on the device and simply plays.
+        now = now.addingTimeInterval(5)
+        speech.send("The frog sat. Another frog")
+        try await waitUntil { self.player.playedIDs.filter { $0 == "frog_croak" }.count == 2 }
+        XCTAssertNil(viewModel.soundStatus["frog_croak"])
+    }
+
+    func testFailedDownloadSaysSo() async throws {
+        player.notOnDevice = ["frog_croak"]
+        speech.send("The frog")
+        try await waitUntil { self.player.playedIDs.contains("frog_croak") }
+        player.finishDownload("frog_croak", .failed)
+        XCTAssertEqual(viewModel.soundStatus["frog_croak"], .failed)
+        XCTAssertEqual(viewModel.notice, .downloadFailed(soundID: "frog_croak"))
+    }
+
+    func testNoConnectionIsShownUntilTheServerAnswers() async throws {
+        llm.error = URLError(.notConnectedToInternet)
+        speech.send("Something made a strange noise up in the attic")
+        try await waitUntil { self.viewModel.notice == .offline }
+
+        // A less important notice doesn't hide it.
+        speech.onNote?(SpeechNote(kind: .info, text: "x"))
+        player.notOnDevice = ["frog_croak"]
+        speech.send("Something made a strange noise up in the attic. A frog")
+        try await waitUntil { self.player.playedIDs.contains("frog_croak") }
+        XCTAssertEqual(viewModel.notice, .offline)
+
+        llm.error = nil
+        speech.send("Something made a strange noise up in the attic. A frog sat on the old wooden chair all night")
+        try await waitUntil { self.viewModel.notice != .offline }
+    }
+
+    func testStuckRecognitionIsShownUntilWordsComeBack() async throws {
+        speech.onNote?(SpeechNote(kind: .restarting, text: "hearing a voice but no words"))
+        try await waitUntil { self.viewModel.notice == .listeningAgain }
+        speech.send("Once upon a time")
+        try await waitUntil { self.viewModel.notice == nil }
+    }
+
+    func testSoundTheLibraryLacksIsNamed() async throws {
+        llm.responder = { text in
+            SoundAnalysis(sounds: [], ambience: nil, missing: [text.contains("seal") ? "the seal clapped" : "a trumpet"])
+        }
+        speech.send("On the rocks the seal clapped its flippers")
+        try await waitUntil { self.viewModel.notice == .noSoundYet(phrase: "the seal clapped") }
+        viewModel.toggleListening()
+        viewModel.toggleListening()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        // A phrase that wasn't read isn't quoted.
+        speech.send("Everyone went home after a long day")
+        try await waitUntil { self.viewModel.notice == .noSoundYet(phrase: "") }
+    }
+
+    func testNoSoundYetIsNotSaidWhileSomethingPlays() async throws {
+        llm.responder = { _ in SoundAnalysis(sounds: [], ambience: ["rain_light"], missing: ["the sky grew dark"]) }
+        speech.send("Then the sky grew dark over the little town")
+        try await waitUntil { self.viewModel.sceneIDs == ["rain_light"] }
+        XCTAssertNil(viewModel.notice)
+
+        // Nor when a keyword already played in that stretch.
+        llm.responder = { _ in SoundAnalysis(sounds: [], ambience: nil, missing: ["sang its song"]) }
+        speech.send("Then the sky grew dark over the little town. A frog sang its song by the pond")
+        try await waitUntil { self.llm.calls.count == 2 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(viewModel.notice)
+    }
+
     func testSpeechActivityIsReportedForDucking() async throws {
         speech.send("Once upon a time")
         try await waitUntil { self.player.speechActivityCount > 0 }
@@ -509,6 +652,7 @@ private final class FakeSpeech: SpeechRecognizing {
     var state: ListeningState = .ready
     var onTranscriptUpdate: ((String) -> Void)?
     var onStateChange: ((ListeningState) -> Void)?
+    var onNote: ((SpeechNote) -> Void)?
     var contextualStrings: [String] = []
 
     func requestPermissions() async -> Bool { true }
@@ -567,10 +711,20 @@ private final class FakePlayer: SoundEffectPlaying {
     private(set) var plays: [(soundID: String, at: Date)] = []
     private(set) var sceneCalls: [[String]] = []
     private(set) var speechActivityCount = 0
+    var onDownload: ((SoundDownload) -> Void)?
+    /// Sounds that have to be downloaded before they play.
+    var notOnDevice: Set<String> = []
 
     func play(event: StoryEvent) {
         playedIDs.append(event.soundID)
         plays.append((event.soundID, Date()))
+        if notOnDevice.contains(event.soundID) {
+            onDownload?(SoundDownload(soundID: event.soundID, phase: .started))
+        }
+    }
+    func finishDownload(_ soundID: String, _ phase: SoundDownload.Phase) {
+        notOnDevice.remove(soundID)
+        onDownload?(SoundDownload(soundID: soundID, phase: phase))
     }
     func setAmbience(_ events: [StoryEvent]) { sceneCalls.append(events.map(\.soundID).sorted()) }
     func noteSpeechActivity() { speechActivityCount += 1 }

@@ -255,7 +255,9 @@ export async function handleRequest(request: Request, env: Env, options: Request
           catalog: await currentCatalog(env),
         });
         await logMissing(env, options, missing, session.sub);
-        return json(result);
+        // The app tells the reader which words have no sound yet.
+        if (missing.length === 0) return json(result);
+        return json({ ...result, missing: missing.map(({ kind, trigger }) => ({ kind, trigger: trigger ?? "" })) });
       } catch (e) {
         if (e instanceof UpstreamError) {
           console.warn(`analyze failed: ${e.message}`);

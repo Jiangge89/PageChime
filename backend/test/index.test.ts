@@ -77,6 +77,21 @@ describe("attest → analyze", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("tells the app which words have no sound yet, without their description", async () => {
+    const env = testEnv();
+    const { body } = await attestNewDevice(env);
+    stubOpenAI({
+      sounds: [],
+      missing: [{ id: "seal_bark", kind: "oneShot", description: "a seal barking", trigger: "the seal barked" }],
+    });
+    const analysis = await call(
+      env,
+      post("/v1/analyze", { text: "the seal barked", context: "" }, { Authorization: `Bearer ${body.token}` }),
+    );
+    expect(analysis.status).toBe(200);
+    expect(analysis.body.missing).toEqual([{ kind: "oneShot", trigger: "the seal barked" }]);
+  });
+
   it("rejects an attestation with an expired or forged challenge", async () => {
     const env = testEnv();
     const device = await createDeviceKey();

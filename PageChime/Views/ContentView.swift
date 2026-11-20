@@ -96,6 +96,9 @@ struct ContentView: View {
                     firedCueCount: viewModel.firedCueCount,
                     sceneIDs: viewModel.sceneIDs,
                     lastSound: viewModel.lastOneShot,
+                    heard: viewModel.transcript,
+                    soundStatus: viewModel.soundStatus,
+                    notice: viewModel.notice,
                     canScan: viewModel.canScanPages,
                     onStop: {
                         viewModel.endStory()

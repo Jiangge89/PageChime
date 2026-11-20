@@ -12,6 +12,9 @@ struct SoundAnalysis {
     let ambience: [String]?
     /// Sounds the story makes likely soon, to download ahead of time.
     var upcoming: [String] = []
+    /// Phrases in the new text that call for a sound the library doesn't
+    /// have yet ("" when the model gave none).
+    var missing: [String] = []
 }
 
 /// Sound cues for a whole book page, found before it is read aloud.

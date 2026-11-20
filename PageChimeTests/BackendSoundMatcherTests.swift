@@ -93,6 +93,17 @@ final class BackendSoundMatcherTests: XCTestCase {
         let result = try await matcher().analyze(text: "hello", context: "")
         XCTAssertNil(result.ambience)
         XCTAssertEqual(result.upcoming, [], "Older servers send no upcoming list")
+        XCTAssertEqual(result.missing, [])
+    }
+
+    func testPhrasesWithNoSoundYetAreParsed() async throws {
+        StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
+        StubServer.routes["/v1/analyze"] = { _ in
+            (200, ["sounds": [], "missing": [["kind": "oneShot", "trigger": "the seal barked"], ["kind": "ambience"]]])
+        }
+
+        let result = try await matcher().analyze(text: "the seal barked", context: "")
+        XCTAssertEqual(result.missing, ["the seal barked", ""])
     }
 
     func testExpiredTokenIsRefreshedOnce() async throws {

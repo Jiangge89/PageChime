@@ -63,6 +63,46 @@ struct StoryProgress: Equatable {
 }
 
 /// A sound on the scanned page, set off when the reader says its phrase.
+/// Whether a sound that was set off is actually being heard.
+enum SoundStatus: Equatable {
+    case playing
+    /// Not on the device yet; downloading.
+    case downloading
+    /// Arrived too late for this moment; it plays instantly next time.
+    case nextTime
+    /// Couldn't be downloaded; tried again next time.
+    case failed
+}
+
+/// What the reader should know while reading (why something is silent,
+/// and what happens next).
+enum ReadingNotice: Equatable {
+    /// The PageChime server can't be reached.
+    case offline
+    /// The server answered with an error.
+    case serviceTrouble
+    /// Speech recognition stalled and is starting again.
+    case listeningAgain
+    /// The library has no sound for this phrase yet ("" when unknown).
+    case noSoundYet(phrase: String)
+    /// A sound set off isn't on the device yet and is downloading.
+    case downloading(soundID: String)
+    /// It arrived after its moment; it plays instantly next time.
+    case downloadedLate(soundID: String)
+    /// It couldn't be downloaded; tried again next time.
+    case downloadFailed(soundID: String)
+
+    /// A notice doesn't replace a more important one.
+    fileprivate var priority: Int {
+        switch self {
+        case .offline, .serviceTrouble: return 3
+        case .listeningAgain: return 2
+        case .downloading, .downloadedLate, .downloadFailed: return 1
+        case .noSoundYet: return 0
+        }
+    }
+}
+
 private struct PageCue {
     let soundID: String
     /// Normalized phrases, any of which fires the cue: the whole trigger and,
@@ -89,6 +129,10 @@ final class ReadingSessionViewModel: ObservableObject {
     @Published private(set) var sceneIDs: [String] = []
     /// The latest one-shot sound (ambience shows in `sceneIDs` instead).
     @Published private(set) var lastOneShot: StoryEvent?
+    /// Whether the sounds set off are being heard, by sound ID (missing:
+    /// playing, or not asked for).
+    @Published private(set) var soundStatus: [String: SoundStatus] = [:]
+    @Published private(set) var notice: ReadingNotice?
 
     var currentTime: () -> Date = { Date() }
     var segmentPolicy: (ReadingLanguage) -> SegmentPolicy = SegmentPolicy.standard
@@ -111,12 +155,19 @@ final class ReadingSessionViewModel: ObservableObject {
     /// Transcript length already handed to cache/LLM analysis.
     private var dispatchedLength = 0
     private var segmentWorkItem: DispatchWorkItem?
+    /// Re-checks keywords held back at the end of the transcript once
+    /// recognition stops adding words.
+    private var keywordSettleWorkItem: DispatchWorkItem?
+    private let keywordSettleDelay: TimeInterval = 0.4
+    private var noticeWorkItem: DispatchWorkItem?
     private var llmTasks: [UUID: Task<Void, Never>] = [:]
 
     private var cooldowns: [String: Date] = [:]
     /// Transcript position at which each sound last played, so a late LLM
     /// result doesn't replay a sound the keyword path already covered.
     private var lastPlayedPosition: [String: Int] = [:]
+    /// The same, by what makes the sound ("wolf"), across its sounds.
+    private var lastEntityPosition: [String: Int] = [:]
     /// Ambience beds the LLM last chose for the scene.
     private var currentScene: Set<String> = []
 
@@ -389,6 +440,10 @@ final class ReadingSessionViewModel: ObservableObject {
                 speechService.contextualStrings = TriggerLibrary.contextualStrings(for: language)
             }
             try await speechService.start(language: language)
+            // Cloud sounds with keywords play the moment they're read, so
+            // have them on disk before the story gets there.
+            let keywordCloudSounds = TriggerLibrary.cloudTriggers.map(\.soundID).filter { catalog.info(for: $0) != nil }
+            prefetcher?.prefetch(keywordCloudSounds)
             if !speechService.recognitionMode.isEmpty {
                 appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "speech recognition: " + speechService.recognitionMode)
             }
@@ -405,6 +460,8 @@ final class ReadingSessionViewModel: ObservableObject {
         sessionID &+= 1
         segmentWorkItem?.cancel()
         segmentWorkItem = nil
+        keywordSettleWorkItem?.cancel()
+        keywordSettleWorkItem = nil
         llmTasks.values.forEach { $0.cancel() }
         llmTasks.removeAll()
         speechService.stop()
@@ -413,9 +470,14 @@ final class ReadingSessionViewModel: ObservableObject {
         soundCache.flush()
         cooldowns.removeAll()
         lastPlayedPosition.removeAll()
+        lastEntityPosition.removeAll()
         currentScene.removeAll()
         sceneIDs = []
         lastOneShot = nil
+        soundStatus = [:]
+        noticeWorkItem?.cancel()
+        noticeWorkItem = nil
+        notice = nil
         state = .ready
         transcript = ""
         recentEffects = []
@@ -436,6 +498,20 @@ final class ReadingSessionViewModel: ObservableObject {
             }
         }
 
+        speechService.onNote = { [weak self] note in
+            guard let self else { return }
+            let capturedSession = self.sessionID
+            Task { @MainActor in
+                guard self.sessionID == capturedSession else { return }
+                self.appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "speech: " + note.text)
+                if note.kind == .restarting { self.showNotice(.listeningAgain, for: 10) }
+            }
+        }
+
+        soundPlayer.onDownload = { [weak self] update in
+            MainActor.assumeIsolated { self?.handleDownload(update) }
+        }
+
         speechService.onStateChange = { [weak self] newState in
             guard let self else { return }
             let capturedSession = self.sessionID
@@ -448,14 +524,30 @@ final class ReadingSessionViewModel: ObservableObject {
 
     private func onTranscriptUpdated(_ newTranscript: String) {
         transcript = newTranscript
+        // Words again: recognition is back.
+        clearNotice { $0 == .listeningAgain }
         soundPlayer.noteSpeechActivity()
 
         // Partial results can be revised shorter; never point past the end.
         dispatchedLength = min(dispatchedLength, newTranscript.count)
 
         runPageCues(newTranscript)
-        runKeywordPath(newTranscript)
+        runKeywordPath(newTranscript, settled: false)
+        scheduleKeywordSettle(newTranscript)
         scheduleSegmentAnalysis(newTranscript)
+    }
+
+    private func scheduleKeywordSettle(_ text: String) {
+        keywordSettleWorkItem?.cancel()
+        let capturedSession = sessionID
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == capturedSession, self.transcript == text else { return }
+                self.runKeywordPath(text, settled: true)
+            }
+        }
+        keywordSettleWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + keywordSettleDelay, execute: workItem)
     }
 
     // MARK: - Instant Keyword Path
@@ -465,7 +557,7 @@ final class ReadingSessionViewModel: ObservableObject {
     /// transcript is scanned every time, because recognition revises its
     /// last words; an occurrence already heard (same sound, about the same
     /// place) is never played again.
-    private func runKeywordPath(_ text: String) {
+    private func runKeywordPath(_ text: String, settled: Bool) {
         let window = language == .chinese ? 30 : 80
         var start = text.index(text.endIndex, offsetBy: -window, limitedBy: text.startIndex) ?? text.startIndex
         if language != .chinese {
@@ -480,12 +572,17 @@ final class ReadingSessionViewModel: ObservableObject {
         // revised word before it) and still count as the same one.
         let tolerance = language == .chinese ? 4 : 12
 
+        // A scanned page decides when its own sounds play (the wolf howls
+        // where the page says, not at every mention of the wolf).
+        let pageEntities = Set(pageCues.compactMap { catalog.info(for: $0.soundID)?.entity })
+
         let analysisStart = currentTime()
         var played: [String] = []
-        for match in eventEngine.matches(in: tail, language: language) {
+        for match in eventEngine.matches(in: tail, language: language, settled: settled) {
             let end = offset + match.end
             guard !heardKeywords.contains(where: { $0.soundID == match.soundID && abs($0.end - end) <= tolerance }) else { continue }
             heardKeywords.append((match.soundID, end))
+            if let entity = catalog.info(for: match.soundID)?.entity, pageEntities.contains(entity) { continue }
             if playSound(match.soundID, sourceText: tail, position: end) {
                 played.append(match.soundID)
             }
@@ -603,24 +700,45 @@ final class ReadingSessionViewModel: ObservableObject {
                     text: segment, method: .error, waitMs: waitMs, analysisMs: analysisMs,
                     soundIDs: [], note: String(describing: error)
                 )
+                if let notice = Self.notice(for: error) { showNotice(notice, for: nil) }
             }
             return
         }
+        clearNotice { $0 == .offline || $0 == .serviceTrouble }
 
         // Ignore sounds neither bundled nor in the cloud library (e.g. ones
         // added to the server after this app version's library was fetched).
         let known = analysis.sounds.filter { catalog.info(for: $0.id) != nil }
         let isAmbience = { (id: String) in self.catalog.info(for: id)?.isAmbience ?? false }
-        // The model also sees earlier text and sometimes names its sounds
-        // again; a one-shot whose phrase is only in that context was already
-        // played (or deliberately not) when that text was read.
+        // A one-shot plays where its phrase is read, so its phrase must be in
+        // the new text. The model also sees earlier text and sometimes names
+        // its sounds again (already played, or deliberately not, when that
+        // text was read), or names a sound the text doesn't describe.
         let newText = SoundCache.normalize(segment, language: language)
         let earlierText = SoundCache.normalize(context, language: language)
-        let fromContext = known.filter { match in
+        // A phrase may also start in the earlier text and end in the new.
+        let readText = earlierText + newText
+        func endsInNewText(_ trigger: String) -> Bool {
+            var searchStart = readText.startIndex
+            while let range = readText.range(of: trigger, range: searchStart..<readText.endIndex) {
+                if readText.distance(from: readText.startIndex, to: range.upperBound) > earlierText.count { return true }
+                searchStart = readText.index(after: range.lowerBound)
+            }
+            return false
+        }
+        var oneShots: [LLMSoundMatch] = []
+        var fromContext: [String] = []
+        var unanchored: [String] = []
+        for match in known where !isAmbience(match.id) {
             let trigger = SoundCache.normalize(match.trigger, language: language)
-            return !isAmbience(match.id) && !trigger.isEmpty && !newText.contains(trigger) && earlierText.contains(trigger)
-        }.map(\.id)
-        let oneShots = known.filter { !isAmbience($0.id) && !fromContext.contains($0.id) }
+            if trigger.isEmpty || endsInNewText(trigger) {
+                oneShots.append(match)
+            } else if earlierText.contains(trigger) {
+                fromContext.append(match.id)
+            } else {
+                unanchored.append(match.id + " (“" + match.trigger + "”)")
+            }
+        }
         let inlineAmbience = known.map(\.id).filter(isAmbience)
         soundCache.store(triggers: oneShots, language: language)
 
@@ -638,6 +756,10 @@ final class ReadingSessionViewModel: ObservableObject {
 
         // Ambience follows the scene, so it's applied even when late.
         var notes: [String] = []
+        let playedTriggers = oneShots.filter { played.contains($0.id) }.map { $0.id + " ← “" + $0.trigger + "”" }
+        if !playedTriggers.isEmpty {
+            notes.append(playedTriggers.joined(separator: ", "))
+        }
         if let sceneAmbience = analysis.ambience {
             let scene = Set(sceneAmbience.filter(isAmbience) + inlineAmbience)
             applyScene(scene, sourceText: segment)
@@ -650,6 +772,22 @@ final class ReadingSessionViewModel: ObservableObject {
         }
         if !fromContext.isEmpty {
             notes.append("earlier text, skipped: " + fromContext.joined(separator: ", "))
+        }
+        if !unanchored.isEmpty {
+            notes.append("not in the new text, skipped: " + unanchored.joined(separator: ", "))
+        }
+        if !analysis.missing.isEmpty {
+            notes.append("no sound yet: " + analysis.missing.map { "“" + $0 + "”" }.joined(separator: ", "))
+        }
+        // Only when this stretch stayed silent: the model also reports gaps
+        // next to sounds that do fit ("it rained" while the rain plays).
+        let stayedSilent = played.isEmpty && analysis.ambience == nil && inlineAmbience.isEmpty
+            && !lastPlayedPosition.values.contains { $0 > segmentStart }
+        if let phrase = analysis.missing.first, stayedSilent {
+            // Name the words only if they were really read.
+            let normalized = SoundCache.normalize(phrase, language: language)
+            let read = !normalized.isEmpty && newText.contains(normalized)
+            showNotice(.noSoundYet(phrase: read ? phrase : ""), for: 6)
         }
 
         // Download what the story is heading towards, so it plays instantly.
@@ -668,6 +806,9 @@ final class ReadingSessionViewModel: ObservableObject {
 
     private func applyScene(_ soundIDs: Set<String>, sourceText: String) {
         let events = soundIDs.sorted().compactMap { makeEvent($0, sourceText: sourceText) }
+        for soundID in currentScene where !soundIDs.contains(soundID) { soundStatus[soundID] = nil }
+        // The player reports, during the call, the ones it has to download.
+        for event in events where soundStatus[event.soundID] != .downloading { soundStatus[event.soundID] = nil }
         soundPlayer.setAmbience(events)
         for event in events where !currentScene.contains(event.soundID) {
             addRecentEffect(event)
@@ -677,9 +818,14 @@ final class ReadingSessionViewModel: ObservableObject {
     }
 
     /// Plays a sound found by cache/LLM unless the keyword path already
-    /// played it for this stretch of text.
+    /// played it, or another sound of the same thing (a wolf's howl, then
+    /// its growl), for this stretch of text.
     private func playAnalyzedSound(_ soundID: String, segment: String, segmentStart: Int, position: Int) -> Bool {
         if let lastPosition = lastPlayedPosition[soundID], lastPosition > segmentStart {
+            return false
+        }
+        if let entity = catalog.info(for: soundID)?.entity,
+           let lastPosition = lastEntityPosition[entity], lastPosition > segmentStart {
             return false
         }
         return playSound(soundID, sourceText: segment, position: position)
@@ -695,6 +841,8 @@ final class ReadingSessionViewModel: ObservableObject {
         }
         guard let event = makeEvent(soundID, sourceText: sourceText) else { return false }
 
+        // The player reports, during the call, if it has to download it first.
+        if soundStatus[soundID] != .downloading { soundStatus[soundID] = nil }
         soundPlayer.play(event: event)
         addRecentEffect(event)
         if catalog.info(for: soundID)?.isAmbience == true {
@@ -705,7 +853,69 @@ final class ReadingSessionViewModel: ObservableObject {
         }
         cooldowns[soundID] = now
         lastPlayedPosition[soundID] = position
+        if let entity = catalog.info(for: soundID)?.entity { lastEntityPosition[entity] = position }
         return true
+    }
+
+    private func handleDownload(_ update: SoundDownload) {
+        let soundID = update.soundID
+        let phase: String
+        switch update.phase {
+        case .started:
+            soundStatus[soundID] = .downloading
+            showNotice(.downloading(soundID: soundID), for: 20)
+            phase = "downloading"
+        case .played:
+            soundStatus[soundID] = nil
+            clearNotice { $0 == .downloading(soundID: soundID) }
+            phase = "arrived, playing"
+        case .tooLate:
+            soundStatus[soundID] = .nextTime
+            showNotice(.downloadedLate(soundID: soundID), for: 6)
+            phase = "arrived too late, plays next time"
+        case .failed:
+            soundStatus[soundID] = .failed
+            showNotice(.downloadFailed(soundID: soundID), for: 8)
+            phase = "failed"
+        case .notNeeded:
+            soundStatus[soundID] = nil
+            clearNotice { $0 == .downloading(soundID: soundID) }
+            phase = "arrived after the scene changed"
+        }
+        appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "download: \(soundID) \(phase)")
+    }
+
+    // MARK: - Notices
+
+    /// Shows a notice for `duration` seconds, or until cleared when nil.
+    private func showNotice(_ newNotice: ReadingNotice, for duration: TimeInterval?) {
+        if let notice, notice != newNotice, notice.priority > newNotice.priority { return }
+        notice = newNotice
+        noticeWorkItem?.cancel()
+        noticeWorkItem = nil
+        guard let duration else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.notice == newNotice else { return }
+                self.notice = nil
+            }
+        }
+        noticeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
+    }
+
+    private func clearNotice(where matches: (ReadingNotice) -> Bool) {
+        guard let notice, matches(notice) else { return }
+        self.notice = nil
+        noticeWorkItem?.cancel()
+        noticeWorkItem = nil
+    }
+
+    private static func notice(for error: Error) -> ReadingNotice? {
+        if error is CancellationError { return nil }
+        if let backendError = error as? BackendError, case .notConfigured = backendError { return nil }
+        if error is URLError { return .offline }
+        return .serviceTrouble
     }
 
     private func makeEvent(_ soundID: String, sourceText: String) -> StoryEvent? {

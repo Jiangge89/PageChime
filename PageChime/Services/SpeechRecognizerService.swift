@@ -8,6 +8,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
 
     var onTranscriptUpdate: ((String) -> Void)?
     var onStateChange: ((ListeningState) -> Void)?
+    var onNote: ((SpeechNote) -> Void)?
     var contextualStrings: [String] = []
 
     private var audioEngine = AVAudioEngine()
@@ -25,6 +26,14 @@ final class SpeechRecognizerService: SpeechRecognizing {
     private var consecutiveRestarts = 0
     private var isRestarting = false
     private var interruptionObserver: Any?
+
+    /// When the microphone last picked up something as loud as speech
+    /// (written on the audio thread). Words heard but no transcript means
+    /// recognition is stuck rather than the reader being quiet.
+    private let voiceLock = NSLock()
+    private var lastVoiceTime = Date.distantPast
+    private var voiceSince = Date.distantPast
+    private var lastStallRestart = Date.distantPast
 
     /// Recognition on the phone itself, when its model supports the
     /// language: faster and steadier than Apple's servers, works offline,
@@ -158,6 +167,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
         let now = Date()
 
         if !audioEngine.isRunning {
+            note("microphone stopped, restarting", kind: .restarting)
             restartIfNeeded()
             return
         }
@@ -168,10 +178,24 @@ final class SpeechRecognizerService: SpeechRecognizing {
             return
         }
 
+        // Someone has been talking for a while and nothing came back:
+        // recognition is stuck, so don't wait the full ten seconds.
+        let (lastVoice, voiceStart) = voiceLock.withLock { (lastVoiceTime, voiceSince) }
+        let silentFor = now.timeIntervalSince(lastResultTime)
+        if silentFor > 4, now.timeIntervalSince(lastVoice) < 1.5,
+           lastVoice.timeIntervalSince(max(voiceStart, lastResultTime)) > 3,
+           now.timeIntervalSince(lastStallRestart) > 8 {
+            lastStallRestart = now
+            note("hearing a voice but no words for \(Int(silentFor))s, restarting recognition", kind: .restarting)
+            restartIfNeeded()
+            return
+        }
+
         // Restart if no results for 10 seconds (recognizer may have silently stopped)
-        if now.timeIntervalSince(lastResultTime) > 10 {
+        if silentFor > 10 {
             consecutiveRestarts += 1
             if consecutiveRestarts > 5 {
+                note("no words for a long time, giving up")
                 updateState(.error("Speech recognition not responding. Please stop and restart."))
                 return
             }
@@ -254,6 +278,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
 
         inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, _ in
             self?.recognitionRequest?.append(buffer)
+            self?.measureVoice(buffer)
         }
 
         audioEngine.prepare()
@@ -293,9 +318,12 @@ final class SpeechRecognizerService: SpeechRecognizing {
                 }
             }
 
-            if error != nil {
+            if let error {
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.sessionGeneration == gen else { return }
+                    guard let self, self.sessionGeneration == gen, self.isListening, !self.isRestarting else { return }
+                    let code = (error as NSError).code
+                    // No speech during a pause (1110) and our own cancels (216, 301) are routine.
+                    if ![1110, 216, 301].contains(code) { self.note("recognition ended (\(error.localizedDescription)), restarting", kind: .restarting) }
                     self.restartIfNeeded()
                 }
             }
@@ -327,6 +355,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
                 self.attemptRestart(after: 0.6, attemptsLeft: attemptsLeft - 1)
             } catch {
                 self.isRestarting = false
+                self.note("couldn't restart: \(error.localizedDescription)")
                 self.updateState(.error("Failed to restart recognition: \(error.localizedDescription)"))
             }
         }
@@ -344,6 +373,27 @@ final class SpeechRecognizerService: SpeechRecognizing {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
         }
+    }
+
+    /// Whether this buffer is loud enough to be someone speaking near the
+    /// phone. Rough: about -42 dBFS mean level.
+    private func measureVoice(_ buffer: AVAudioPCMBuffer) {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+        let count = Int(buffer.frameLength)
+        var sum: Float = 0
+        for index in stride(from: 0, to: count, by: 4) { sum += samples[index] * samples[index] }
+        let rms = (sum / Float((count + 3) / 4)).squareRoot()
+        let now = Date()
+        voiceLock.withLock {
+            if rms > 0.008 {
+                if now.timeIntervalSince(lastVoiceTime) > 1.5 { voiceSince = now }
+                lastVoiceTime = now
+            }
+        }
+    }
+
+    private func note(_ text: String, kind: SpeechNote.Kind = .info) {
+        DispatchQueue.main.async { [weak self] in self?.onNote?(SpeechNote(kind: kind, text: text)) }
     }
 
     private func updateState(_ newState: ListeningState) {

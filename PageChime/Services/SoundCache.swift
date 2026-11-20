@@ -58,8 +58,8 @@ final class SoundCache {
         let now = Date()
 
         for match in triggers {
+            guard Self.isSpecific(match.trigger, language: language) else { continue }
             let normalized = Self.normalize(match.trigger, language: language)
-            guard normalized.count >= 2 else { continue }
 
             if let idx = bucket.firstIndex(where: { $0.trigger == normalized }) {
                 if bucket[idx].soundIDs != [match.id] {
@@ -88,6 +88,19 @@ final class SoundCache {
     }
 
     var count: Int { buckets.values.reduce(0) { $0 + $1.count } }
+
+    /// Whether a trigger names its sound on its own. A single word like
+    /// "howled" was right for "the wolf howled" but would replay the wolf
+    /// for "the wind howled", so only phrases (Chinese: three characters or
+    /// more) are remembered.
+    static func isSpecific(_ trigger: String, language: ReadingLanguage) -> Bool {
+        switch language {
+        case .chinese:
+            return normalize(trigger, language: language).count >= 3
+        default:
+            return trigger.split(whereSeparator: { !$0.isLetter && $0 != "'" }).count >= 2
+        }
+    }
 
     static func normalize(_ text: String, language: ReadingLanguage) -> String {
         var result = text

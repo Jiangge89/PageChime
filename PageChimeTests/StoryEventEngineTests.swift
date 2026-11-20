@@ -30,6 +30,52 @@ final class StoryEventEngineTests: XCTestCase {
         }
     }
 
+    // MARK: - Word endings and look-alikes (found in a full story run)
+
+    private func ids(_ text: String, _ language: ReadingLanguage = .english) -> Set<String> {
+        Set(StoryEventEngine().matches(in: text, language: language).map(\.soundID))
+    }
+
+    func testEnglishKeywordsMatchInflectedWords() {
+        XCTAssertTrue(ids("The cows mooed").contains("cow_moo"))
+        XCTAssertTrue(ids("He knocked twice").contains("door_knock"))
+        XCTAssertTrue(ids("She giggled").contains("laughter"))
+        XCTAssertTrue(ids("Bang, he slammed it").contains("door_slam"))
+        XCTAssertTrue(ids("The puppy's ball").contains("dog_bark"))
+    }
+
+    func testEnglishKeywordsDontMatchLongerWords() {
+        XCTAssertFalse(ids("Outside the window").contains("wind"))
+        XCTAssertFalse(ids("A rainbow appeared").contains("rain_light"))
+        XCTAssertFalse(ids("They flew to another planet").contains("airplane"))
+        XCTAssertFalse(ids("Catch the ball").contains("cat_meow"))
+        XCTAssertFalse(ids("The rooster crowed").contains("bird_chirp"))
+        XCTAssertFalse(ids("He would rather stay").contains("mouse_squeak"))
+        XCTAssertFalse(ids("She took a seat").contains("ocean_waves"))
+    }
+
+    func testAnOwlIsNotACat() {
+        XCTAssertEqual(ids("窗外猫头鹰在夜里咕咕叫", .chinese), ["owl_hoot"])
+    }
+
+    func testCloudSoundsHaveKeywords() {
+        XCTAssertTrue(ids("突然一只大灰狼跳了出来", .chinese).contains("wolf_howl"))
+        XCTAssertTrue(ids("我遇见了一只小灰狼", .chinese).contains("wolf_howl"))
+        XCTAssertTrue(ids("大灰狼仰起头嗷呜嗷呜地叫", .chinese).contains("wolf_howl"))
+        XCTAssertFalse(ids("他狼吞虎咽地吃完了饭", .chinese).contains("wolf_howl"))
+        XCTAssertTrue(ids("Suddenly a big grey wolf jumped out").contains("wolf_howl"))
+        XCTAssertTrue(ids("Pip the little pig woke up").contains("pig_oink"))
+        XCTAssertFalse(ids("A pigeon landed").contains("pig_oink"))
+        XCTAssertEqual(ids("一只恐龙走过来", .chinese), ["dinosaur_roar"])
+        XCTAssertTrue(ids("一条巨龙飞过山顶", .chinese).contains("dragon_roar"))
+        XCTAssertTrue(ids("The old door creaked open").contains("door_creak"))
+        XCTAssertTrue(ids("屋里的壁炉里火苗噼里啪啦地响", .chinese).contains("campfire"))
+    }
+
+    func testWindHowlingIsNotAWolf() {
+        XCTAssertFalse(ids("the wind howled through the trees").contains("wolf_howl"))
+    }
+
     // MARK: - Basic Detection
 
     func testFrogAndWaterSplash() {

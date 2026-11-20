@@ -15,6 +15,12 @@ export interface SoundGap {
   kind: "oneShot" | "ambience";
   /** Short English description, e.g. "an elephant trumpeting". */
   description: string;
+  /**
+   * The phrase in the story that called for it, so the app can tell the
+   * reader which words have no sound yet. Sent back to the app only; never
+   * stored.
+   */
+  trigger?: string;
 }
 
 /** Subset of a D1 database we use. */

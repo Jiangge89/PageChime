@@ -19,6 +19,10 @@ enum UITestHooks {
     /// for the next start (the end of a page).
     static var speechScript: String? { isActive ? environment["UITEST_SPEECH"] : nil }
 
+    /// Another server address, e.g. one nobody answers at, to test what the
+    /// reader is told when there's no connection.
+    static var backendURL: String? { isActive ? environment["UITEST_BACKEND_URL"] : nil }
+
     /// Text of the pages "scanned", in order, separated by "||".
     static var pageTexts: [String] {
         guard isActive, let pages = environment["UITEST_PAGES"] else { return [] }
@@ -69,6 +73,7 @@ final class ScriptedSpeechRecognizer: SpeechRecognizing {
     private(set) var state: ListeningState = .ready
     var onTranscriptUpdate: ((String) -> Void)?
     var onStateChange: ((ListeningState) -> Void)?
+    var onNote: ((SpeechNote) -> Void)?
     var contextualStrings: [String] = []
 
     private struct Section {

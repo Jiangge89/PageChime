@@ -1,11 +1,69 @@
 import Foundation
 
 enum TriggerLibrary {
+    /// Sounds bundled with the app, with their keywords.
     static let defaultTriggers: [TriggerEntry] = animals + weather + actions + vehicles + environments
 
+    /// Everything the keyword path listens for: bundled sounds and the
+    /// cloud sounds below.
+    static let keywordTriggers: [TriggerEntry] = defaultTriggers + cloudTriggers
+
     static func contextualStrings(for language: ReadingLanguage) -> [String] {
-        defaultTriggers.flatMap { $0.keywords[language.rawValue] ?? [] }
+        keywordTriggers.flatMap { $0.keywords[language.rawValue] ?? [] }
     }
+
+    // MARK: - Cloud sounds
+
+    /// Keywords for sounds that are only in the cloud library, so a story's
+    /// wolf howls the moment it's read instead of seconds later when the
+    /// LLM answers. They play once the library (and the file) is there;
+    /// reading starts by downloading them.
+    static let cloudTriggers: [TriggerEntry] = [
+        TriggerEntry(
+            entity: "wolf", soundID: "wolf_howl", eventType: .animal,
+            intensity: .normal, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["wolf", "wolves"], "zh": ["狼", "嗷呜"]],
+            excludePatterns: ["zh": ["狼狈", "狼吞虎咽", "狼藉", "色狼", "白眼狼", "狼烟"]]
+        ),
+        TriggerEntry(
+            entity: "pig", soundID: "pig_oink", eventType: .animal,
+            intensity: .normal, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["pig", "piglet", "piggy", "oink"], "zh": ["猪", "小猪"]],
+            excludePatterns: ["zh": ["猪肉", "猪排", "猪蹄", "猪油"]]
+        ),
+        TriggerEntry(
+            entity: "dragon", soundID: "dragon_roar", eventType: .animal,
+            intensity: .strong, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["dragon"], "zh": ["龙"]],
+            excludePatterns: ["zh": ["恐龙", "霸王龙", "三角龙", "翼龙", "剑龙", "龙虾", "水龙头", "龙卷风", "龙舟", "长龙", "龙眼", "变色龙", "龙猫"]]
+        ),
+        TriggerEntry(
+            entity: "door", soundID: "door_creak", eventType: .action,
+            intensity: .normal, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["creak", "creaky"], "zh": ["吱呀", "嘎吱"]]
+        ),
+        TriggerEntry(
+            entity: "magic", soundID: "magic_sparkle", eventType: .action,
+            intensity: .soft, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["magic", "magical", "wand", "abracadabra"], "zh": ["魔法", "魔杖", "咒语", "仙女棒"]]
+        ),
+        TriggerEntry(
+            entity: "giant", soundID: "giant_footsteps", eventType: .action,
+            intensity: .strong, cooldownSeconds: 15, isAmbience: false,
+            // English "giant" is as often an adjective ("a giant cake"); the LLM picks that one.
+            keywords: ["zh": ["巨人"]]
+        ),
+        TriggerEntry(
+            entity: "campfire", soundID: "campfire", eventType: .environment,
+            intensity: .soft, cooldownSeconds: 30, isAmbience: true,
+            keywords: ["en": ["campfire", "fireplace", "bonfire"], "zh": ["篝火", "壁炉", "火堆", "营火"]]
+        ),
+        TriggerEntry(
+            entity: "cave", soundID: "cave_drips", eventType: .environment,
+            intensity: .soft, cooldownSeconds: 30, isAmbience: true,
+            keywords: ["en": ["cave"], "zh": ["山洞", "洞穴"]]
+        ),
+    ]
 
     // MARK: - Animals
 
@@ -23,7 +81,8 @@ enum TriggerLibrary {
         TriggerEntry(
             entity: "cat", soundID: "cat_meow", eventType: .animal,
             intensity: .soft, cooldownSeconds: 15, isAmbience: false,
-            keywords: ["en": ["cat", "kitten", "kitty"], "zh": ["猫", "小猫", "猫咪", "喵喵"]]
+            keywords: ["en": ["cat", "kitten", "kitty"], "zh": ["猫", "小猫", "猫咪", "喵喵"]],
+            excludePatterns: ["zh": ["猫头鹰", "熊猫", "龙猫"]]
         ),
         TriggerEntry(
             entity: "cow", soundID: "cow_moo", eventType: .animal,
@@ -52,7 +111,9 @@ enum TriggerLibrary {
             keywords: [
                 "en": ["bird", "birds", "sparrow", "robin", "parrot", "crow", "eagle", "pigeon", "swallow"],
                 "zh": ["鸟", "小鸟", "飞鸟", "麻雀", "鹦鹉", "燕子", "乌鸦", "喜鹊", "鸽子", "老鹰", "杜鹃", "百灵鸟"],
-            ]
+            ],
+            // A rooster crows; "swallow" is also a verb.
+            excludePatterns: ["en": ["crowed", "crowing", "swallowed", "swallowing"]]
         ),
         TriggerEntry(
             entity: "owl", soundID: "owl_hoot", eventType: .animal,
@@ -141,7 +202,10 @@ enum TriggerLibrary {
             entity: "wind", soundID: "wind", eventType: .weather,
             intensity: .normal, cooldownSeconds: 20, isAmbience: true,
             keywords: ["en": ["wind", "windy", "breeze", "gust"], "zh": ["风", "刮风", "大风", "微风"]],
-            excludePatterns: ["zh": ["风格", "风景", "风险", "风味", "风俗", "风趣", "风采", "风度", "作风", "风水", "风筝"]]
+            excludePatterns: [
+                "en": ["winding", "winded"],
+                "zh": ["风格", "风景", "风险", "风味", "风俗", "风趣", "风采", "风度", "作风", "风水", "风筝"],
+            ]
         ),
         TriggerEntry(
             entity: "storm", soundID: "storm", eventType: .weather,
@@ -276,7 +340,7 @@ enum TriggerLibrary {
         TriggerEntry(
             entity: "harvester", soundID: "harvester", eventType: .vehicle,
             intensity: .normal, cooldownSeconds: 15, isAmbience: false,
-            keywords: ["en": ["harvester", "combine"], "zh": ["收割机"]]
+            keywords: ["en": ["harvester"], "zh": ["收割机"]]
         ),
         TriggerEntry(
             entity: "drill", soundID: "drill", eventType: .vehicle,

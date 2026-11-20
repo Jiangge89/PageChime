@@ -25,7 +25,7 @@ export class SqliteGapDatabase {
   }
 }
 
-const seal = { id: "seal_bark", kind: "oneShot", description: "a seal barking" };
+const seal = { id: "seal_bark", kind: "oneShot", description: "a seal barking", trigger: "The seal barked" };
 const jungle = { id: "jungle_ambience", kind: "ambience", description: "a humid jungle with birds" };
 
 describe("recordGaps", () => {
@@ -73,7 +73,7 @@ describe("analyze route", () => {
     return response.json();
   }
 
-  it("logs missing sounds in the background and doesn't send them to the app", async () => {
+  it("logs missing sounds in the background and sends the app only their phrase", async () => {
     const gaps = new SqliteGapDatabase();
     const env = testEnv({ ALLOW_DEV_SESSIONS: "true", GAPS: gaps });
     const body = await analyze(env, {
@@ -83,8 +83,15 @@ describe("analyze route", () => {
       missing: [seal, { id: "dog_bark", kind: "oneShot", description: "already in the catalog" }],
     });
 
-    expect(body).toEqual({ sounds: [{ id: "dog_bark", trigger: "the dog barked" }], ambience: null, upcoming: [] });
+    expect(body).toEqual({
+      sounds: [{ id: "dog_bark", trigger: "the dog barked" }],
+      ambience: null,
+      upcoming: [],
+      missing: [{ kind: "oneShot", trigger: "The seal barked" }],
+    });
     expect(gaps.rows().map((r) => r.id)).toEqual(["seal_bark"]);
+    // The story's words never reach the gap database.
+    expect(JSON.stringify(gaps.rows())).not.toContain("The seal barked");
   });
 
   it("still answers when there is no gap database or logging fails", async () => {

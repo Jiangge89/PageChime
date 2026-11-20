@@ -7,7 +7,7 @@ final class StoryEventEngine {
 
     var currentTime: () -> Date = { Date() }
 
-    init(triggers: [TriggerEntry] = TriggerLibrary.defaultTriggers) {
+    init(triggers: [TriggerEntry] = TriggerLibrary.keywordTriggers) {
         self.triggers = triggers
     }
 
@@ -74,7 +74,11 @@ final class StoryEventEngine {
     /// Every non-negated keyword occurrence, in text order. Unlike
     /// `analyze`, there's no cooldown: the caller tracks which occurrences
     /// it already played.
-    func matches(in text: String, language: ReadingLanguage) -> [Match] {
+    /// While recognition is still adding words (`settled` false), a keyword
+    /// at the very end that could be the start of an excluded word ("猫"
+    /// before "猫头鹰") is held back; call again with `settled` once the
+    /// words stop to play it if nothing followed.
+    func matches(in text: String, language: ReadingLanguage, settled: Bool = true) -> [Match] {
         let lower = text.lowercased()
         var found: [(match: Match, start: Int)] = []
         for trigger in triggers {
@@ -82,7 +86,7 @@ final class StoryEventEngine {
             let excludes = trigger.excludePatterns[language.rawValue]?.map { $0.lowercased() } ?? []
             var ends = Set<Int>()
             for keyword in keywords {
-                for range in allMatches(of: keyword.lowercased(), in: lower, excludes: excludes, language: language)
+                for range in allMatches(of: keyword.lowercased(), in: lower, excludes: excludes, language: language, settled: settled)
                 where !isNegated(at: range, in: lower, language: language) {
                     let end = lower.distance(from: lower.startIndex, to: range.upperBound)
                     // "dog" and "doggy" style overlaps count once.
@@ -104,9 +108,12 @@ final class StoryEventEngine {
 
     /// Occurrences of `keyword` that aren't inside an exclude pattern.
     /// English keywords must start at a word boundary, so "then" doesn't
-    /// match "hen" and "attic" doesn't match "tic".
+    /// match "hen", and may only be followed by an ending such as "s" or
+    /// "ed", so "cows" and "knocked" match but "window" (wind), "planet"
+    /// (plane) and "rainbow" (rain) don't.
     private func allMatches(
-        of keyword: String, in text: String, excludes: [String], language: ReadingLanguage, limit: Int = .max
+        of keyword: String, in text: String, excludes: [String], language: ReadingLanguage,
+        settled: Bool = true, limit: Int = .max
     ) -> [Range<String.Index>] {
         var results: [Range<String.Index>] = []
         var excludedRanges: [Range<String.Index>] = []
@@ -117,6 +124,18 @@ final class StoryEventEngine {
                 excludedRanges.append(range)
                 searchStart = range.upperBound
             }
+            // Text still being heard may become the excluded word: "猫" or
+            // "猫头" could be the start of "猫头鹰" (an owl, not a cat), so
+            // wait for the next words before deciding.
+            guard !settled else { continue }
+            for length in stride(from: exclude.count - 1, through: 1, by: -1) {
+                let heard = String(exclude.prefix(length))
+                guard text.hasSuffix(heard) else { continue }
+                if heard.contains(keyword) {
+                    excludedRanges.append(text.index(text.endIndex, offsetBy: -length)..<text.endIndex)
+                }
+                break
+            }
         }
 
         var searchStart = text.startIndex
@@ -125,7 +144,7 @@ final class StoryEventEngine {
             let isExcluded = excludedRanges.contains { excludeRange in
                 range.lowerBound >= excludeRange.lowerBound && range.upperBound <= excludeRange.upperBound
             }
-            if !isExcluded, language != .english || startsWord(range, in: text) {
+            if !isExcluded, language != .english || (startsWord(range, in: text) && endsWord(range, keyword: keyword, in: text)) {
                 results.append(range)
                 if results.count >= limit { break }
             }
@@ -137,6 +156,20 @@ final class StoryEventEngine {
     private func startsWord(_ range: Range<String.Index>, in text: String) -> Bool {
         guard range.lowerBound > text.startIndex else { return true }
         return !text[text.index(before: range.lowerBound)].isLetter
+    }
+
+    private static let endings: Set<String> = ["", "s", "es", "ed", "ing", "'s", "’s"]
+
+    /// Whether the rest of the word after the keyword is an inflection:
+    /// "s", "es", "ed", "ing", a possessive, "d" after an "e" ("giggled"),
+    /// or a doubled last letter before "ed"/"ing" ("slammed").
+    private func endsWord(_ range: Range<String.Index>, keyword: String, in text: String) -> Bool {
+        guard let last = keyword.last, last.isLetter else { return true } // e.g. "ran "
+        let rest = String(text[range.upperBound...].prefix { $0.isLetter || $0 == "'" || $0 == "’" })
+        if Self.endings.contains(rest) { return true }
+        if last == "e", rest == "d" { return true }
+        if rest.first == last, Self.endings.contains(String(rest.dropFirst())), rest.count > 2 { return true }
+        return false
     }
 
     // MARK: - Negation Detection

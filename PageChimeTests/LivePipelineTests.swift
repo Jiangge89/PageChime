@@ -123,6 +123,7 @@ final class LivePipelineTests: XCTestCase {
 private final class RecordingPlayer: SoundEffectPlaying {
     private(set) var played: [String] = []
     private(set) var scenes: [[String]] = []
+    var onDownload: ((SoundDownload) -> Void)?
     func play(event: StoryEvent) { played.append(event.soundID) }
     func setAmbience(_ events: [StoryEvent]) { scenes.append(events.map(\.soundID).sorted()) }
     func noteSpeechActivity() {}

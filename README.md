@@ -84,6 +84,8 @@ Optionally, the parent scans the page before reading it (**Scan the first page**
 3. **Before reading**: the page's sounds are prefetched, its ambience starts, and its trigger phrases are given to speech recognition as hints.
 4. **While reading**: each partial transcript is checked against the cues, and a cue plays the moment its phrase is heard, with no network wait. Long phrases also match on their last three words (Chinese: last four characters) in case the start is misheard. Each cue plays once per reading; ambience cues change the scene. The live analysis keeps running alongside, for anything said off the page.
 
+The reading screen says why a sound is silent and what happens next: the words heard so far sit under the rings, and a notice under them explains a sound still downloading (it plays when it arrives, or instantly next time if it came too late), a failed download, no internet (sounds on the phone still play), recognition restarting after it got stuck, or a phrase the library has no sound for yet (only when nothing else played; the server returns the phrase to the app but stores only the model's description).
+
 ### Analysis Cost
 
 Measured on a 1,400-character story read through the local API with `gpt-4o-mini` (about 14 characters per second of reading):
@@ -145,6 +147,7 @@ Debug builds talk to `http://localhost:8787` (`PAGECHIME_BACKEND_URL` in `projec
 | Backend (`npm test` in `backend/`) | Worker routes, prompt parsing, App Attest, tokens, sound gaps, library build, audio checks and batch planning | Nothing |
 | App unit tests (`PageChimeTests`) | Keyword engine, view model (segments, cache, LLM merging, page cues, pause/resume, story totals), sound library, player, backend client, on-device text recognition, the onboarding demo sentences | Nothing |
 | Live tests (`LiveBackendTests`, `LivePipelineTests`) | The real pipeline against a running backend: a rendered page goes through Vision text recognition and page analysis, a scripted reader reads it, and every cue must play in reading order; reading without scanning must get keyword sounds and an LLM scene; library download and streaming | `npm run dev` in `backend/` with the library uploaded |
+| Story runs (`StoryRunTests`) | A whole original story (farm, forest with a wolf, storm, night; English and Chinese) read at a parent's pace through the live pipeline. Prints a line-by-line report: which sounds played, how late, through which path (keyword, LLM, cache, page), extra sounds and the analysis log. Keyword sounds must play at once and never twice for one mention. With spoken audio it also runs the story through Apple's real speech recognition and reports what each word was heard as and how long recognition took | The backend; for the speech runs, `PAGECHIME_STORY_AUDIO` (a folder with `en.wav` and `zh.wav`, e.g. made with `say`) and speech recognition allowed in the simulator |
 | UI end-to-end tests (`PageChimeUITests`) | The app driven through its screens: first-launch onboarding (skip, demo, replay from Settings), reading without scanning with pause, resume and the recap, scan → read → next page → recap, and Chinese | The backend, for the scanning test |
 
 The simulator has no microphone or document camera, so tests replace exactly those two: launched with `-ui-testing` (Debug builds only), the app reads `UITEST_SPEECH` with a scripted reader that grows the transcript a word at a time (`||` marks a page break, where it waits for the next start) and "scans" the pages in `UITEST_PAGES` by rendering them as photos. Everything after that (text recognition, the backend, cue matching, playback) is the real code.
@@ -155,7 +158,7 @@ Live and scanning tests are skipped unless `PAGECHIME_LIVE_BACKEND` is set. With
 TEST_RUNNER_PAGECHIME_LIVE_BACKEND=http://localhost:8787 xcodebuild test -project PageChime.xcodeproj -scheme PageChime -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-Add `-only-testing:PageChimeUITests` to run just the UI tests (about 1.5 minutes). What can't run in the simulator, and still needs a device: real speech recognition and microphone input, App Attest, the document camera, screen dimming, and how the sounds actually sound.
+Add `-only-testing:PageChimeUITests` to run just the UI tests (about 1.5 minutes), or `-only-testing:PageChimeTests/StoryRunTests` for the story runs (about 3 minutes, 5 with speech audio; read the report in the test log). What can't run in the simulator, and still needs a device: real speech recognition and microphone input, App Attest, the document camera, screen dimming, and how the sounds actually sound.
 
 ### Deploying the Backend
 
