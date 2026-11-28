@@ -478,7 +478,9 @@ final class ReadingFlowUITests: XCTestCase {
     }
 
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
+        // Shown (and enabled) once there's something to act on; asking a
+        // hidden element whether it's hittable fails the test outright.
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: element)
         XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: timeout), .completed, "\(element) never became tappable", file: file, line: line)
     }
 

@@ -70,6 +70,16 @@ final class RecognitionHintsTests: XCTestCase {
         XCTAssertEqual(Set(hints.map { $0.lowercased() }).count, hints.count, "No repeats")
     }
 
+    func testChineseHintsAreNamesAndCuesButNotThePagesPhrases() {
+        var open = BookPage(number: 1, text: Self.storyChinese[0], status: .ready)
+        open.cues = [BookPage.Cue(soundID: "drum", trigger: "敲着小鼓", isAmbience: false, type: .object)]
+        let distinctive = RecognitionHints.distinctiveWords(in: Self.storyChinese, language: .chinese)
+        let hints = RecognitionHints.hints(open: open, next: nil, distinctive: distinctive, language: .chinese)
+        XCTAssertTrue(hints.contains("阿土") && hints.contains("咕噜熊"), "\(hints)")
+        XCTAssertTrue(hints.contains("敲着小鼓"))
+        XCTAssertFalse(hints.contains("阿土和咕噜熊住"), "\(hints)")
+    }
+
     // MARK: - Measured with real speech recognition
 
     /// Before and after: the same recording (macOS `say` reading `story`)

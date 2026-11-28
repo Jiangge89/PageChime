@@ -381,7 +381,8 @@ final class ReadingSessionViewModelTests: XCTestCase {
         pages.delay = 50_000_000
         await viewModel.prepareBook(Array(repeating: UIImage(), count: 7))
 
-        XCTAssertEqual(pages.texts.first, "Page number 1 text")
+        // Pages 1 and 2 start together, ahead of the rest.
+        XCTAssertTrue(pages.texts.prefix(2).contains("Page number 1 text"), "\(pages.texts)")
         XCTAssertEqual(pages.texts.count, 7)
         XCTAssertLessThanOrEqual(pages.maxInFlight, BookPreparer.maxConcurrentAnalyses)
         XCTAssertGreaterThan(pages.maxInFlight, 1)

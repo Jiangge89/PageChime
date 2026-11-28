@@ -7,6 +7,8 @@ import UIKit
 /// on), then the phrases of the page being read and of the next one, then
 /// the keyword library.
 ///
+/// In Chinese the pages' phrases are left out (see `hints`).
+///
 /// Recognition takes its hints when it starts. On the phone it doesn't
 /// restart while reading, so the whole book's names go in from the start,
 /// not only the open page's.
@@ -31,7 +33,9 @@ enum RecognitionHints {
         add(Array(distinctive.prefix(distinctiveLimit)))
         for page in [page, next].compactMap({ $0 }) {
             add(page.cues.map(\.trigger))
-            add(phrases(in: page.text, language: language))
+            // Measured: Chinese page phrases helped nothing and once cut a
+            // recording's transcript short, so Chinese gets names and cues only.
+            if language != .chinese { add(phrases(in: page.text, language: language)) }
         }
         add(TriggerLibrary.contextualStrings(for: language))
         return result
