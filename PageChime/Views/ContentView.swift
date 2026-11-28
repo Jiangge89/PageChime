@@ -8,6 +8,10 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showScanner = false
     @State private var showPhotoPicker = false
+    /// The three ways to read, compared.
+    @State private var showModes = false
+    /// The way to read picked in that comparison, started once it closes.
+    @State private var pickedMode: ReadingMode?
     @State private var photo: PhotosPickerItem?
     /// What the photos being taken are for.
     @State private var scanTarget: ScanTarget = .newBook
@@ -52,6 +56,14 @@ struct ContentView: View {
                 replayingOnboarding = true
             }
         }
+        .sheet(isPresented: $showModes, onDismiss: startPickedMode) {
+            ModesView(
+                copy: copy,
+                onWholeBook: { pickedMode = .wholeBook },
+                onCoverOnly: { pickedMode = .cover },
+                onReadWithoutScanning: { pickedMode = .noBook }
+            )
+        }
         .sheet(isPresented: $showScanner) {
             DocumentScannerView { pages in handleScan(pages) }
                 .ignoresSafeArea()
@@ -86,7 +98,8 @@ struct ContentView: View {
                     onOpenBook: openStoredBook,
                     onRenameBook: viewModel.renameBook,
                     onDeleteBook: viewModel.deleteBook,
-                    onCoverOnly: { scan(.cover) }
+                    onCoverOnly: { scan(.cover) },
+                    onCompareModes: { showModes = true }
                 )
                 .transition(.opacity)
             case .book:
@@ -149,7 +162,8 @@ struct ContentView: View {
                     copy: copy,
                     story: viewModel.story,
                     onAnotherStory: finishStory,
-                    onDone: finishStory
+                    onDone: finishStory,
+                    onPhotographCover: viewModel.canScanPages ? photographCoverAfterReading : nil
                 )
                 .transition(.opacity)
             }
@@ -200,7 +214,25 @@ struct ContentView: View {
 
     private func openStoredBook(_ id: UUID) {
         viewModel.openStoredBook(id)
-        screen = .book
+        // A book known only by its cover opens on its guessed sounds.
+        screen = viewModel.coverState != nil ? .cover : .book
+    }
+
+    private func startPickedMode() {
+        guard let mode = pickedMode else { return }
+        pickedMode = nil
+        switch mode {
+        case .wholeBook: scan(.newBook)
+        case .cover: scan(.cover)
+        case .noBook: readWithoutScanning()
+        }
+    }
+
+    /// After reading without photos: photograph the cover so next time is better.
+    private func photographCoverAfterReading() {
+        viewModel.resetStory()
+        screen = .home
+        scan(.cover)
     }
 
     private func startFromBook() {

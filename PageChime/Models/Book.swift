@@ -154,8 +154,14 @@ struct StoredBook: Codable, Identifiable, Equatable {
     var overview: BookOverview?
     /// From the barcode on the back cover, if photographed.
     var isbn: String?
+    /// Only the cover was photographed, and nobody had shared the book:
+    /// the sounds guessed from it, so it can be read again without asking.
+    var coverGuess: CoverGuess?
 
     var lastUsed: Date { lastReadAt ?? createdAt }
+
+    /// Known only by its cover: no pages, sounds guessed.
+    var isCoverOnly: Bool { pages.isEmpty && coverGuess != nil }
 
     /// A name from the first line of words in the book.
     static func title(from pages: [BookPage], language: ReadingLanguage, date: Date) -> String {
@@ -171,4 +177,10 @@ struct StoredBook: Codable, Identifiable, Equatable {
         formatter.locale = Locale(identifier: language == .chinese ? "zh_CN" : "en_US")
         return (language == .chinese ? "拍于 " : "Photographed ") + formatter.string(from: date)
     }
+}
+
+/// Sounds guessed from a book's cover and title.
+struct CoverGuess: Codable, Equatable {
+    var sounds: [String]
+    var ambience: [String]
 }

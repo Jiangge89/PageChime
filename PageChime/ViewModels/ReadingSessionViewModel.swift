@@ -27,9 +27,21 @@ struct SegmentPolicy {
     }
 }
 
+/// How the book being read is known.
+enum ReadingMode: String, Codable, Equatable {
+    /// Every page photographed (or from a shared plan): sounds line by line.
+    case wholeBook
+    /// Only the cover: sounds guessed from it.
+    case cover
+    /// Nothing photographed: keywords and live analysis only.
+    case noBook
+}
+
 /// One story, from the first page to "The end".
 struct StoryProgress: Equatable {
     var startedAt: Date
+    /// How the book was known when reading started.
+    var mode: ReadingMode = .noBook
     var endedAt: Date?
     /// Pages opened while reading.
     var pages = 0
@@ -294,9 +306,16 @@ final class ReadingSessionViewModel: ObservableObject {
         if story == nil { story = StoryProgress(startedAt: currentTime()) }
     }
 
+    /// How the open book is known: every page, its cover, or not at all.
+    var readingMode: ReadingMode {
+        if !bookPages.isEmpty { return .wholeBook }
+        return isReadingGuessedSounds ? .cover : .noBook
+    }
+
     /// Starts reading the current page from its beginning.
     func startReading() {
         beginStory()
+        story?.mode = readingMode
         markBookRead()
         isPaused = false
         Task { await startSession(resetCues: true) }
@@ -339,12 +358,15 @@ final class ReadingSessionViewModel: ObservableObject {
     }
 
     /// Starts a new book from its photos, one page each, and opens page 1.
+    /// A book known only by its cover becomes this book: the photos win.
     func prepareBook(_ images: [UIImage]) async {
+        let coverOnly = openBookID.flatMap { bookStore?.book($0) }.flatMap { $0.isCoverOnly ? $0 : nil }
         closeBook()
         beginStory()
-        let id = UUID()
+        let id = coverOnly?.id ?? UUID()
         openBookID = id
-        bookCreatedAt = currentTime()
+        bookCreatedAt = coverOnly?.createdAt ?? currentTime()
+        coverTitle = coverOnly?.title
         if let cover = images.first, let bookStore {
             Task.detached(priority: .utility) {
                 if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
@@ -440,6 +462,12 @@ final class ReadingSessionViewModel: ObservableObject {
         let title = words.flatMap { text in
             StoredBook.title(from: [BookPage(number: 1, text: text)], language: language, date: currentTime())
         }
+        // Already on the shelf (same barcode): open it, no AI needed.
+        if let isbn, let onShelf = shelf.first(where: { $0.isbn == isbn && $0.language == language }) {
+            openStoredBook(onShelf.id)
+            appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: \(isbn) is on the shelf")
+            return
+        }
         guard let pageAnalyzer else {
             coverState = .failed
             return
@@ -470,11 +498,33 @@ final class ReadingSessionViewModel: ObservableObject {
             let ambience = guess.ambience.filter { catalog.info(for: $0)?.isAmbience == true }
             coverState = .prediction(title: title ?? "", sounds: sounds, ambience: ambience)
             prefetcher?.prefetch(ambience + sounds)
+            shelveCoverOnly(cover: cover, title: title, isbn: isbn, guess: CoverGuess(sounds: sounds, ambience: ambience))
             appendLog(text: words ?? "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: sounds, note: "cover: guessed \(sounds.count) sounds")
         } catch {
             coverState = .failed
             appendLog(text: "", method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: \(error)")
         }
+    }
+
+    /// Puts a book known only by its cover on the shelf, with its guessed
+    /// sounds, so reading it again needs no photos and no AI.
+    private func shelveCoverOnly(cover: UIImage?, title: String?, isbn: String?, guess: CoverGuess) {
+        guard let bookStore else { return }
+        let id = UUID()
+        let now = currentTime()
+        openBookID = id
+        bookCreatedAt = now
+        if let cover {
+            Task.detached(priority: .utility) {
+                if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
+            }
+        }
+        let book = StoredBook(
+            id: id, title: title ?? StoredBook.title(from: [], language: language, date: now), language: language,
+            createdAt: now, pages: [], isbn: isbn, coverGuess: guess
+        )
+        bookStore.save(book)
+        shelf = bookStore.all()
     }
 
     /// Reading a book known only by its cover, with guessed sounds.
@@ -501,6 +551,13 @@ final class ReadingSessionViewModel: ObservableObject {
         beginStory()
         openBookID = id
         bookCreatedAt = book.createdAt
+        if book.isCoverOnly, let guess = book.coverGuess {
+            bookISBN = book.isbn
+            coverTitle = book.title
+            coverState = .prediction(title: book.title, sounds: guess.sounds, ambience: guess.ambience)
+            prefetcher?.prefetch(guess.ambience + guess.sounds)
+            return
+        }
         bookPreparer.load(pages: book.pages, overview: book.overview, isbn: book.isbn)
         bookISBN = book.isbn
         savedPages = bookPages
@@ -538,7 +595,8 @@ final class ReadingSessionViewModel: ObservableObject {
         )
         book.pages = bookPages
         book.overview = bookPreparer.overview
-        book.isbn = bookPreparer.isbn
+        book.isbn = bookPreparer.isbn ?? book.isbn
+        book.coverGuess = nil
         book.language = language
         if !book.titleIsCustom {
             book.title = coverTitle ?? StoredBook.title(from: bookPages, language: language, date: book.createdAt)

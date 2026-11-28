@@ -148,32 +148,75 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Image("WelcomeStage")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 290)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-                    .accessibilityLabel(copy("An open book on a small stage, lit by a warm spotlight", "舞台灯光下的一本打开的书"))
-
-                Text(copy("Read any book aloud. Hear it come alive.", "大声读任何一本书，听它活起来。"))
-                    .font(Theme.serif(36))
-                    .foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(copy("You read the story.\nThe sounds follow it.", "你读故事，\n声音跟着故事响"))
+                        .font(Theme.serif(32, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("welcomeTitle")
+                    Text(copy(
+                        "First let PageChime get to know the book you're about to read, then read it aloud to your child as you always do.",
+                        "先让 PageChime 认识你要读的那本书，再像平常一样大声读给孩子听。"
+                    ))
+                    .font(.system(size: 16))
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
+                }
+                .padding(.top, 20)
+
+                VStack(spacing: 14) {
+                    welcomeStep(1, copy("Photograph the book", "拍一下这本书"), copy(
+                        "The cover is quickest, every page works best. Books you photograph stay on your shelf.",
+                        "拍封面最快，拍整本效果最好。拍过的书会留在书架上。"
+                    ))
+                    welcomeStep(2, copy("Read aloud", "大声读"), copy(
+                        "The app turns the pages with you. No need to touch the phone.",
+                        "读到哪页，App 自己跟着翻，不用碰手机。"
+                    ))
+                    welcomeStep(3, copy("It gets better", "越读越好"), copy(
+                        "Tap when a sound is wrong, and it won't happen there again.",
+                        "哪个声音不对点一下，下次就不会了。"
+                    ))
+                }
+
                 Text(copy(
-                    "PageChime listens as you read and plays the sounds of the story the moment you reach them. Your own books, in English or Chinese.",
-                    "PageChime 一边听你朗读，一边在你读到的那一刻播放故事里的声音。用你自己的书，中文英文都可以。"
+                    "Next, PageChime asks to use the microphone and speech recognition.",
+                    "接下来会请你允许使用麦克风和语音识别。"
                 ))
-                .font(.system(size: 16))
-                .lineSpacing(3)
-                .foregroundStyle(Theme.muted)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.faint)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func welcomeStep(_ number: Int, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Text("\(number)")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.gold)
+                .frame(width: 32, height: 32)
+                .background(Theme.numberFill, in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text(detail)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private var tryIt: some View {
@@ -276,8 +319,8 @@ struct OnboardingView: View {
                     .padding(.top, 24)
                 tip("iphone.and.arrow.forward", copy("Keep the phone beside the book", "手机放在书旁边"),
                     copy("Within arm's reach is plenty. A normal reading voice is all it needs.", "伸手能碰到的距离就够了，正常音量朗读即可。"))
-                tip("doc.viewfinder", copy("Scan each page first", "每一页先扫描"),
-                    copy("Sounds load before you start and play right on the word. Lay the page flat in good light.", "开始前先准备好音效，读到那个词就响。书页放平，光线充足。"))
+                tip("book.pages", copy("Photograph the book first", "先拍一下这本书"),
+                    copy("Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light.", "拍整本效果最好，读到那个词就响；只拍封面几秒就好。书页放平，光线充足。"))
                 tip("globe", copy("Match the book's language", "选对书的语言"),
                     copy("English or 中文, switched at the top of the home screen.", "English 或中文，在首页顶部切换。"))
                 tip("moon", copy("Read the way you always do", "照平常的方式读"),

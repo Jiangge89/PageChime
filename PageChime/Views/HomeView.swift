@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Before a story: photograph the book, or just start reading.
+/// Before a story: the bookshelf, then a new book (every page is best, just
+/// the cover is fastest), and at the bottom reading without photos, which
+/// works least well.
 struct HomeView: View {
     let copy: Copy
     let language: ReadingLanguage
@@ -15,6 +17,8 @@ struct HomeView: View {
     var onRenameBook: (UUID, String) -> Void = { _, _ in }
     var onDeleteBook: (UUID) -> Void = { _ in }
     var onCoverOnly: () -> Void = {}
+    /// Opens the comparison of the three ways to read.
+    var onCompareModes: () -> Void = {}
     @State private var renaming: StoredBook?
     @State private var newTitle = ""
     @State private var deleting: StoredBook?
@@ -22,41 +26,25 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 24) {
                 header
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(copy("Tonight's story", "今晚的故事"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(1)
-                        .textCase(.uppercase)
-                        .foregroundStyle(Theme.gold)
-                    Text(copy("Photograph the book, then read it aloud.", "先把书拍一遍，再大声读。"))
-                        .font(Theme.serif(36))
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.top, 20)
+                Text(copy("Which book tonight?", "今晚读哪本？"))
+                    .font(Theme.serif(32, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
 
-                actions
                 if !shelf.isEmpty { bookshelf }
-                howItWorks
+                if canScan { newBook }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            Label(copy("Your voice is never saved. Books stay on this phone.", "你的声音不会被保存，拍过的书只存在这台手机上"), systemImage: "lock.shield")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.faint)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity)
-                // Content scrolls under it, so it needs its own background.
-                .background(Theme.night)
-        }
+        .safeAreaInset(edge: .bottom) { withoutPhotos }
     }
 
     private var header: some View {
@@ -91,54 +79,140 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private var actions: some View {
-        VStack(spacing: 14) {
-            if canScan {
-                Button(action: onScan) {
-                    Label(copy("Photograph the book", "拍整本书"), systemImage: "doc.viewfinder")
-                }
-                .buttonStyle(GoldButtonStyle(height: 62))
+    // MARK: - A new book
 
-                Text(copy(
-                    "Photograph the cover, then every page in order, one photo each, and last the barcode on the back. Sounds get ready before you read and play the moment you reach the words.",
-                    "先拍封面，再按顺序把每一页各拍一张，最后拍封底的条码。音效会提前准备好，读到那句话就立刻响起。"
-                ) + (analyzePictures ? copy(
-                    " A small copy of each page is sent for AI analysis and not kept (you can turn this off in Settings).",
-                    "页面的缩小图会发给 AI 分析，不保存（可在设置里关掉）。"
-                ) : ""))
+    private var newBook: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(copy("Add a new book", "加一本新书"))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            Button(action: onScan) {
+                modeCard(
+                    symbol: "book.pages",
+                    title: copy("Photograph every page", "拍整本"),
+                    badge: copy("Best", "效果最好"),
+                    detail: copy("One photo per page. A sound for every line, and pages follow your reading.", "每页拍一张。每句都有音效，自动跟页。"),
+                    note: analyzePictures
+                        ? copy("Small copies of the pages go to AI for analysis and aren't kept (Settings can turn this off).",
+                               "页面缩小图会发给 AI 分析，不保存（可在设置里关掉）。")
+                        : nil,
+                    gold: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("scanBook")
+
+            Button(action: onCoverOnly) {
+                modeCard(
+                    symbol: "rectangle.portrait",
+                    title: copy("Just the cover", "只拍封面"),
+                    badge: copy("Fastest", "最快"),
+                    detail: copy(
+                        "The cover and the barcode on the back, in seconds. If another family shared this book, it's as good as every page.",
+                        "拍封面和封底条码，几秒钟。有人分享过这本书，就和拍整本一样好。"
+                    ),
+                    note: nil,
+                    gold: false
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("coverOnly")
+
+            Button(copy("How are the three ways different?", "三种读法有什么区别？"), action: onCompareModes)
                 .font(.system(size: 14))
-                .foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(Theme.gold)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("compareModes")
+        }
+    }
 
-                Button(copy("Read without scanning", "不扫描，直接读"), action: onReadWithoutScanning)
+    private func modeCard(symbol: String, title: String, badge: String, detail: String, note: String?, gold: Bool) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 24))
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .bold))
+                    Text(badge)
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .foregroundStyle(gold ? Theme.gold : Theme.highlight)
+                        .background(gold ? Theme.onGold : Theme.numberFill, in: RoundedRectangle(cornerRadius: 6))
+                }
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(gold ? Theme.onGold : Theme.muted)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .opacity(0.75)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(gold ? Theme.onGold : Theme.text)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(gold ? Theme.gold : Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            if !gold { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1) }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title + ", " + badge + ". " + detail)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Last, and said plainly to work least well.
+    private var withoutPhotos: some View {
+        VStack(spacing: 6) {
+            if canScan {
+                Button(copy("Read without photographing", "不拍书，直接读"), action: onReadWithoutScanning)
                     .buttonStyle(OutlineButtonStyle())
-
-                Button(copy("Short on time? Just photograph the cover", "没时间？只拍封面"), action: onCoverOnly)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("coverOnly")
+                    .accessibilityIdentifier("readWithoutScanning")
+                Text(copy("Least effective: plays on keywords only, often a beat late", "效果最差：只按关键词响，常常慢半拍"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.faint)
+                    .multilineTextAlignment(.center)
             } else {
                 Button(action: onReadWithoutScanning) {
                     Label(copy("Start reading", "开始阅读"), systemImage: "book")
                 }
                 .buttonStyle(GoldButtonStyle(height: 62))
+                .accessibilityIdentifier("readWithoutScanning")
             }
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        // Content scrolls under it, so it needs its own background.
+        .background(Theme.night)
     }
 
+    // MARK: - Bookshelf
+
     private var bookshelf: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(copy("Your bookshelf", "我的书架"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.muted)
-            Text(copy("Read again with no photos and no waiting.", "直接再读，不用拍照，也不用等。"))
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.faint)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(copy("Your bookshelf", "我的书架"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Text(copy("\(shelf.count) \(shelf.count == 1 ? "book" : "books")", "\(shelf.count) 本"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(shelf) { book in
                         shelfBook(book)
                     }
@@ -167,11 +241,17 @@ struct HomeView: View {
         }
     }
 
+    private func shelfLine(_ book: StoredBook) -> (text: String, gold: Bool) {
+        if book.isCoverOnly { return (copy("Cover only", "只拍了封面"), true) }
+        return (copy("\(book.pages.count) pages", "\(book.pages.count) 页"), false)
+    }
+
     private func shelfBook(_ book: StoredBook) -> some View {
-        Button {
+        let line = shelfLine(book)
+        return Button {
             onOpenBook(book.id)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Group {
                     if let image = cover(book.id) {
                         Image(uiImage: image).resizable().scaledToFill()
@@ -182,22 +262,22 @@ struct HomeView: View {
                         }
                     }
                 }
-                .frame(width: 108, height: 140)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: 106, height: 132)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Text(book.title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(copy("\(book.pages.count) pages", "\(book.pages.count) 页"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.faint)
+                Text(line.text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(line.gold ? Theme.gold : Theme.faint)
             }
-            .frame(width: 108, alignment: .leading)
+            .frame(width: 106, alignment: .leading)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("shelfBook")
-        .accessibilityLabel(book.title + ", " + copy("\(book.pages.count) pages", "\(book.pages.count) 页"))
+        .accessibilityLabel(book.title + ", " + line.text)
         .contextMenu {
             Button {
                 newTitle = book.title
@@ -207,33 +287,5 @@ struct HomeView: View {
                 deleting = book
             } label: { Label(copy("Remove", "删除"), systemImage: "trash") }
         }
-    }
-
-    private var howItWorks: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(copy("How it works", "怎么用"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.muted)
-            step(1, canScan ? copy("Photograph the book, page by page", "把书一页一页拍下来") : copy("Tap Start reading", "点「开始阅读」"))
-            step(2, copy("Read aloud as you always do", "像平常一样大声朗读"))
-            step(3, canScan ? copy("Pages follow your reading; read it again any time from your shelf", "页码会自动跟上；拍过的书可以从书架直接再读") : copy("Sounds follow the story", "音效会跟着故事响起"))
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(spacing: 14) {
-            Text("\(number)")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.gold)
-                .frame(width: 28, height: 28)
-                .background(Theme.numberFill, in: Circle())
-            Text(text)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.text)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

@@ -718,6 +718,78 @@ final class ReadingSessionViewModelTests: XCTestCase {
         viewModel.endStory()
     }
 
+    func testACoverOnlyBookGoesOnTheShelfAndOpensWithoutAI() async throws {
+        pages.prediction = CoverPrediction(sounds: ["owl_hoot"], ambience: ["night_ambience"])
+        recognizer.texts = ["The Owl Who Was Afraid of the Dark"]
+        await viewModel.prepareFromCover([Self.photo()])
+
+        let stored = try XCTUnwrap(viewModel.shelf.first)
+        XCTAssertTrue(stored.isCoverOnly)
+        XCTAssertEqual(stored.title, "The Owl Who Was Afraid of the Dark")
+        XCTAssertEqual(stored.coverGuess, CoverGuess(sounds: ["owl_hoot"], ambience: ["night_ambience"]))
+        XCTAssertEqual(viewModel.readingMode, .cover)
+
+        viewModel.resetStory()
+        viewModel.openStoredBook(stored.id)
+        XCTAssertEqual(pages.predictions.count, 1, "No AI for a book on the shelf")
+        XCTAssertEqual(viewModel.coverState, .prediction(title: stored.title, sounds: ["owl_hoot"], ambience: ["night_ambience"]))
+        XCTAssertEqual(viewModel.openBookID, stored.id)
+        XCTAssertTrue(viewModel.bookPages.isEmpty)
+    }
+
+    func testPhotographingEveryPageTurnsACoverOnlyBookIntoTheWholeBook() async throws {
+        pages.prediction = CoverPrediction(sounds: ["owl_hoot"], ambience: [])
+        recognizer.texts = ["Little Owl", "The owl hooted.", "The end."]
+        await viewModel.prepareFromCover([Self.photo()])
+        let id = try XCTUnwrap(viewModel.openBookID)
+
+        // From the cover screen: "photograph every page instead".
+        await viewModel.prepareBook([Self.photo(), Self.photo()])
+        XCTAssertEqual(viewModel.shelf.count, 1, "The same book, not a second one")
+        let stored = try XCTUnwrap(viewModel.shelf.first)
+        XCTAssertEqual(stored.id, id)
+        XCTAssertFalse(stored.isCoverOnly)
+        XCTAssertEqual(stored.pages.count, 2)
+        XCTAssertEqual(stored.title, "Little Owl", "Named from its cover")
+    }
+
+    func testTheCoverOfABookOnTheShelfOpensIt() async throws {
+        let isbn = "9780306406157"
+        recognizer.texts = ["Once upon a time a little wolf lived in the woods.", "The end of the story."]
+        await viewModel.prepareBook([Self.photo(), Self.photo(), try XCTUnwrap(UITestHooks.renderBarcode(isbn))])
+        let id = try XCTUnwrap(viewModel.shelf.first?.id)
+        let analyzed = pages.requests.count
+        viewModel.resetStory()
+
+        recognizer.texts = ["Little Wolf"]
+        await viewModel.prepareFromCover([Self.photo(), try XCTUnwrap(UITestHooks.renderBarcode(isbn))])
+        XCTAssertEqual(viewModel.openBookID, id)
+        XCTAssertEqual(viewModel.bookPages.count, 2)
+        XCTAssertNil(viewModel.coverState)
+        XCTAssertEqual(pages.requests.count, analyzed)
+        XCTAssertTrue(pages.predictions.isEmpty && pages.sharedLookups.count == 1, "No AI, and no second look-up")
+    }
+
+    func testTheStoryRemembersHowTheBookWasKnown() async throws {
+        viewModel.toggleListening()
+        viewModel.startReading()
+        XCTAssertEqual(viewModel.story?.mode, .noBook)
+        viewModel.resetStory()
+
+        recognizer.texts = ["The owl hooted.", "The end."]
+        await viewModel.prepareBook([Self.photo(), Self.photo()])
+        viewModel.startReading()
+        XCTAssertEqual(viewModel.story?.mode, .wholeBook)
+        viewModel.resetStory()
+
+        pages.prediction = CoverPrediction(sounds: ["owl_hoot"], ambience: [])
+        recognizer.texts = ["Little Owl"]
+        await viewModel.prepareFromCover([Self.photo()])
+        viewModel.startReading()
+        XCTAssertEqual(viewModel.story?.mode, .cover)
+        viewModel.endStory()
+    }
+
     func testPauseKeepsPlayedCuesAndResumeDoesNotReplayThem() async throws {
         addCloudWolfAndCave()
         recognizer.text = "page text"

@@ -28,7 +28,10 @@ final class ReadingFlowUITests: XCTestCase {
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
         if !onboarding { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         if let speech { app.launchEnvironment["UITEST_SPEECH"] = speech }
-        if let backendURL { app.launchEnvironment["UITEST_BACKEND_URL"] = backendURL }
+        // PAGECHIME_LIVE_BACKEND=http://localhost:8787 points the app there
+        // (in the simulator the Mac's LAN address in project.yml may be stale).
+        let live = ProcessInfo.processInfo.environment["PAGECHIME_LIVE_BACKEND"].flatMap { $0.hasPrefix("http") ? $0 : nil }
+        if let url = backendURL ?? live { app.launchEnvironment["UITEST_BACKEND_URL"] = url }
         if !pages.isEmpty { app.launchEnvironment["UITEST_PAGES"] = pages.joined(separator: "||") }
         if let isbn { app.launchEnvironment["UITEST_ISBN"] = isbn }
         if let cover { app.launchEnvironment["UITEST_COVER"] = cover }
@@ -46,17 +49,17 @@ final class ReadingFlowUITests: XCTestCase {
 
     func testFirstLaunchShowsOnboardingOnceAndSkipGoesHome() {
         let app = launch(onboarding: true)
-        XCTAssertTrue(app.staticTexts["Read any book aloud. Hear it come alive."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["welcomeTitle"].waitForExistence(timeout: 10))
         app.buttons["Skip"].tap()
-        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
 
         // Remembered across launches.
         app.terminate()
         let again = XCUIApplication()
         again.launchArguments = ["-ui-testing"]
         again.launch()
-        XCTAssertTrue(again.buttons["Photograph the book"].waitForExistence(timeout: 10))
-        XCTAssertFalse(again.staticTexts["Read any book aloud. Hear it come alive."].exists)
+        XCTAssertTrue(again.buttons["scanBook"].waitForExistence(timeout: 10))
+        XCTAssertFalse(again.staticTexts["welcomeTitle"].exists)
     }
 
     func testOnboardingDemoHearsTheSentenceAndFinishes() {
@@ -67,7 +70,7 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Continue"].tap()
         XCTAssertTrue(app.staticTexts["For the best results"].waitForExistence(timeout: 5))
         app.buttons["Start my first story"].tap()
-        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
     func testGuideCanBeReplayedFromSettings() {
@@ -78,9 +81,9 @@ final class ReadingFlowUITests: XCTestCase {
         if !guide.waitForExistence(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         guide.tap()
-        XCTAssertTrue(app.staticTexts["Read any book aloud. Hear it come alive."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["welcomeTitle"].waitForExistence(timeout: 5))
         app.buttons["Skip"].tap()
-        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
     // MARK: - Reading
@@ -91,7 +94,7 @@ final class ReadingFlowUITests: XCTestCase {
             speech: "Once upon a time a little dog lived in a quiet house on the hill, and the dog barked at the moon.",
             backendURL: "http://127.0.0.1:9"
         )
-        app.buttons["Read without scanning"].tap()
+        app.buttons["readWithoutScanning"].tap()
 
         let notice = app.descendants(matching: .any)["noticeLine"]
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
@@ -110,7 +113,7 @@ final class ReadingFlowUITests: XCTestCase {
 
     func testReadingWithoutScanningPauseResumeAndRecap() {
         let app = launch(speech: Self.demoEnglish)
-        app.buttons["Read without scanning"].tap()
+        app.buttons["readWithoutScanning"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
         XCTAssertTrue(center.waitForExistence(timeout: 5))
@@ -132,7 +135,7 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Thunder"].exists)
 
         app.buttons["Done for tonight"].tap()
-        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
     func testPhotographBookReadTurnPagesAndRecap() throws {
@@ -140,7 +143,7 @@ final class ReadingFlowUITests: XCTestCase {
         let app = launch(speech: Self.pageOne + " || " + Self.pageTwo, pages: [Self.pageOne, Self.pageTwo])
 
         // Both pages are photographed at once and prepared one by one.
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         let progress = app.descendants(matching: .any)["bookProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
         waitFor(progress, label: "2 pages ready", timeout: 60)
@@ -177,14 +180,14 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), firstCount + secondCount)
 
         app.buttons["Read another story"].tap()
-        XCTAssertTrue(app.buttons["Photograph the book"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
     func testPagesFollowTheReading() throws {
         try requireLiveBackend()
         // Read straight through both pages without touching the phone.
         let app = launch(speech: Self.pageOne + " " + Self.pageTwo, pages: [Self.pageOne, Self.pageTwo])
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         let progress = app.descendants(matching: .any)["bookProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
         waitFor(progress, label: "2 pages ready", timeout: 60)
@@ -208,7 +211,7 @@ final class ReadingFlowUITests: XCTestCase {
         try requireLiveBackend()
         let app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo])
         XCTAssertFalse(app.buttons["shelfBook"].exists, "An empty shelf isn't shown")
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         let progress = app.descendants(matching: .any)["bookProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
         waitFor(progress, label: "2 pages ready", timeout: 60)
@@ -242,7 +245,7 @@ final class ReadingFlowUITests: XCTestCase {
     /// One family photographs the whole book with its barcode, which shares its plan.
     private func shareBook(isbn: String) {
         let app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         let progress = app.descendants(matching: .any)["bookProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
         waitFor(progress, label: "2 pages ready", timeout: 60)
@@ -300,7 +303,7 @@ final class ReadingFlowUITests: XCTestCase {
 
         // The first family: the barcode is found, the pages are analyzed and shared.
         var app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         let progress = app.descendants(matching: .any)["bookProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
         waitFor(progress, label: "2 pages ready", timeout: 60)
@@ -311,7 +314,7 @@ final class ReadingFlowUITests: XCTestCase {
 
         // Another family (a fresh install) photographs the same book.
         app = launch(speech: Self.pageOne, pages: [Self.pageOne, Self.pageTwo], isbn: isbn)
-        app.buttons["Photograph the book"].tap()
+        app.buttons["scanBook"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["bookProgress"].waitForExistence(timeout: 10))
         waitFor(app.descendants(matching: .any)["bookProgress"], label: "2 pages ready", timeout: 30)
         let shared = app.staticTexts["bookISBN"]
@@ -329,12 +332,77 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Stop reading"].tap()
     }
 
+    // MARK: - Three ways to read
+
+    func testHomeComparesTheThreeWaysAndStartsOne() {
+        let app = launch(speech: Self.demoEnglish)
+        // Every page first, then the cover, and reading without photos last.
+        let scan = app.buttons["scanBook"], cover = app.buttons["coverOnly"], noBook = app.buttons["readWithoutScanning"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 5))
+        XCTAssertTrue(scan.label.contains("Best"), scan.label)
+        XCTAssertTrue(cover.label.contains("Fastest"), cover.label)
+        XCTAssertLessThan(scan.frame.minY, cover.frame.minY)
+        XCTAssertLessThan(cover.frame.minY, noBook.frame.minY)
+        XCTAssertTrue(app.staticTexts["Least effective: plays on keywords only, often a beat late"].exists)
+
+        app.buttons["compareModes"].tap()
+        XCTAssertTrue(app.staticTexts["Three ways to read"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["modesWholeBook"].exists)
+        XCTAssertTrue(app.buttons["modesCover"].exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "three ways to read"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["modesNoBook"].tap()
+
+        // The sheet closes and reading starts.
+        let center = app.descendants(matching: .any)["readingCenter"]
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+    }
+
+    func testReadingWithoutPhotosSuggestsTheCoverAfterwards() {
+        let app = launch(speech: Self.demoEnglish, cover: "The Rainy Day")
+        app.buttons["readWithoutScanning"].tap()
+        waitFor(app.descendants(matching: .any)["readingCenter"], label: "Dog bark", or: "Thunder", timeout: 20)
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Want it better next time?"].exists)
+        let prompt = app.buttons["recapPhotographCover"]
+        XCTAssertTrue(prompt.exists)
+        prompt.tap()
+        // Straight to photographing the cover.
+        XCTAssertTrue(app.staticTexts["From the cover"].waitForExistence(timeout: 10))
+    }
+
+    func testACoverOnlyBookStaysOnTheShelfAndOpensWithoutAI() throws {
+        try requireLiveBackend()
+        let app = launch(speech: "The little owl looked up at the dark night sky.", cover: "The Owl Who Was Afraid of the Dark")
+        app.buttons["coverOnly"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["coverPrediction"].waitForExistence(timeout: 30))
+        app.buttons["Back"].tap()
+
+        let book = app.buttons["shelfBook"].firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 5))
+        XCTAssertTrue(book.label.contains("Cover only"), book.label)
+        book.tap()
+        // The guess was kept: shown at once.
+        XCTAssertTrue(app.descendants(matching: .any)["coverPrediction"].waitForExistence(timeout: 2))
+        app.buttons["Start reading"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["predictionNote"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["recapPhotographCover"].exists, "The cover is already photographed")
+    }
+
     func testChineseReading() {
         let app = launch(speech: Self.demoChinese)
         app.buttons["Reading language: English"].tap()
         app.buttons["简体中文"].tap()
-        XCTAssertTrue(app.buttons["不扫描，直接读"].waitForExistence(timeout: 5))
-        app.buttons["不扫描，直接读"].tap()
+        XCTAssertTrue(app.buttons["不拍书，直接读"].waitForExistence(timeout: 5))
+        app.buttons["不拍书，直接读"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
         waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)

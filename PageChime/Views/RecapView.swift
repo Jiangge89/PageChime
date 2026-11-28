@@ -6,6 +6,8 @@ struct RecapView: View {
     let story: StoryProgress?
     let onAnotherStory: () -> Void
     let onDone: () -> Void
+    /// After reading without photos: photograph the cover for next time.
+    var onPhotographCover: (() -> Void)?
 
     var body: some View {
         ScrollView {
@@ -37,6 +39,10 @@ struct RecapView: View {
                             .accessibilityIdentifier("recapPages")
                         stat(story.soundCount, copy(story.soundCount == 1 ? "sound" : "sounds", "个音效"))
                             .accessibilityIdentifier("recapSounds")
+                    }
+
+                    if story.mode == .noBook, let onPhotographCover {
+                        coverPrompt(onPhotographCover)
                     }
 
                     if !story.soundIDs.isEmpty {
@@ -73,6 +79,32 @@ struct RecapView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
         }
+    }
+
+    /// Reading without photos works least well; the cover is enough to do better.
+    private func coverPrompt(_ action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(copy("Want it better next time?", "想下次效果更好？"))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(copy(
+                "Just photograph the cover. The book goes on your shelf, and its sounds get ready before you read.",
+                "拍一下封面就行。这本书会留在书架上，音效会提前准备好。"
+            ))
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(copy("Photograph the cover", "拍一下封面"), action: action)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.gold)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.gold, lineWidth: 1))
+                .accessibilityIdentifier("recapPhotographCover")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 
     private func minutes(_ story: StoryProgress) -> Int {
