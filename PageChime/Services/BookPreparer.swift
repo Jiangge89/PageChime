@@ -3,8 +3,9 @@ import UIKit
 /// Prepares a photographed book: reads each photo's text on the phone, in
 /// order; has the server look over the whole book once (text only); then has
 /// it find each page's sounds from the page's text and a small copy of its
-/// picture, a few pages at a time. Page 1 is analyzed first, so reading can
-/// start while the rest of the book is still being prepared.
+/// picture, a few pages at a time. Pages 1 and 2 don't wait for the rest of
+/// the book or its overview: they're analyzed as soon as their text is read,
+/// so reading can start within seconds while the rest is still prepared.
 @MainActor
 final class BookPreparer {
     private(set) var pages: [BookPage] = []
@@ -42,6 +43,14 @@ final class BookPreparer {
     /// Pages analyzed at the same time. The server allows 60 requests a
     /// minute per device, and live reading needs some of them.
     static let maxConcurrentAnalyses = 3
+    /// Pages analyzed before the whole-book overview is back.
+    static let earlyPages = 2
+    /// Analyze the first pages without waiting for the overview. Off only to
+    /// measure the difference.
+    var startsEarlyPages = true
+    /// Page analyses running, and those waiting for one to finish.
+    private var runningAnalyses = 0
+    private var analysisWaiters: [CheckedContinuation<Void, Never>] = []
     /// Characters of the neighbouring pages sent along.
     private let contextLength = 300
     private let nextPageLength = 200
@@ -167,34 +176,77 @@ final class BookPreparer {
     // MARK: - Steps
 
     /// Reads the photos' text in order, looks over the whole book once, then
-    /// analyzes a few pages at a time.
+    /// analyzes a few pages at a time. The first pages go ahead as soon as
+    /// their text (and the next page's, sent along) is read, alongside the
+    /// overview.
     func prepare(_ work: Work, language: ReadingLanguage) async {
         let generation = generation
         let withPictures = analyzesPictures() && pageAnalyzer != nil
+        // Another family may have prepared this book already; the look-up
+        // needs only the ISBN, so it runs while the text is read.
+        let lookup = Task { await self.lookUpSharedPlan(language: language, generation: generation) }
+        let early = startsEarlyPages && overview == nil && pageAnalyzer != nil ? work.prefix(Self.earlyPages).map(\.number) : []
+        var earlyWork: Task<Void, Never>?
         // Text recognition is quick and on the phone: one page at a time, in
         // order. The small picture for the server is made alongside.
-        for (number, image) in work {
+        for (index, (number, image)) in work.enumerated() {
             guard generation == self.generation else { return }
             await recognize(number, image: image, language: language, withPicture: withPictures, generation: generation)
+            if !early.isEmpty, earlyWork == nil, index == min(early.count, work.count - 1) {
+                earlyWork = Task { await self.analyzeEarly(early, language: language, generation: generation, after: lookup) }
+            }
         }
+        await lookup.value
         guard generation == self.generation else { return }
-        // Another family may have prepared this book already.
-        await useSharedPlan(for: work, language: language, generation: generation)
-        guard generation == self.generation else { return }
+        applySharedPlan(to: work.map(\.number).filter { !early.contains($0) }, language: language, generation: generation)
         if overview == nil { await understandBook(language: language, generation: generation) }
 
         await withTaskGroup(of: Void.self) { group in
-            var running = 0
-            for (number, _) in work {
+            for (number, _) in work where !early.contains(number) {
                 guard generation == self.generation else { break }
                 guard pages.indices.contains(number - 1), pages[number - 1].status == .waiting else { continue }
-                if running == Self.maxConcurrentAnalyses {
-                    await group.next()
-                    running -= 1
+                await takeAnalysisSlot()
+                group.addTask {
+                    await self.analyze(number, language: language, generation: generation)
+                    await self.releaseAnalysisSlot()
                 }
-                group.addTask { await self.analyze(number, language: language, generation: generation) }
-                running += 1
             }
+        }
+        await earlyWork?.value
+    }
+
+    /// The first pages: from the shared plan if it has them, otherwise
+    /// analyzed at once, knowing their neighbours but not yet the whole book.
+    private func analyzeEarly(_ numbers: [Int], language: ReadingLanguage, generation: Int, after lookup: Task<Void, Never>) async {
+        await lookup.value
+        guard generation == self.generation else { return }
+        applySharedPlan(to: numbers, language: language, generation: generation)
+        await withTaskGroup(of: Void.self) { group in
+            for number in numbers {
+                guard generation == self.generation, pages.indices.contains(number - 1), pages[number - 1].status == .waiting else { continue }
+                await takeAnalysisSlot()
+                group.addTask {
+                    await self.analyze(number, language: language, generation: generation)
+                    await self.releaseAnalysisSlot()
+                }
+            }
+        }
+    }
+
+    private func takeAnalysisSlot() async {
+        if runningAnalyses < Self.maxConcurrentAnalyses {
+            runningAnalyses += 1
+            return
+        }
+        // The slot is handed over by the analysis that finishes.
+        await withCheckedContinuation { analysisWaiters.append($0) }
+    }
+
+    private func releaseAnalysisSlot() {
+        if analysisWaiters.isEmpty {
+            runningAnalyses -= 1
+        } else {
+            analysisWaiters.removeFirst().resume()
         }
     }
 
@@ -291,21 +343,25 @@ final class BookPreparer {
         }
     }
 
-    /// Pages that match another family's plan for this book take it as is;
-    /// the rest are analyzed (and fill the shared plan's gaps).
-    private func useSharedPlan(for work: Work, language: ReadingLanguage, generation: Int) async {
-        guard let isbn, let pageAnalyzer else { return }
-        if !lookedUpSharedPlan {
-            lookedUpSharedPlan = true
-            sharedPlan = try? await pageAnalyzer.sharedPlan(isbn: isbn, language: language)
-        }
-        guard generation == self.generation, let plan = sharedPlan else { return }
-        if overview == nil, let shared = plan.overview {
+    /// Looks up another family's plan for this book, once.
+    private func lookUpSharedPlan(language: ReadingLanguage, generation: Int) async {
+        guard let isbn, let pageAnalyzer, !lookedUpSharedPlan else { return }
+        lookedUpSharedPlan = true
+        let plan = try? await pageAnalyzer.sharedPlan(isbn: isbn, language: language)
+        guard generation == self.generation else { return }
+        sharedPlan = plan
+        if overview == nil, let shared = plan?.overview {
             overview = BookOverview(brief: shared.brief, sounds: shared.sounds.filter { catalog.info(for: $0) != nil })
             onOverview?(overview!, 0)
         }
+    }
+
+    /// Pages that match another family's plan for this book take it as is;
+    /// the rest are analyzed (and fill the shared plan's gaps).
+    private func applySharedPlan(to numbers: [Int], language: ReadingLanguage, generation: Int) {
+        guard generation == self.generation, let plan = sharedPlan else { return }
         let matches = plan.match(pages, language: language)
-        for (number, _) in work {
+        for number in numbers {
             guard pages.indices.contains(number - 1), pages[number - 1].status == .waiting, let shared = matches[number] else { continue }
             let analysis = plan.analysis(of: shared, text: pages[number - 1].text, language: language)
             // This photo's text should have most of the plan's phrases;

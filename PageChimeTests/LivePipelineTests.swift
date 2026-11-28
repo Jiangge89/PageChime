@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import PageChime
 
@@ -133,6 +134,52 @@ final class LivePipelineTests: XCTestCase {
         let scene = Set(player.scenes.flatMap { $0 })
         XCTAssertFalse(scene.isDisjoint(with: ["forest_ambience", "night_ambience", "wind", "owl_hoot", "crickets"]),
                        "The LLM should set a forest or night scene, got \(scene)")
+    }
+
+    /// Stage B, measured: the same ten rendered pages (an original story)
+    /// through real text recognition and the running backend, waiting for
+    /// the whole-book overview before page 1 (before) and analyzing pages 1
+    /// and 2 alongside it (after). Prints when page 1 was ready, when the
+    /// book was, and what pages 1 and 2 got each way. Token counts are in
+    /// the backend's log ("page tokens: …").
+    func testPageOneIsReadySoonerWithoutWaitingForTheOverview() async throws {
+        let story = [
+            "Mira the little fox woke up early. Outside, the rain was tapping on the window.",
+            "She put on her red boots and opened the creaky door. The wind blew cold.",
+            "In the meadow a cow mooed and the sheep said baa. Mira splashed in a puddle.",
+            "By the pond a frog croaked. Ducks quacked and paddled away from her.",
+            "Thunder rumbled far away. Mira ran under the big oak tree.",
+            "An owl hooted from a branch. Who is there, said the owl.",
+            "It is me, Mira! The owl flapped down and sat beside her.",
+            "The rain stopped. A bird began to sing and the sun came out.",
+            "Mira walked home through the wet grass, humming a song.",
+            "Her mother lit the fire. It crackled, and Mira fell asleep. The end.",
+        ]
+        let photos = story.map { UITestHooks.renderPage($0) }
+        var results: [(early: Bool, pageOne: TimeInterval, done: TimeInterval, first: [String])] = []
+        for early in [false, true] {
+            let (viewModel, _) = makeViewModel(script: "", player: RecordingPlayer())
+            viewModel.startsPagesBeforeOverview = early
+            let started = Date()
+            var pageOne: TimeInterval?
+            let watch = viewModel.$bookPages.sink { pages in
+                if pageOne == nil, pages.first?.status == .ready { pageOne = Date().timeIntervalSince(started) }
+            }
+            await viewModel.prepareBook(photos)
+            watch.cancel()
+            let done = Date().timeIntervalSince(started)
+            XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready }, "\(viewModel.bookPages.map(\.status))")
+            let first = viewModel.bookPages.prefix(2).map { page in
+                "p\(page.number): " + page.cues.map { "\($0.soundID) ← \($0.trigger)" }.joined(separator: ", ")
+                    + " | scene " + (page.ambience ?? []).joined(separator: ",")
+            }
+            results.append((early, pageOne ?? .infinity, done, first))
+        }
+        for result in results {
+            print(String(format: "%@: page 1 ready %.1f s, whole book %.1f s", result.early ? "after (early)" : "before (overview first)", result.pageOne, result.done))
+            result.first.forEach { print("   ", $0) }
+        }
+        XCTAssertLessThan(results[1].pageOne, results[0].pageOne)
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async throws {

@@ -696,6 +696,12 @@ final class ReadingSessionViewModel: ObservableObject {
             && armedNext?.number == next?.number && armedNext?.cues == next?.cues
         armedPage = page
         armedNext = next
+        // Help recognition with the book's own words: its names and made-up
+        // words, then this page's and the next one's (used from the next
+        // start of recognition). Their text may have just been read.
+        speechService.contextualStrings = RecognitionHints.hints(
+            open: page, next: next, distinctive: distinctiveWords(), language: language
+        )
         guard !wasArmed else { return }
         let previous = pageCues
         pageCues = [page, next].compactMap { $0 }.flatMap { page in
@@ -711,15 +717,32 @@ final class ReadingSessionViewModel: ObservableObject {
             }
         }
         updateFiredCount()
-        // Help recognition with the pages' own phrases (used from the next restart).
-        speechService.contextualStrings = Array(
-            (([page, next].compactMap { $0 }.flatMap(\.cues)).map(\.trigger).filter { !$0.isEmpty }
-                + TriggerLibrary.contextualStrings(for: language)).prefix(100)
-        )
         // A page that finished preparing while open starts its scene now.
         if startingScene, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
             applyScene(Set(ambience), sourceText: "")
         }
+    }
+
+    /// The book's names and made-up words, worked out once per book text.
+    private var distinctiveCache: (key: Int, words: [String])?
+
+    private func distinctiveWords() -> [String] {
+        let texts = bookPages.map(\.text)
+        var hasher = Hasher()
+        hasher.combine(texts)
+        hasher.combine(language)
+        let key = hasher.finalize()
+        if let distinctiveCache, distinctiveCache.key == key { return distinctiveCache.words }
+        let words = RecognitionHints.distinctiveWords(in: texts, language: language)
+        distinctiveCache = (key, words)
+        return words
+    }
+
+    /// Analyze the first pages before the overview is back (off only to
+    /// measure the difference).
+    var startsPagesBeforeOverview: Bool {
+        get { bookPreparer.startsEarlyPages }
+        set { bookPreparer.startsEarlyPages = newValue }
     }
 
     private func updateFiredCount() {
@@ -909,7 +932,8 @@ final class ReadingSessionViewModel: ObservableObject {
         tracker?.transcriptRestarted()
 
         do {
-            if pageCues.isEmpty {
+            // A book's hints are set with its page (see armCurrentPage).
+            if bookPages.isEmpty {
                 speechService.contextualStrings = TriggerLibrary.contextualStrings(for: language)
             }
             try await speechService.start(language: language)

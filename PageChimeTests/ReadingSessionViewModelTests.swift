@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import PageChime
 
 @MainActor
@@ -384,21 +385,92 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready })
     }
 
-    func testWholeBookIsLookedOverFirstAndEachPageKnowsTheStory() async throws {
+    func testWholeBookIsLookedOverAndPagesAfterTheFirstTwoKnowTheStory() async throws {
         addCloudWolfAndCave()
         recognizer.texts = ["Once there was a wolf.", "The wolf howled.", "The end."]
         pages.overviewResult = BookOverview(brief: "Characters: wolf (wolf_howl).", sounds: ["wolf_howl", "made_up"])
+        pages.overviewDelay = 200_000_000
         await viewModel.prepareBook(Array(repeating: UIImage(), count: 3))
 
         XCTAssertEqual(pages.overviewPages, [["Once there was a wolf.", "The wolf howled.", "The end."]])
-        XCTAssertEqual(pages.overviewAfterPages, 0, "The overview comes before any page is analyzed")
-        XCTAssertEqual(pages.requests.map(\.overview), Array(repeating: "Characters: wolf (wolf_howl).", count: 3))
-        XCTAssertEqual(pages.requests.map(\.pageNumber), [1, 2, 3])
+        // Pages 1 and 2 don't wait for the overview; the rest know the story.
+        let overviews = Dictionary(uniqueKeysWithValues: pages.requests.map { ($0.pageNumber, $0.overview) })
+        XCTAssertEqual(overviews, [1: "", 2: "", 3: "Characters: wolf (wolf_howl)."])
+        XCTAssertEqual(pages.requests.compactMap(\.pageNumber).sorted(), [1, 2, 3])
         let second = try XCTUnwrap(pages.requests.first { $0.pageNumber == 2 })
         XCTAssertEqual(second.context, "Once there was a wolf.")
         XCTAssertEqual(second.next, "The end.")
         XCTAssertTrue(prefetcher.requested.contains(["wolf_howl"]), "The book's sounds download before reading; unknown ones are dropped")
         XCTAssertFalse(viewModel.isUnderstandingBook)
+    }
+
+    func testReadingCanStartBeforeTheWholeBookIsLookedOver() async throws {
+        // Measured on the same pretend book, with and without starting early:
+        // reading the text 30 ms a page, the overview 600 ms, a page 200 ms.
+        func secondsToPageOne(early: Bool) async -> TimeInterval {
+            let analyzer = FakePageAnalyzer()
+            analyzer.delay = 200_000_000
+            analyzer.overviewDelay = 600_000_000
+            let text = FakeTextRecognizer()
+            text.delay = 30_000_000
+            text.texts = (1...12).map { "Page \($0): the wolf walked on through the woods." }
+            let model = ReadingSessionViewModel(
+                speechService: FakeSpeech(), soundPlayer: FakePlayer(), llmService: FakeLLM(),
+                soundCache: SoundCache(fileURL: cacheURL), catalog: catalog, prefetcher: FakePrefetcher(),
+                pageAnalyzer: analyzer, textRecognizer: text, bookStore: nil, barcodeReader: RenderedBarcodeReader()
+            )
+            model.startsPagesBeforeOverview = early
+            let started = Date()
+            var pageOne: TimeInterval?
+            let watch = model.$bookPages.sink { pages in
+                if pageOne == nil, pages.first?.status == .ready { pageOne = Date().timeIntervalSince(started) }
+            }
+            await model.prepareBook(Array(repeating: UIImage(), count: 12))
+            watch.cancel()
+            XCTAssertTrue(model.bookPages.allSatisfy { $0.status == .ready })
+            XCTAssertEqual(analyzer.overviewPages.count, 1)
+            return pageOne ?? .infinity
+        }
+        let before = await secondsToPageOne(early: false)
+        let after = await secondsToPageOne(early: true)
+        print("Page 1 ready after \(Int(before * 1000)) ms waiting for the overview, \(Int(after * 1000)) ms starting early")
+        XCTAssertGreaterThan(before, 0.9)
+        XCTAssertLessThan(after, before / 2)
+    }
+
+    func testTheFirstPagesStillUseASharedPlanBeforeBeingAnalyzed() async throws {
+        let isbn = "9780306406157"
+        let first = "Once upon a time a little wolf lived in the woods. Every night the wolf howled at the moon."
+        pages.shared = SharedBookPlan(isbn: isbn, overview: nil, pages: [
+            SharedBookPlan.Page(
+                position: 1, fingerprint: Array(PlanHash.fingerprint(first, .english)), hasText: true,
+                cues: [.init(id: "dog_bark", hash: PlanHash.fnv1a("the wolf howled at the moon"), len: 6, pos: 0.7)],
+                ambience: nil, elements: [], arrival: nil, upcoming: [], matches: 1
+            ),
+        ])
+        recognizer.texts = [first, "The end of the story, and goodnight."]
+        await viewModel.prepareBook([Self.photo(), Self.photo(), try XCTUnwrap(UITestHooks.renderBarcode(isbn))])
+        XCTAssertTrue(viewModel.bookPages[0].isShared)
+        XCTAssertEqual(pages.requests.compactMap(\.pageNumber), [2], "Page 1 came from the shared plan, not the AI")
+    }
+
+    func testRecognitionHearsTheWholeBooksNamesAndThePagesWords() async throws {
+        recognizer.texts = RecognitionHintsTests.story
+        await viewModel.prepareBook(Array(repeating: Self.photo(), count: 3))
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+
+        let hints = speech.contextualStrings
+        XCTAssertLessThanOrEqual(hints.count, RecognitionHints.limit)
+        // Names from every page, page 3's too, come first.
+        XCTAssertTrue(Array(hints.prefix(8)).contains("quoggle"), "\(hints.prefix(8))")
+        XCTAssertTrue(hints.contains("Zibbo the glimmerwump lived"), "Page 1's own words")
+        XCTAssertTrue(hints.contains("Every morning Zibbo hummed"), "…and the next page's")
+        XCTAssertFalse(hints.contains("One rainy day a quoggle"), "Not yet page 3's phrases")
+
+        viewModel.showPage(2)
+        XCTAssertTrue(speech.contextualStrings.contains("One rainy day a quoggle"), "Turning the page brings the next one's words")
+        viewModel.endStory()
     }
 
     func testPagesAreStillAnalyzedWhenTheOverviewFails() async throws {
@@ -1164,12 +1236,14 @@ private final class FakePageAnalyzer: PageAnalyzing, @unchecked Sendable {
         return shared
     }
     var overviewError: Error?
+    var overviewDelay: UInt64 = 0
     private(set) var overviewPages: [[String]] = []
     /// When the overview was asked for, relative to page requests.
     private(set) var overviewAfterPages: Int?
     func overview(of pages: [String]) async throws -> BookOverview {
         overviewPages.append(pages)
         overviewAfterPages = texts.count
+        if overviewDelay > 0 { try await Task.sleep(nanoseconds: overviewDelay) }
         if let overviewError { throw overviewError }
         return overviewResult
     }
@@ -1197,7 +1271,9 @@ private final class FakeTextRecognizer: PageTextRecognizing {
     /// Read in turn, one per photo, before falling back to `text`.
     var texts: [String] = []
     var error: Error?
+    var delay: UInt64 = 0
     func recognizeText(in _: UIImage, language _: ReadingLanguage) async throws -> String {
+        if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         if let error { throw error }
         return texts.isEmpty ? text : texts.removeFirst()
     }

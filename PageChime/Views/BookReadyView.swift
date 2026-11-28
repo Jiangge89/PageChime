@@ -82,6 +82,12 @@ struct BookReadyView: View {
             if !progress.isDone {
                 ProgressView(value: progressValue, total: 1)
                     .tint(Theme.gold)
+                if canStart {
+                    Text(copy("The first pages are ready: you can start reading now.", "前面的页已经好了，现在就可以开始读"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.success)
+                        .accessibilityIdentifier("readyToStart")
+                }
             }
             if let isbn {
                 Text(sharedCount > 0
