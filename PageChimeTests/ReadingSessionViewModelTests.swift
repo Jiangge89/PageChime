@@ -9,6 +9,7 @@ final class ReadingSessionViewModelTests: XCTestCase {
     private var llm: FakeLLM!
     private var cacheURL: URL!
     private var bookStore: BookStore!
+    private var records: ReadingRecordStore!
     private var viewModel: ReadingSessionViewModel!
     private var catalog: FakeCatalog!
     private var prefetcher: FakePrefetcher!
@@ -27,6 +28,7 @@ final class ReadingSessionViewModelTests: XCTestCase {
         cacheURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("sound_cache_\(UUID().uuidString).json")
         bookStore = BookStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Books-\(UUID().uuidString)"))
+        records = ReadingRecordStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Readings-\(UUID().uuidString)"))
         viewModel = ReadingSessionViewModel(
             speechService: speech,
             soundPlayer: player,
@@ -37,7 +39,8 @@ final class ReadingSessionViewModelTests: XCTestCase {
             pageAnalyzer: pages,
             textRecognizer: recognizer,
             bookStore: bookStore,
-            barcodeReader: RenderedBarcodeReader()
+            barcodeReader: RenderedBarcodeReader(),
+            recordStore: records
         )
         viewModel.currentTime = { [unowned self] in self.now }
 
@@ -573,6 +576,144 @@ final class ReadingSessionViewModelTests: XCTestCase {
             transcript += (transcript.isEmpty ? "" : " ") + word
             speech.send(transcript)
         }
+    }
+
+    // MARK: - Reading record and "that's wrong"
+
+    func testTheReadingIsRecordedOnThisPhoneAndRated() async throws {
+        await prepareFollowBook()
+        let bookID = try XCTUnwrap(viewModel.openBookID)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("wolf_howl") }
+        now += 30
+        say(Self.followBook[1], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.page?.number == 2 }
+        viewModel.endStory()
+
+        let record = try XCTUnwrap(records.all().first)
+        XCTAssertEqual(record.bookID, bookID)
+        XCTAssertEqual(record.mode, .wholeBook)
+        XCTAssertEqual(record.pageCount, 4)
+        XCTAssertTrue(record.heard.map(\.text).joined(separator: " ").contains("the wolf howled at the moon"), "\(record.heard)")
+        let howl = try XCTUnwrap(record.played.first { $0.soundID == "wolf_howl" })
+        XCTAssertEqual(howl.source, .page)
+        XCTAssertEqual(howl.trigger, "the wolf howled at the moon")
+        XCTAssertEqual(howl.page, 1)
+        XCTAssertEqual(record.pageEvents.map(\.kind), [.followed])
+        XCTAssertEqual(record.pageEvents.first?.page, 2)
+        XCTAssertEqual(viewModel.lastRecord?.id, record.id)
+
+        viewModel.rate(4)
+        XCTAssertEqual(records.all().first?.rating, 4)
+        XCTAssertEqual(viewModel.lastRecord?.rating, 4)
+
+        // Removing the book removes its readings.
+        viewModel.deleteBook(bookID)
+        XCTAssertTrue(records.all().isEmpty)
+    }
+
+    func testASoundMarkedWrongNeverPlaysThereAgainInThisBook() async throws {
+        await prepareFollowBook()
+        let bookID = try XCTUnwrap(viewModel.openBookID)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.lastPlayed?.soundID == "wolf_howl" }
+        let howl = try XCTUnwrap(viewModel.lastPlayed)
+        XCTAssertEqual(howl.trigger, "the wolf howled at the moon")
+
+        let others = viewModel.alternatives(to: howl)
+        XCTAssertFalse(others.isEmpty)
+        XCTAssertFalse(others.contains("wolf_howl"))
+        XCTAssertLessThanOrEqual(others.count, 4)
+
+        viewModel.markWrong(howl, replacement: nil)
+        XCTAssertEqual(viewModel.markedWrong.count, 1)
+        viewModel.endStory()
+        XCTAssertEqual(viewModel.lastRecord?.wrong.first?.soundID, "wolf_howl")
+        XCTAssertEqual(bookStore.book(bookID)?.feedback?.first?.page, 1)
+
+        // Another night, the same book: silent there, the rest as before.
+        viewModel.resetStory()
+        player.clear()
+        viewModel.openStoredBook(bookID)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        transcript = ""
+        say(Self.followBook[0] + " " + Self.followBook[1], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.sceneCalls.last == ["cave_drips"] }
+        XCTAssertFalse(player.playedIDs.contains("wolf_howl"))
+        viewModel.endStory()
+    }
+
+    func testAnotherSoundChosenPlaysInsteadFromThenOn() async throws {
+        await prepareFollowBook()
+        let bookID = try XCTUnwrap(viewModel.openBookID)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.viewModel.lastPlayed?.soundID == "wolf_howl" }
+        viewModel.markWrong(try XCTUnwrap(viewModel.lastPlayed), replacement: "dog_bark")
+        XCTAssertEqual(player.playedIDs.last, "dog_bark", "The choice plays once at once, to hear it")
+        viewModel.endStory()
+
+        viewModel.resetStory()
+        player.clear()
+        viewModel.openStoredBook(bookID)
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        transcript = ""
+        say(Self.followBook[0], after: &transcript)
+        try await waitUntil(timeout: 0.5) { self.player.playedIDs.contains("dog_bark") }
+        XCTAssertFalse(player.playedIDs.contains("wolf_howl"))
+        XCTAssertEqual(viewModel.lastPlayed?.source, .replacement)
+        viewModel.endStory()
+        XCTAssertTrue(viewModel.lastRecord?.played.contains { $0.soundID == "dog_bark" && $0.source == .replacement } ?? false)
+    }
+
+    func testWithoutABookAWrongSoundIsSilencedForThisReadingOnly() async throws {
+        viewModel.toggleListening()
+        viewModel.closeBook()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        var transcript = ""
+        say("the dog barked", after: &transcript)
+        try await waitUntil(timeout: 1) { self.viewModel.lastPlayed?.soundID == "dog_bark" }
+        let bark = try XCTUnwrap(viewModel.lastPlayed)
+        XCTAssertEqual(bark.source, .keyword)
+        XCTAssertNil(bark.page)
+        viewModel.markWrong(bark, replacement: nil)
+        now += 60
+        say("and then the dog barked again", after: &transcript)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(player.playedIDs.filter { $0 == "dog_bark" }.count, 1)
+        viewModel.endStory()
+        XCTAssertEqual(records.all().first?.mode, .noBook)
+
+        viewModel.resetStory()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        transcript = ""
+        say("the dog barked", after: &transcript)
+        try await waitUntil(timeout: 1) { self.player.playedIDs.filter { $0 == "dog_bark" }.count == 2 }
+        viewModel.endStory()
+    }
+
+    func testRecordsAreKeptAMonthAtMost() throws {
+        let store = ReadingRecordStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("Readings-\(UUID().uuidString)"))
+        let old = ReadingRecord(id: UUID(), mode: .noBook, language: .english, startedAt: now.addingTimeInterval(-31 * 24 * 3600), pageCount: 0)
+        store.save(old, now: now)
+        XCTAssertTrue(store.all().isEmpty)
+        for minute in 0..<(ReadingRecordStore.keepAtMost + 3) {
+            store.save(ReadingRecord(id: UUID(), mode: .noBook, language: .english, startedAt: now.addingTimeInterval(Double(minute) * 60), pageCount: 0), now: now)
+        }
+        XCTAssertEqual(store.all().count, ReadingRecordStore.keepAtMost)
+        store.removeAll()
     }
 
     func testReadingStraightOnTurnsThePageAndPlaysItsCue() async throws {
@@ -1206,6 +1347,7 @@ private final class FakeCatalog: SoundCatalogProviding {
     var cloud: [String: SoundInfo] = [:]
     var names: Set<String> = []
     func cloudSoundNames() -> Set<String> { names }
+    func allSoundIDs() -> [String] { BundledSoundCatalog.shared.allSoundIDs() + cloud.keys.sorted() }
     func info(for soundID: String) -> SoundInfo? {
         BundledSoundCatalog.shared.info(for: soundID) ?? cloud[soundID]
     }
@@ -1311,6 +1453,11 @@ private final class FakePlayer: SoundEffectPlaying {
         onDownload?(SoundDownload(soundID: soundID, phase: phase))
     }
     func setAmbience(_ events: [StoryEvent]) { sceneCalls.append(events.map(\.soundID).sorted()) }
+    func clear() {
+        playedIDs = []
+        plays = []
+        sceneCalls = []
+    }
     func noteSpeechActivity() { speechActivityCount += 1 }
     func stopAll() {}
     func setVolume(_: Float) {}

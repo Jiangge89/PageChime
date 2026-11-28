@@ -29,6 +29,14 @@ struct ReadingView: View {
     var onPickPage: (Int) -> Void = { _ in }
     /// Reading a book known only by its cover, with guessed sounds.
     var isPrediction = false
+    /// The latest one-shot and what set it off, for "that's wrong".
+    var lastPlayed: PlayedSound?
+    /// Reading a book (a "wrong" is kept with it) or not.
+    var isBook = false
+    var alternatives: (PlayedSound) -> [String] = { _ in [] }
+    var onMarkWrong: (PlayedSound, String?) -> Void = { _, _ in }
+
+    @State private var wrongSound: PlayedSound?
 
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("showHeardWords") private var showHeardWords = true
@@ -45,8 +53,10 @@ struct ReadingView: View {
             Spacer()
             center
             Spacer()
+            justPlayed
+                .padding(.bottom, 18)
             progress
-                .padding(.bottom, 36)
+                .padding(.bottom, 30)
             controls
         }
         .padding(.horizontal, 24)
@@ -77,6 +87,12 @@ struct ReadingView: View {
         .onDisappear { dimmer.restore() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, dimWhileReading { dimmer.dim() } else { dimmer.restore() }
+        }
+        .sheet(item: $wrongSound) { sound in
+            WrongSoundView(
+                copy: copy, sound: sound, candidates: alternatives(sound), isBook: isBook,
+                onReplace: { onMarkWrong(sound, $0) }, onSilence: { onMarkWrong(sound, nil) }
+            )
         }
         // Ripple when a sound is heard, not while it is still downloading.
         .onChange(of: playingSoundID) { _, id in
@@ -360,6 +376,50 @@ struct ReadingView: View {
             }
         }
         return copy("Start reading aloud", "开始大声朗读吧")
+    }
+
+    /// The sound that just played, what set it off, and "wrong". Space is
+    /// kept so the layout doesn't jump.
+    private var justPlayed: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.wave.2")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.gold)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(copy("Just played: \(lastPlayed.map { SoundName.display($0.soundID) } ?? "")",
+                          "刚响：\(lastPlayed.map { SoundName.display($0.soundID) } ?? "")"))
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if let trigger = lastPlayed?.trigger, !trigger.isEmpty {
+                    Text(copy("At “\(trigger)”", "读到「\(trigger)」"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(copy("Wrong", "不对")) {
+                if let lastPlayed { wrongSound = lastPlayed }
+            }
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Theme.gold)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .overlay(Capsule().stroke(Theme.gold, lineWidth: 1))
+            .contentShape(Capsule())
+            .accessibilityLabel(copy("That sound is wrong", "这个音效不对"))
+            .accessibilityIdentifier("wrongButton")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.surfaceLow.opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(minHeight: 58)
+        .opacity(lastPlayed == nil || isPaused ? 0 : 1)
+        .disabled(lastPlayed == nil || isPaused)
+        .accessibilityHidden(lastPlayed == nil || isPaused)
+        .animation(.easeInOut(duration: 0.3), value: lastPlayed)
     }
 
     @ViewBuilder

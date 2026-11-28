@@ -98,6 +98,8 @@ private struct PageCue {
     /// Normalized phrases, any of which fires the cue: the whole trigger and,
     /// for long ones, its end, in case recognition garbles the start.
     let patterns: [String]
+    /// The words on the page, when known.
+    var trigger: String?
     /// For a book known only from a shared plan: the phrase's hash and
     /// length in words, matched against windows of what's heard.
     var hashed: HashedPhrase?
@@ -161,6 +163,10 @@ final class ReadingSessionViewModel: ObservableObject {
     /// playing, or not asked for).
     @Published private(set) var soundStatus: [String: SoundStatus] = [:]
     @Published private(set) var notice: ReadingNotice?
+    /// The latest one-shot that played and what set it off, for "that's wrong".
+    @Published private(set) var lastPlayed: PlayedSound?
+    /// The reading just finished, for the recap.
+    @Published private(set) var lastRecord: ReadingRecord?
 
     var currentTime: () -> Date = { Date() }
     /// Whether page pictures are sent for analysis (Settings).
@@ -182,6 +188,12 @@ final class ReadingSessionViewModel: ObservableObject {
     private let bookPreparer: BookPreparer
     private let textRecognizer: PageTextRecognizing
     private let bookStore: BookStore?
+    private let recordStore: ReadingRecordStore?
+    /// The reading in progress, put together as it goes.
+    private var record: ReadingRecord?
+    /// Sounds marked wrong in the open book (saved with it), or, without a
+    /// book, in this reading only.
+    private var feedback: [SoundFeedback] = []
     private var bookCreatedAt: Date?
     private var savedPages: [BookPage] = []
     private var sessionID: UInt = 0
@@ -246,9 +258,11 @@ final class ReadingSessionViewModel: ObservableObject {
         pageAnalyzer: PageAnalyzing? = Backend.shared == nil ? nil : BackendSoundMatcher(),
         textRecognizer: PageTextRecognizing = VisionTextRecognizer(),
         bookStore: BookStore? = .shared,
-        barcodeReader: BarcodeReading = VisionBarcodeReader()
+        barcodeReader: BarcodeReading = VisionBarcodeReader(),
+        recordStore: ReadingRecordStore? = .shared
     ) {
         self.bookStore = bookStore
+        self.recordStore = recordStore
         self.speechService = speechService
         self.eventEngine = eventEngine
         self.soundPlayer = soundPlayer
@@ -316,6 +330,14 @@ final class ReadingSessionViewModel: ObservableObject {
     func startReading() {
         beginStory()
         story?.mode = readingMode
+        if record == nil {
+            let book = openBookID.flatMap { bookStore?.book($0) }
+            record = ReadingRecord(
+                id: UUID(), bookID: book?.id, bookTitle: book?.title ?? coverTitle, mode: readingMode, language: language,
+                startedAt: currentTime(), pageCount: bookPages.count
+            )
+            lastRecord = nil
+        }
         markBookRead()
         isPaused = false
         Task { await startSession(resetCues: true) }
@@ -337,6 +359,13 @@ final class ReadingSessionViewModel: ObservableObject {
         if isStartingOrListening { stopSession() }
         isPaused = false
         story?.endedAt = currentTime()
+        if var record {
+            record.endedAt = currentTime()
+            record.pageCount = bookPages.count
+            recordStore?.save(record, now: currentTime())
+            lastRecord = record
+            self.record = nil
+        }
     }
 
     /// Back to a blank slate for the next story.
@@ -344,8 +373,84 @@ final class ReadingSessionViewModel: ObservableObject {
         if isStartingOrListening { stopSession() }
         isPaused = false
         story = nil
+        record = nil
+        lastRecord = nil
         closeBook()
     }
+
+    /// The parent's rating of the reading just finished (1–5).
+    func rate(_ stars: Int) {
+        guard var record = lastRecord else { return }
+        record.rating = min(max(stars, 1), 5)
+        recordStore?.save(record, now: currentTime())
+        lastRecord = record
+    }
+
+    /// Seconds into the reading, for the record.
+    private var readingTime: TimeInterval {
+        record.map { currentTime().timeIntervalSince($0.startedAt) } ?? 0
+    }
+
+    // MARK: - "That's wrong"
+
+    /// Marks a sound wrong where it played: another sound plays there from
+    /// now on (and once now, to hear it), or none. Kept with the book on
+    /// this phone; without a book, for this reading only.
+    func markWrong(_ sound: PlayedSound, replacement: String?) {
+        let rule = SoundFeedback(page: sound.page, soundID: sound.soundID, replacement: replacement, trigger: sound.trigger, at: currentTime())
+        feedback.removeAll { $0.soundID == rule.soundID && $0.page == rule.page }
+        feedback.append(rule)
+        let time = readingTime
+        record?.wrong.append(.init(at: time, page: sound.page, soundID: sound.soundID, trigger: sound.trigger, replacement: replacement))
+        if let id = openBookID, var book = bookStore?.book(id) {
+            book.feedback = feedback
+            bookStore?.save(book)
+            shelf = bookStore?.all() ?? shelf
+        }
+        appendLog(text: sound.trigger ?? "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [],
+                  note: "marked wrong: \(sound.soundID) → \(replacement ?? "no sound") on page \(sound.page.map(String.init) ?? "-")")
+        if let replacement, isListening {
+            cooldowns[replacement] = nil
+            playSound(replacement, sourceText: sound.trigger ?? "", position: transcript.count, source: .replacement, trigger: sound.trigger)
+        } else if lastPlayed?.id == sound.id {
+            lastPlayed = nil
+        }
+    }
+
+    /// Sounds that might fit where `sound` played: those the words name,
+    /// other sounds of the same thing, the book's own sounds of the same
+    /// kind, then others of the same kind.
+    func alternatives(to sound: PlayedSound, limit: Int = 4) -> [String] {
+        guard let info = catalog.info(for: sound.soundID) else { return [] }
+        var seen: Set<String> = [sound.soundID]
+        var result: [String] = []
+        func add(_ ids: [String]) {
+            for id in ids where result.count < limit {
+                guard let other = catalog.info(for: id), !other.isAmbience, seen.insert(id).inserted else { continue }
+                result.append(id)
+            }
+        }
+        if let trigger = sound.trigger {
+            add(eventEngine.matches(in: trigger, language: language).map(\.soundID))
+        }
+        let all = catalog.allSoundIDs()
+        add(all.filter { catalog.info(for: $0)?.entity == info.entity })
+        let bookSounds = (bookPreparer.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs)
+        add(bookSounds.filter { catalog.info(for: $0)?.type == info.type })
+        add(all.filter { catalog.info(for: $0)?.type == info.type })
+        return result
+    }
+
+    /// The readings kept on this phone, newest first.
+    var readingRecords: [ReadingRecord] { recordStore?.all() ?? [] }
+
+    func deleteReadingRecords() {
+        objectWillChange.send()
+        recordStore?.removeAll()
+    }
+
+    /// Sounds marked wrong in this reading.
+    var markedWrong: [ReadingRecord.Wrong] { (record ?? lastRecord)?.wrong ?? [] }
 
     // MARK: - Book
 
@@ -362,6 +467,9 @@ final class ReadingSessionViewModel: ObservableObject {
     func prepareBook(_ images: [UIImage]) async {
         let coverOnly = openBookID.flatMap { bookStore?.book($0) }.flatMap { $0.isCoverOnly ? $0 : nil }
         closeBook()
+        // What was marked wrong on the cover-only book still holds for the
+        // whole book.
+        feedback = coverOnly?.feedback ?? []
         beginStory()
         let id = coverOnly?.id ?? UUID()
         openBookID = id
@@ -401,6 +509,10 @@ final class ReadingSessionViewModel: ObservableObject {
     /// reading carries on from there.
     func showPage(_ number: Int) {
         guard bookPages.indices.contains(number - 1) else { return }
+        if record != nil, number != currentPageNumber {
+            let time = readingTime
+            record?.pageEvents.append(.init(at: time, page: number, kind: .byHand))
+        }
         tracker?.move(to: number)
         isPageLost = false
         openPage(number)
@@ -423,7 +535,7 @@ final class ReadingSessionViewModel: ObservableObject {
         }
         // A page of pictures only may have a sound for turning to it.
         if isListening, let arrival = page?.arrival, !(page?.hasWords ?? true) {
-            if playSound(arrival, sourceText: "", position: transcript.count) {
+            if playSound(arrival, sourceText: "", position: transcript.count, source: .arrival) {
                 appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [arrival], note: "page \(number): picture only")
             }
         }
@@ -551,6 +663,7 @@ final class ReadingSessionViewModel: ObservableObject {
         beginStory()
         openBookID = id
         bookCreatedAt = book.createdAt
+        feedback = book.feedback ?? []
         if book.isCoverOnly, let guess = book.coverGuess {
             bookISBN = book.isbn
             coverTitle = book.title
@@ -577,6 +690,7 @@ final class ReadingSessionViewModel: ObservableObject {
 
     func deleteBook(_ id: UUID) {
         bookStore?.delete(id)
+        recordStore?.deleteAll(of: id)
         if openBookID == id { openBookID = nil }
         shelf = bookStore?.all() ?? []
     }
@@ -597,6 +711,7 @@ final class ReadingSessionViewModel: ObservableObject {
         book.overview = bookPreparer.overview
         book.isbn = bookPreparer.isbn ?? book.isbn
         book.coverGuess = nil
+        if !feedback.isEmpty { book.feedback = feedback }
         book.language = language
         if !book.titleIsCustom {
             book.title = coverTitle ?? StoredBook.title(from: bookPages, language: language, date: book.createdAt)
@@ -631,6 +746,7 @@ final class ReadingSessionViewModel: ObservableObject {
         pageCues = []
         armedPage = nil
         firedCueCount = 0
+        feedback = []
         speechService.contextualStrings = TriggerLibrary.contextualStrings(for: language)
     }
 
@@ -767,6 +883,8 @@ final class ReadingSessionViewModel: ObservableObject {
             turnFollowingTheReading(to: number)
         case .lost:
             isPageLost = true
+            let time = readingTime
+            if let page = currentPageNumber { record?.pageEvents.append(.init(at: time, page: page, kind: .lost)) }
             appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page follow: lost on page \(currentPageNumber ?? 0)")
         case .found(let number):
             isPageLost = false
@@ -778,6 +896,8 @@ final class ReadingSessionViewModel: ObservableObject {
         guard number != currentPageNumber else { return }
         isPageLost = false
         openPage(number)
+        let time = readingTime
+        record?.pageEvents.append(.init(at: time, page: number, kind: .followed))
         appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "page follow: turned to page \(number)")
         autoTurnedTo = number
         autoTurnNoticeItem?.cancel()
@@ -846,7 +966,7 @@ final class ReadingSessionViewModel: ObservableObject {
                 patterns.append(SoundCache.normalize(words.suffix(3).joined(separator: " "), language: language))
             }
         }
-        return PageCue(page: page, soundID: match.soundID, patterns: patterns)
+        return PageCue(page: page, soundID: match.soundID, patterns: patterns, trigger: match.trigger)
     }
 
     /// Plays page cues whose phrase was just read. Each fires once per
@@ -882,10 +1002,10 @@ final class ReadingSessionViewModel: ObservableObject {
                 }
                 turnFollowingTheReading(to: cue.page)
                 // Re-arming kept this cue fired; find it again.
-                return runPageCuesAfterTurn(text, firstSound: cue.soundID, played: played)
+                return runPageCuesAfterTurn(text, firstSound: cue.soundID, trigger: cue.trigger, played: played)
             }
             pageCues[index].fired = true
-            if play(cue.soundID, text: text) { played.append(cue.soundID) }
+            if play(cue.soundID, text: text, trigger: cue.trigger) { played.append(cue.soundID) }
         }
         updateFiredCount()
         if !played.isEmpty {
@@ -893,21 +1013,29 @@ final class ReadingSessionViewModel: ObservableObject {
         }
     }
 
-    private func runPageCuesAfterTurn(_ text: String, firstSound: String, played: [String]) {
+    private func runPageCuesAfterTurn(_ text: String, firstSound: String, trigger: String?, played: [String]) {
         var played = played
-        if play(firstSound, text: text) { played.append(firstSound) }
+        if play(firstSound, text: text, trigger: trigger) { played.append(firstSound) }
         updateFiredCount()
         appendLog(text: String(text.suffix(60)), method: .page, waitMs: 0, analysisMs: 0, soundIDs: played)
         runPageCues(text)
     }
 
     /// Plays a page cue's sound: ambience changes the scene.
-    private func play(_ soundID: String, text: String) -> Bool {
+    private func play(_ soundID: String, text: String, trigger: String?) -> Bool {
+        // A shared plan's cue has no words on this phone: the last ones heard.
+        let trigger = trigger.flatMap { $0.isEmpty ? nil : $0 } ?? Self.lastWords(of: text, language: language)
         if catalog.info(for: soundID)?.isAmbience == true {
             applyScene([soundID], sourceText: text)
             return true
         }
-        return playSound(soundID, sourceText: text, position: text.count)
+        return playSound(soundID, sourceText: text, position: text.count, source: .page, trigger: trigger)
+    }
+
+    /// The last few words heard.
+    private static func lastWords(of text: String, language: ReadingLanguage, count: Int = 4) -> String {
+        if language == .chinese { return String(text.filter { !$0.isWhitespace && !$0.isPunctuation }.suffix(count + 2)) }
+        return text.split(whereSeparator: \.isWhitespace).suffix(count).joined(separator: " ")
     }
 
     // MARK: - Session Lifecycle
@@ -955,7 +1083,20 @@ final class ReadingSessionViewModel: ObservableObject {
         }
     }
 
+    /// What was heard, for the reading record.
+    private func recordHeard(_ text: String, fromBook: Bool?, quiet: Bool) {
+        guard record != nil, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let heard = ReadingRecord.Heard(at: readingTime, page: currentPageNumber, text: text, fromBook: fromBook)
+        record?.heard.append(heard)
+        if fromBook == false { record?.offBook.append(heard) }
+        if quiet { record?.quiet.append(heard) }
+    }
+
     private func stopSession() {
+        // The words since the last stretch sent off still belong in the record.
+        if transcript.count > dispatchedLength {
+            recordHeard(String(transcript.dropFirst(dispatchedLength)), fromBook: nil, quiet: false)
+        }
         sessionID &+= 1
         pageFollowPauseItem?.cancel()
         pageFollowPauseItem = nil
@@ -975,6 +1116,7 @@ final class ReadingSessionViewModel: ObservableObject {
         currentScene.removeAll()
         sceneIDs = []
         lastOneShot = nil
+        lastPlayed = nil
         soundStatus = [:]
         noticeWorkItem?.cancel()
         noticeWorkItem = nil
@@ -1086,7 +1228,8 @@ final class ReadingSessionViewModel: ObservableObject {
             heardKeywords.append((match.soundID, end))
             heardSomethingOnNextPage(match.soundID)
             if let entity = catalog.info(for: match.soundID)?.entity, pageEntities.contains(entity) { continue }
-            if playSound(match.soundID, sourceText: tail, position: end) {
+            let keyword = Self.lastWords(of: String(tail.prefix(max(0, end - offset))), language: language, count: 2)
+            if playSound(match.soundID, sourceText: tail, position: end, source: .keyword, trigger: keyword) {
                 played.append(match.soundID)
             }
         }
@@ -1157,11 +1300,14 @@ final class ReadingSessionViewModel: ObservableObject {
 
         // Reading a prepared page: its own cues have it covered, so there's
         // nothing to ask the AI. Only what's said off the page is analyzed.
-        if let page, page.status == .ready, page.hasWords, let tracker, !tracker.isLost,
-           tracker.isFromTheBook(segment) ?? true {
+        let fromBook = page.flatMap { page in page.hasWords ? tracker?.isFromTheBook(segment) : nil }
+        if let page, page.status == .ready, page.hasWords, let tracker, !tracker.isLost, fromBook ?? true {
+            recordHeard(segment, fromBook: true, quiet: !lastPlayedPosition.values.contains { $0 > segmentStart })
             appendLog(text: segment, method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "from the book: no live analysis")
             return
         }
+        // Whether anything played for it is known once the AI answers.
+        recordHeard(segment, fromBook: fromBook, quiet: false)
 
         let analysisStart = currentTime()
         let waitMs = Int(analysisStart.timeIntervalSince(triggeredAt) * 1000)
@@ -1171,7 +1317,7 @@ final class ReadingSessionViewModel: ObservableObject {
         let cachedSounds = soundCache.lookup(text: segment, language: segmentLanguage)
         if !cachedSounds.isEmpty {
             let played = cachedSounds.filter {
-                playAnalyzedSound($0, segment: segment, segmentStart: segmentStart, position: text.count)
+                playAnalyzedSound($0, segment: segment, segmentStart: segmentStart, position: text.count, trigger: nil)
             }
             let analysisMs = Int(currentTime().timeIntervalSince(analysisStart) * 1000)
             appendLog(text: segment, method: .cache, waitMs: waitMs, analysisMs: analysisMs, soundIDs: played)
@@ -1260,7 +1406,10 @@ final class ReadingSessionViewModel: ObservableObject {
         for soundID in oneShots.map(\.id) {
             if isStale {
                 dropped.append(soundID)
-            } else if playAnalyzedSound(soundID, segment: segment, segmentStart: segmentStart, position: position) {
+            } else if playAnalyzedSound(
+                soundID, segment: segment, segmentStart: segmentStart, position: position,
+                trigger: oneShots.first { $0.id == soundID }?.trigger
+            ) {
                 played.append(soundID)
             }
         }
@@ -1276,7 +1425,7 @@ final class ReadingSessionViewModel: ObservableObject {
             applyScene(scene, sourceText: segment)
             notes.append("scene: " + (scene.isEmpty ? "quiet" : scene.sorted().joined(separator: ", ")))
         } else {
-            played += inlineAmbience.filter { playSound($0, sourceText: segment, position: position) }
+            played += inlineAmbience.filter { playSound($0, sourceText: segment, position: position, source: .scene) }
         }
         if !dropped.isEmpty {
             notes.append("late, skipped: " + dropped.joined(separator: ", "))
@@ -1294,6 +1443,10 @@ final class ReadingSessionViewModel: ObservableObject {
         // next to sounds that do fit ("it rained" while the rain plays).
         let stayedSilent = played.isEmpty && analysis.ambience == nil && inlineAmbience.isEmpty
             && !lastPlayedPosition.values.contains { $0 > segmentStart }
+        if stayedSilent, var record, let index = record.heard.lastIndex(where: { $0.text == segment }) {
+            record.quiet.append(record.heard[index])
+            self.record = record
+        }
         if let phrase = analysis.missing.first, stayedSilent {
             // Name the words only if they were really read.
             let normalized = SoundCache.normalize(phrase, language: language)
@@ -1323,6 +1476,8 @@ final class ReadingSessionViewModel: ObservableObject {
         soundPlayer.setAmbience(events)
         for event in events where !currentScene.contains(event.soundID) {
             addRecentEffect(event)
+            let time = readingTime
+            record?.played.append(.init(at: time, page: currentPageNumber, soundID: event.soundID, source: .scene))
         }
         currentScene = soundIDs
         sceneIDs = soundIDs.sorted()
@@ -1331,7 +1486,7 @@ final class ReadingSessionViewModel: ObservableObject {
     /// Plays a sound found by cache/LLM unless the keyword path already
     /// played it, or another sound of the same thing (a wolf's howl, then
     /// its growl), for this stretch of text.
-    private func playAnalyzedSound(_ soundID: String, segment: String, segmentStart: Int, position: Int) -> Bool {
+    private func playAnalyzedSound(_ soundID: String, segment: String, segmentStart: Int, position: Int, trigger: String?) -> Bool {
         if let lastPosition = lastPlayedPosition[soundID], lastPosition > segmentStart {
             return false
         }
@@ -1339,13 +1494,28 @@ final class ReadingSessionViewModel: ObservableObject {
            let lastPosition = lastEntityPosition[entity], lastPosition > segmentStart {
             return false
         }
-        return playSound(soundID, sourceText: segment, position: position)
+        return playSound(soundID, sourceText: segment, position: position, source: .live, trigger: trigger)
     }
 
     // MARK: - Playback
 
+    /// What the parent said instead of this sound here, if they did.
+    private func feedbackRule(for soundID: String) -> SoundFeedback? {
+        feedback.last { $0.applies(to: soundID, page: currentPageNumber) }
+    }
+
     @discardableResult
-    private func playSound(_ soundID: String, sourceText: String, position: Int) -> Bool {
+    private func playSound(
+        _ soundID: String, sourceText: String, position: Int,
+        source: ReadingRecord.Source = .live, trigger: String? = nil
+    ) -> Bool {
+        // Marked wrong here: the parent's choice plays instead, or nothing.
+        if source != .replacement, let rule = feedbackRule(for: soundID) {
+            appendLog(text: trigger ?? "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: rule.replacement.map { [$0] } ?? [],
+                      note: "marked wrong here: \(soundID) → \(rule.replacement ?? "no sound")")
+            guard let replacement = rule.replacement, replacement != soundID else { return false }
+            return playSound(replacement, sourceText: sourceText, position: position, source: .replacement, trigger: trigger)
+        }
         let now = currentTime()
         if let lastFired = cooldowns[soundID], now.timeIntervalSince(lastFired) < cooldownInterval {
             return false
@@ -1361,7 +1531,10 @@ final class ReadingSessionViewModel: ObservableObject {
             if currentScene.insert(soundID).inserted { sceneIDs = currentScene.sorted() }
         } else {
             lastOneShot = event
+            lastPlayed = PlayedSound(id: event.id, soundID: soundID, trigger: trigger, page: currentPageNumber, source: source)
         }
+        let time = readingTime
+        record?.played.append(.init(at: time, page: currentPageNumber, soundID: soundID, source: source, trigger: trigger))
         cooldowns[soundID] = now
         lastPlayedPosition[soundID] = position
         if let entity = catalog.info(for: soundID)?.entity { lastEntityPosition[entity] = position }
@@ -1381,10 +1554,12 @@ final class ReadingSessionViewModel: ObservableObject {
             clearNotice { $0 == .downloading(soundID: soundID) }
             phase = "arrived, playing"
         case .tooLate:
+            markRecorded(soundID) { $0.late = true }
             soundStatus[soundID] = .nextTime
             showNotice(.downloadedLate(soundID: soundID), for: 6)
             phase = "arrived too late, plays next time"
         case .failed:
+            markRecorded(soundID) { $0.failed = true }
             soundStatus[soundID] = .failed
             showNotice(.downloadFailed(soundID: soundID), for: 8)
             phase = "failed"
@@ -1394,6 +1569,11 @@ final class ReadingSessionViewModel: ObservableObject {
             phase = "arrived after the scene changed"
         }
         appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "download: \(soundID) \(phase)")
+    }
+
+    private func markRecorded(_ soundID: String, _ change: (inout ReadingRecord.Played) -> Void) {
+        guard let index = record?.played.lastIndex(where: { $0.soundID == soundID }) else { return }
+        change(&record!.played[index])
     }
 
     // MARK: - Notices

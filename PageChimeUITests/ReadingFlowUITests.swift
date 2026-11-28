@@ -134,7 +134,7 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Dog bark"].exists)
         XCTAssertTrue(app.staticTexts["Thunder"].exists)
 
-        app.buttons["Done for tonight"].tap()
+        app.buttons["recapDone"].tap()
         XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
@@ -179,7 +179,7 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertEqual(number(in: app.descendants(matching: .any)["recapPages"]), 2)
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), firstCount + secondCount)
 
-        app.buttons["Read another story"].tap()
+        app.buttons["recapDone"].tap()
         XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
     }
 
@@ -397,6 +397,61 @@ final class ReadingFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["recapPhotographCover"].exists, "The cover is already photographed")
     }
 
+    // MARK: - "That's wrong" and the recap
+
+    func testAWrongSoundCanBeTurnedOffWithoutStoppingAndTheReadingRated() {
+        let app = launch(speech: "Once upon a time the dog barked at the moon. Later that night the dog barked again, and thunder rolled.")
+        app.buttons["readWithoutScanning"].tap()
+        let wrong = app.buttons["wrongButton"]
+        XCTAssertTrue(wrong.waitForExistence(timeout: 20))
+        waitUntilHittable(wrong, timeout: 20)
+        XCTAssertTrue(app.staticTexts["Just played: Dog bark"].exists)
+        wrong.tap()
+
+        XCTAssertTrue(app.staticTexts["“Dog bark” is wrong?"].waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "that's wrong"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["noSoundHere"].tap()
+
+        // Reading went on underneath.
+        let center = app.descendants(matching: .any)["readingCenter"]
+        waitFor(center, label: "Thunder", timeout: 20)
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+        XCTAssertEqual(number(in: app.descendants(matching: .any)["recapWrong"]), 1)
+        app.buttons["rate4"].tap()
+        XCTAssertEqual(app.buttons["rate4"].value as? String, "Chosen")
+        let recap = XCTAttachment(screenshot: app.screenshot())
+        recap.name = "recap"
+        recap.lifetime = .keepAlways
+        add(recap)
+        app.buttons["recapDone"].tap()
+        XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
+    }
+
+    func testAWrongSoundInABookIsRememberedForNextTime() throws {
+        try requireLiveBackend()
+        let app = launch(speech: Self.pageOne, pages: [Self.pageOne])
+        app.buttons["scanBook"].tap()
+        waitFor(app.descendants(matching: .any)["bookProgress"], label: "1 page ready", timeout: 60)
+        app.buttons["Start reading"].tap()
+        let wrong = app.buttons["wrongButton"]
+        waitUntilHittable(wrong, timeout: 30)
+        wrong.tap()
+        let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'replaceWith_'")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "Other sounds are offered")
+        XCTAssertTrue(app.staticTexts["Only this book changes, on this phone."].exists)
+        other.tap()
+        app.buttons["Stop reading"].tap()
+        XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
+        let line = app.staticTexts["recapWrongLine"]
+        XCTAssertTrue(line.exists)
+        XCTAssertTrue(line.label.contains("plays there instead"), line.label)
+        XCTAssertTrue(app.descendants(matching: .any)["recapFollowed"].label.contains("1/1"))
+    }
+
     func testChineseReading() {
         let app = launch(speech: Self.demoChinese)
         app.buttons["Reading language: English"].tap()
@@ -407,7 +462,7 @@ final class ReadingFlowUITests: XCTestCase {
         let center = app.descendants(matching: .any)["readingCenter"]
         waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
         app.buttons["结束朗读"].tap()
-        XCTAssertTrue(app.staticTexts["讲完啦。"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["读完了"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
     }
 
@@ -420,6 +475,11 @@ final class ReadingFlowUITests: XCTestCase {
         let found = XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
         XCTAssertTrue(found, "Expected \"\(first)\"\(second.map { " or \"\($0)\"" } ?? ""), got \"\(element.exists ? element.label : "<missing>")\"",
                       file: file, line: line)
+    }
+
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [hittable], timeout: timeout), .completed, "\(element) never became tappable", file: file, line: line)
     }
 
     /// How many sounds a page row says it has ("Page 2: 5 sounds ready" → 5).

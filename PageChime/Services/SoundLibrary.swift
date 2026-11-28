@@ -41,10 +41,13 @@ protocol SoundCatalogProviding: AnyObject {
     /// Lowercased names of cloud one-shots ("wolf", "dragon"): words worth
     /// sending to the LLM straight away, since only it can pick those sounds.
     func cloudSoundNames() -> Set<String>
+    /// Every sound that can be played, bundled and cloud.
+    func allSoundIDs() -> [String]
 }
 
 extension SoundCatalogProviding {
     func cloudSoundNames() -> Set<String> { [] }
+    func allSoundIDs() -> [String] { BundledSoundCatalog.shared.allSoundIDs() }
 }
 
 /// Audio files for sounds in the cloud library.
@@ -79,6 +82,8 @@ final class BundledSoundCatalog: SoundCatalogProviding {
     private let triggers: [String: TriggerEntry] = Dictionary(
         uniqueKeysWithValues: TriggerLibrary.defaultTriggers.map { ($0.soundID, $0) }
     )
+
+    func allSoundIDs() -> [String] { triggers.keys.sorted() }
 
     func info(for soundID: String) -> SoundInfo? {
         guard let trigger = triggers[soundID] else { return nil }
@@ -208,6 +213,11 @@ final class SoundLibrary: SoundCatalogProviding, CloudSoundSource, SoundPrefetch
 
     func cloudSoundNames() -> Set<String> {
         lock.withLock { oneShotNames }
+    }
+
+    func allSoundIDs() -> [String] {
+        let cloud = lock.withLock { manifest.sounds.map(\.id) }
+        return Array(Set(bundled.allSoundIDs() + cloud)).sorted()
     }
 
     // MARK: - CloudSoundSource

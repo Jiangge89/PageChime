@@ -10,6 +10,8 @@ struct SettingsView: View {
     @AppStorage("showHeardWords") private var showHeardWords = true
     @AppStorage(ReadingSessionViewModel.analyzePicturesKey) private var analyzePictures = true
     @Environment(\.dismiss) private var dismiss
+    @State private var recordCount = 0
+    @State private var confirmingDelete = false
 
     private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
 
@@ -83,15 +85,36 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
-                Section(copy("Privacy", "隐私")) {
-                    Label(copy(
-                        "Your voice and transcript are processed for this session only and are not saved. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
-                        "语音和文本仅在本次阅读中处理，不会被保存。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
-                    ), systemImage: "lock.shield")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Section {
+                    HStack {
+                        Text(copy("Reading records", "朗读记录"))
+                        Spacer()
+                        Text(copy("\(recordCount) on this phone", "本机 \(recordCount) 次"))
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("recordCount")
+                    }
+                    Button(copy("Delete all reading records", "删除全部朗读记录"), role: .destructive) {
+                        confirmingDelete = true
+                    }
+                    .disabled(recordCount == 0)
+                    .accessibilityIdentifier("deleteRecords")
+                } header: {
+                    Text(copy("Privacy", "隐私"))
+                } footer: {
+                    Text(copy(
+                        "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
+                        "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方，只保存在这台手机上，最多 30 天，用来让这本书在这台手机上越读越好，不会上传。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
+                    ))
                 }
                 .listRowBackground(Theme.surface)
+                .confirmationDialog(copy("Delete all reading records?", "删除全部朗读记录？"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+                    Button(copy("Delete", "删除"), role: .destructive) {
+                        viewModel.deleteReadingRecords()
+                        recordCount = 0
+                    }
+                } message: {
+                    Text(copy("Books and what you marked wrong in them stay.", "书和你在书里标的「不对」会保留。"))
+                }
 
                 Section {
                     NavigationLink {
@@ -110,6 +133,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.night)
+            .onAppear { recordCount = viewModel.readingRecords.count }
             .navigationTitle(copy("Settings", "设置"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

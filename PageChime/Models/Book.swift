@@ -157,6 +157,8 @@ struct StoredBook: Codable, Identifiable, Equatable {
     /// Only the cover was photographed, and nobody had shared the book:
     /// the sounds guessed from it, so it can be read again without asking.
     var coverGuess: CoverGuess?
+    /// Sounds the parent said were wrong in this book, and what plays instead.
+    var feedback: [SoundFeedback]?
 
     var lastUsed: Date { lastReadAt ?? createdAt }
 
@@ -183,4 +185,22 @@ struct StoredBook: Codable, Identifiable, Equatable {
 struct CoverGuess: Codable, Equatable {
     var sounds: [String]
     var ambience: [String]
+}
+
+/// A sound the parent marked wrong in a book: it doesn't play there again on
+/// this phone; another sound plays in its place, or none.
+struct SoundFeedback: Codable, Equatable {
+    /// The page it was on; nil for a book without pages (cover only), where
+    /// it holds for the whole book.
+    var page: Int?
+    var soundID: String
+    /// Played in its place; nil for no sound there.
+    var replacement: String?
+    /// The words that set it off, when known.
+    var trigger: String?
+    var at: Date
+
+    func applies(to soundID: String, page: Int?) -> Bool {
+        self.soundID == soundID && (self.page == nil || self.page == page)
+    }
 }

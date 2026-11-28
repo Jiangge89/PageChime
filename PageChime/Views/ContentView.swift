@@ -154,15 +154,20 @@ struct ContentView: View {
                     isPageLost: viewModel.isPageLost,
                     autoTurnedTo: viewModel.autoTurnedTo,
                     onPickPage: viewModel.showPage,
-                    isPrediction: viewModel.isReadingGuessedSounds
+                    isPrediction: viewModel.isReadingGuessedSounds,
+                    lastPlayed: viewModel.lastPlayed,
+                    isBook: viewModel.openBookID != nil,
+                    alternatives: { viewModel.alternatives(to: $0) },
+                    onMarkWrong: viewModel.markWrong
                 )
                 .transition(.opacity)
             case .recap:
                 RecapView(
                     copy: copy,
                     story: viewModel.story,
-                    onAnotherStory: finishStory,
+                    record: viewModel.lastRecord,
                     onDone: finishStory,
+                    onRate: viewModel.rate,
                     onPhotographCover: viewModel.canScanPages ? photographCoverAfterReading : nil
                 )
                 .transition(.opacity)

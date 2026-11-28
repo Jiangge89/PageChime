@@ -1,44 +1,49 @@
 import SwiftUI
 
-/// "The end": a short look back at the story just read.
+/// "The end": a short look back at the reading just finished, a rating,
+/// what was marked wrong, and (after reading without photos) a nudge to
+/// photograph the cover.
 struct RecapView: View {
     let copy: Copy
     let story: StoryProgress?
-    let onAnotherStory: () -> Void
+    /// What happened while reading.
+    var record: ReadingRecord?
     let onDone: () -> Void
+    var onRate: (Int) -> Void = { _ in }
     /// After reading without photos: photograph the cover for next time.
     var onPhotographCover: (() -> Void)?
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 28) {
-                HStack {
-                    Spacer()
-                    CircleIconButton(systemName: "xmark", label: copy("Close", "关闭"), action: onDone)
-                }
-
-                VStack(spacing: 14) {
-                    Image(systemName: "moon.stars")
-                        .font(.system(size: 50, weight: .light))
-                        .foregroundStyle(Theme.gold)
-                        .accessibilityHidden(true)
-                    Text(copy("The end.", "讲完啦。"))
-                        .font(Theme.serif(48))
+            VStack(spacing: 22) {
+                VStack(spacing: 8) {
+                    Text(copy("The end.", "读完了"))
+                        .font(Theme.serif(40, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(copy("Sweet dreams.", "晚安，好梦。"))
-                        .font(Theme.serif(18, weight: .regular).italic())
-                        .foregroundStyle(Theme.muted)
+                    if let story { subtitle(story) }
                 }
-                .padding(.top, 24)
+                .padding(.top, 36)
 
                 if let story {
                     HStack(spacing: 10) {
-                        stat(minutes(story), copy(minutes(story) == 1 ? "minute" : "minutes", "分钟"))
-                            .accessibilityIdentifier("recapMinutes")
-                        stat(story.pages, copy(story.pages == 1 ? "page" : "pages", "页"))
-                            .accessibilityIdentifier("recapPages")
-                        stat(story.soundCount, copy(story.soundCount == 1 ? "sound" : "sounds", "个音效"))
+                        stat("\(story.soundCount)", copy(story.soundCount == 1 ? "sound" : "sounds", "个音效"))
                             .accessibilityIdentifier("recapSounds")
+                        if let followed = followedPages(story) {
+                            stat(followed, copy("pages followed", "页自动跟上"))
+                                .accessibilityIdentifier("recapFollowed")
+                        }
+                        stat("\(wrong.count)", copy("marked wrong", "次「不对」"))
+                            .accessibilityIdentifier("recapWrong")
+                    }
+
+                    rating
+
+                    if let line = wrongLine(story) {
+                        Text(line)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.success)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("recapWrongLine")
                     }
 
                     if story.mode == .noBook, let onPhotographCover {
@@ -63,21 +68,79 @@ struct RecapView: View {
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button(copy("Read another story", "再读一个故事"), action: onAnotherStory)
-                    .buttonStyle(GoldButtonStyle(height: 58))
-                Button(copy("Done for tonight", "今晚就到这里"), action: onDone)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                    .frame(height: 50)
+            Button(copy("Back to your shelf", "回到书架"), action: onDone)
+                .buttonStyle(GoldButtonStyle(height: 58))
+                .accessibilityIdentifier("recapDone")
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .background(Theme.night)
+        }
+    }
+
+    private var wrong: [ReadingRecord.Wrong] { record?.wrong ?? [] }
+
+    private func subtitle(_ story: StoryProgress) -> some View {
+        let minutes = minutes(story)
+        return HStack(spacing: 6) {
+            if let title = record?.bookTitle, !title.isEmpty {
+                Text(title).lineLimit(1)
+                Text("·")
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            Text(copy("\(minutes) \(minutes == 1 ? "minute" : "minutes")", "\(minutes) 分钟"))
+                .accessibilityIdentifier("recapMinutes")
+            if story.pages > 0 {
+                Text("·")
+                Text(copy("\(story.pages) \(story.pages == 1 ? "page" : "pages")", "\(story.pages) 页"))
+                    .accessibilityIdentifier("recapPages")
+            }
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(Theme.muted)
+    }
+
+    /// Pages reached by following the reading (the first counts), of those read.
+    private func followedPages(_ story: StoryProgress) -> String? {
+        guard story.mode == .wholeBook, story.pages > 0, let record else { return nil }
+        return "\(min(record.followedTurns + 1, story.pages))/\(story.pages)"
+    }
+
+    private func wrongLine(_ story: StoryProgress) -> String? {
+        guard story.mode != .noBook, let last = wrong.last else { return nil }
+        let name = SoundName.display(last.soundID)
+        if wrong.count > 1 {
+            return copy("The \(wrong.count) sounds you marked wrong won't play there next time.", "你说不对的 \(wrong.count) 个音效，下次这些地方不会再响")
+        }
+        return last.replacement.map { copy("Next time “\(SoundName.display($0))” plays there instead of “\(name)”.", "下次那里会响「\(SoundName.display($0))」，不再是「\(name)」") }
+            ?? copy("“\(name)”, which you marked wrong, won't play there next time.", "你说不对的「\(name)」，下次这里不会再响")
+    }
+
+    private var rating: some View {
+        VStack(spacing: 10) {
+            Text(copy("How was it tonight?", "这次效果怎么样？"))
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.text)
+            HStack(spacing: 8) {
+                ForEach(1...5, id: \.self) { stars in
+                    Button {
+                        onRate(stars)
+                    } label: {
+                        Image(systemName: (record?.rating ?? 0) >= stars ? "star.fill" : "star")
+                            .font(.system(size: 20))
+                            .foregroundStyle((record?.rating ?? 0) >= stars ? Theme.gold : Color(hex: 0x5A6290))
+                            .frame(width: 44, height: 44)
+                            .background(Theme.surface, in: Circle())
+                    }
+                    .accessibilityLabel(copy("\(stars) \(stars == 1 ? "star" : "stars")", "\(stars) 星"))
+                    .accessibilityValue(record?.rating == stars ? copy("Chosen", "已选") : "")
+                    .accessibilityIdentifier("rate\(stars)")
+                }
+            }
+            .disabled(record == nil)
         }
     }
 
@@ -112,18 +175,20 @@ struct RecapView: View {
         return max(1, Int((end.timeIntervalSince(story.startedAt) / 60).rounded()))
     }
 
-    private func stat(_ value: Int, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            Text("\(value)")
-                .font(Theme.serif(28))
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.text)
             Text(label)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 12)
+        .padding(.horizontal, 6)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
