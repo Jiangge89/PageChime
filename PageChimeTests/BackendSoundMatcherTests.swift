@@ -168,6 +168,29 @@ final class BackendSoundMatcherTests: XCTestCase {
         }
     }
 
+    func testTheDailyLimitIsToldApartFromOtherRefusals() async {
+        StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
+        StubServer.routes["/v1/analyze"] = { _ in (429, ["error": "daily limit reached", "code": "daily_limit"]) }
+        StubServer.routes["/v1/analyze-page"] = { _ in (429, ["error": "rate limited"]) }
+        do {
+            _ = try await matcher().analyze(text: "hello", context: "")
+            XCTFail("Expected an error")
+        } catch BackendError.dailyLimit {
+        } catch {
+            XCTFail("Unexpected error \(error)")
+        }
+        do {
+            _ = try await matcher().analyzePage(PageAnalysisRequest(
+                text: "hello", context: "", next: "", overview: "", pageNumber: 1, picture: nil, isbn: nil, language: .english
+            ))
+            XCTFail("Expected an error")
+        } catch BackendError.http(let code) {
+            XCTAssertEqual(code, 429, "A plain rate limit stays a plain rate limit")
+        } catch {
+            XCTFail("Unexpected error \(error)")
+        }
+    }
+
     func testMissingBackendURLMeansNotConfigured() async {
         let matcher = BackendSoundMatcher(backend: nil)
         do {

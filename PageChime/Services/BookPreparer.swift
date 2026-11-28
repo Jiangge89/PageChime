@@ -320,8 +320,11 @@ final class BookPreparer {
             onPageReady?(pages[number - 1], Int(currentTime().timeIntervalSince(started) * 1000))
         } catch {
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
+            let limit: Bool = { if case .dailyLimit = error as? BackendError { return true } else { return false } }()
             update(number, generation) {
-                $0.status = .failed(language == .chinese ? "这一页的音效没能准备好" : "Couldn't find this page's sounds")
+                $0.status = .failed(limit
+                    ? (language == .chinese ? "这台手机今天的分析次数用完了，明天点「重试」" : "Today's analysis on this phone is used up. Tap Try again tomorrow.")
+                    : (language == .chinese ? "这一页的音效没能准备好" : "Couldn't find this page's sounds"))
             }
             onPageFailed?(pages[number - 1], error)
         }

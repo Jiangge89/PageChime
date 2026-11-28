@@ -320,6 +320,10 @@ struct ReadingView: View {
             return ("exclamationmark.icloud", copy(
                 "The sound service isn't answering. Keyword sounds still play; retrying.",
                 "音效服务暂时没有响应。关键词音效照常播放，会自动重试。"))
+        case .dailyLimit:
+            return ("hourglass", copy(
+                "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow.",
+                "这台手机今天的实时分析已经用完了。关键词音效和拍过的书照常响，明天恢复。"))
         case .listeningAgain:
             return ("arrow.clockwise", copy(
                 "Recognition got stuck, restarting it. Just keep reading.",

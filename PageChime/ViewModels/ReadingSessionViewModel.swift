@@ -69,6 +69,8 @@ enum ReadingNotice: Equatable {
     case offline
     /// The server answered with an error.
     case serviceTrouble
+    /// This phone's AI allowance for today is used up: keywords only until tomorrow.
+    case dailyLimit
     /// Speech recognition stalled and is starting again.
     case listeningAgain
     /// The library has no sound for this phrase yet ("" when unknown).
@@ -83,7 +85,7 @@ enum ReadingNotice: Equatable {
     /// A notice doesn't replace a more important one.
     fileprivate var priority: Int {
         switch self {
-        case .offline, .serviceTrouble: return 3
+        case .offline, .serviceTrouble, .dailyLimit: return 3
         case .listeningAgain: return 2
         case .downloading, .downloadedLate, .downloadFailed: return 1
         case .noSoundYet: return 0
@@ -214,6 +216,13 @@ final class ReadingSessionViewModel: ObservableObject {
     private var llmTasks: [UUID: Task<Void, Never>] = [:]
 
     private var cooldowns: [String: Date] = [:]
+    /// The day the server said this phone's AI allowance was used up.
+    private var dailyLimitDay: Date?
+
+    private static func isDailyLimit(_ error: Error) -> Bool {
+        if let backendError = error as? BackendError, case .dailyLimit = backendError { return true }
+        return false
+    }
     /// Transcript position at which each sound last played, so a late LLM
     /// result doesn't replay a sound the keyword path already covered.
     private var lastPlayedPosition: [String: Int] = [:]
@@ -1309,6 +1318,14 @@ final class ReadingSessionViewModel: ObservableObject {
         // Whether anything played for it is known once the AI answers.
         recordHeard(segment, fromBook: fromBook, quiet: false)
 
+        // The day's AI allowance is used up: keywords (and the cache) only.
+        if let day = dailyLimitDay, Calendar.current.isDate(day, inSameDayAs: currentTime()) {
+            let cachedSounds = soundCache.lookup(text: segment, language: language)
+            let played = cachedSounds.filter { playAnalyzedSound($0, segment: segment, segmentStart: segmentStart, position: text.count, trigger: nil) }
+            appendLog(text: segment, method: played.isEmpty ? .noMatch : .cache, waitMs: 0, analysisMs: 0, soundIDs: played, note: "daily limit: no live analysis")
+            return
+        }
+
         let analysisStart = currentTime()
         let waitMs = Int(analysisStart.timeIntervalSince(triggeredAt) * 1000)
         let segmentLanguage = language
@@ -1357,7 +1374,8 @@ final class ReadingSessionViewModel: ObservableObject {
                     text: segment, method: .error, waitMs: waitMs, analysisMs: analysisMs,
                     soundIDs: [], note: String(describing: error)
                 )
-                if let notice = Self.notice(for: error) { showNotice(notice, for: nil) }
+                if let notice = Self.notice(for: error) { showNotice(notice, for: notice == .dailyLimit ? 12 : nil) }
+                if Self.isDailyLimit(error) { dailyLimitDay = currentTime() }
             }
             return
         }
@@ -1606,6 +1624,7 @@ final class ReadingSessionViewModel: ObservableObject {
         if error is CancellationError { return nil }
         if let backendError = error as? BackendError, case .notConfigured = backendError { return nil }
         if error is URLError { return .offline }
+        if let backendError = error as? BackendError, case .dailyLimit = backendError { return .dailyLimit }
         return .serviceTrouble
     }
 

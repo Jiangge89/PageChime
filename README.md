@@ -178,10 +178,17 @@ npx wrangler kv namespace create DEVICE_KEYS   # copy the id into wrangler.toml
 npx wrangler d1 create pagechime-gaps          # copy the database_id into wrangler.toml
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put TOKEN_SECRET           # any long random string
+npx wrangler secret put ADMIN_TOKEN            # optional: opens the cost dashboard
 npm run deploy
 ```
 
 Create the sound bucket once with `npx wrangler r2 bucket create pagechime-sounds`. Then set `PAGECHIME_BACKEND_URL` for Release in `project.yml` to the deployed `https://pagechime-api.<subdomain>.workers.dev` URL. Keep `ALLOW_DEV_SESSIONS = "false"` in production. Consider a monthly spending limit on the OpenAI project as a backstop.
+
+### What the AI Costs
+
+Every OpenAI call's token counts (never text) go to the `USAGE` D1 database, by day, endpoint and model, and by device (hashed). Open `https://<worker>/admin/usage` in a browser (any user name, `ADMIN_TOKEN` as the password) for the cost dashboard: estimated cost, calls, tokens and cost per call by endpoint, by day, and the heaviest devices. `GET /v1/admin/usage?days=30` with `Authorization: Bearer <ADMIN_TOKEN>` returns the same as JSON. Locally: `npx wrangler dev --var ADMIN_TOKEN:<anything>`, then `http://localhost:8787/admin/usage`.
+
+A device that has used `DAILY_TOKEN_CAP` tokens (wrangler.toml, 1,500,000 by default) in a UTC day gets `429 {"code": "daily_limit"}` from the AI endpoints until the next day; the library and shared plans still work. The app then plays keyword sounds only, says so once, and stops live analysis for the day.
 
 ### Running on a Physical iPhone
 

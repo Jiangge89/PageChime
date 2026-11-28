@@ -14,6 +14,11 @@
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
  *      GET  /v1/sounds/<file> (Bearer) → audio file from the library
  *
+ * Every AI call's token counts go to D1 (src/usage.ts), and a device that
+ * has used DAILY_TOKEN_CAP tokens today gets 429 {code: "daily_limit"}.
+ *   GET /admin/usage       (browser password = ADMIN_TOKEN) → cost dashboard
+ *   GET /v1/admin/usage    (Bearer ADMIN_TOKEN)            → the same as JSON
+ *
  * In local development (ALLOW_DEV_SESSIONS=true), POST /v1/dev-session
  * returns a token without App Attest, since the simulator can't attest.
  */
@@ -27,6 +32,15 @@ import { analyzePageWithOpenAI, parsePageRequest, type PageRequest } from "./pag
 import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
+import {
+  DEFAULT_DAILY_TOKEN_CAP,
+  recordUsage,
+  tokensToday,
+  usagePage,
+  usageReport,
+  type UsageDatabase,
+  type UsageEntry,
+} from "./usage";
 
 /** Subset of the Workers rate limiting binding we use. */
 export interface RateLimiter {
@@ -61,6 +75,12 @@ export interface Env {
   GAPS?: GapDatabase;
   /** D1 database of shared book plans by ISBN. Optional: without it nothing is shared. */
   BOOKS?: BookDatabase;
+  /** D1 database of token counts (cost dashboard, daily cap). Optional: without it nothing is logged or capped. */
+  USAGE?: UsageDatabase;
+  /** Tokens a device may use per UTC day; defaults to DEFAULT_DAILY_TOKEN_CAP. */
+  DAILY_TOKEN_CAP?: string;
+  /** Opens the cost dashboard. Without it the dashboard doesn't exist. */
+  ADMIN_TOKEN?: string;
 }
 
 export interface RequestOptions {
@@ -158,11 +178,87 @@ function keyStoreKey(keyId: string): string {
   return `key:${keyId}`;
 }
 
+function dailyCap(env: Env): number {
+  const cap = Number(env.DAILY_TOKEN_CAP);
+  return Number.isFinite(cap) && cap > 0 ? cap : DEFAULT_DAILY_TOKEN_CAP;
+}
+
+/** 429 when the device has used its tokens for today. Fails open if D1 does. */
+async function overDailyCap(env: Env, session: Session): Promise<Response | null> {
+  if (!env.USAGE) return null;
+  try {
+    if ((await tokensToday(env.USAGE, session.sub)) < dailyCap(env)) return null;
+  } catch (e) {
+    console.warn("usage lookup failed", e instanceof Error ? e.message : e);
+    return null;
+  }
+  return json({ error: "daily limit reached", code: "daily_limit" }, 429);
+}
+
+/** Collects one request's token counts and stores them after the response. */
+function usageMeter(env: Env, options: RequestOptions, session: Session, endpoint: string) {
+  const entries: UsageEntry[] = [];
+  return {
+    onUsage: (usage: UsageEntry["usage"], model: string) => {
+      entries.push({ endpoint, model, usage });
+    },
+    flush: async () => {
+      if (env.USAGE && entries.length) await background(options, recordUsage(env.USAGE, entries, session.sub), "usage");
+    },
+  };
+}
+
+/** Constant-time comparison, so the admin token can't be guessed by timing. */
+function sameSecret(a: string, b: string): boolean {
+  const x = textEncoder.encode(a);
+  const y = textEncoder.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+function isAdmin(request: Request, env: Env): boolean {
+  if (!env.ADMIN_TOKEN) return false;
+  const auth = request.headers.get("Authorization") ?? "";
+  if (auth.startsWith("Bearer ")) return sameSecret(auth.slice(7), env.ADMIN_TOKEN);
+  if (auth.startsWith("Basic ")) {
+    try {
+      const decoded = atob(auth.slice(6));
+      return sameSecret(decoded.slice(decoded.indexOf(":") + 1), env.ADMIN_TOKEN);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function serveUsage(request: Request, env: Env, html: boolean): Promise<Response> {
+  if (!env.ADMIN_TOKEN) return error(404, "not found");
+  if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
+  if (!isAdmin(request, env)) {
+    const response = error(401, "admin token required");
+    if (html) response.headers.set("WWW-Authenticate", 'Basic realm="PageChime costs", charset="UTF-8"');
+    return response;
+  }
+  const requested = Number(new URL(request.url).searchParams.get("days") ?? 14);
+  const days = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 90) : 14;
+  if (!env.USAGE) return error(404, "no usage database");
+  const report = await usageReport(env.USAGE, days, dailyCap(env));
+  if (!html) return json(report);
+  return new Response(usagePage(report), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY" },
+  });
+}
+
 export async function handleRequest(request: Request, env: Env, options: RequestOptions = {}) {
   const { pathname } = new URL(request.url);
 
   if (request.method === "GET" && pathname === "/v1/health") {
     return json({ ok: true });
+  }
+
+  if (request.method === "GET" && (pathname === "/admin/usage" || pathname === "/v1/admin/usage")) {
+    return serveUsage(request, env, pathname === "/admin/usage");
   }
 
   if (request.method === "GET" && (pathname === "/v1/library" || pathname.startsWith("/v1/sounds/"))) {
@@ -279,12 +375,16 @@ export async function handleRequest(request: Request, env: Env, options: Request
 
       const analyzeRequest = parseAnalyzeRequest(await readJson(request));
       if (!analyzeRequest) return error(400, "text is required");
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
+      const meter = usageMeter(env, options, session, "analyze");
 
       try {
         const { missing, ...result } = await analyzeWithOpenAI(analyzeRequest, {
           apiKey: env.OPENAI_API_KEY,
           model: env.OPENAI_MODEL || "gpt-4o-mini",
           catalog: await currentCatalog(env),
+          onUsage: meter.onUsage,
         });
         await logMissing(env, options, missing, session.sub);
         // The app tells the reader which words have no sound yet.
@@ -296,6 +396,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
           return error(e.status, e.message);
         }
         throw e;
+      } finally {
+        await meter.flush();
       }
     }
 
@@ -306,12 +408,16 @@ export async function handleRequest(request: Request, env: Env, options: Request
 
       const pageRequest = parsePageRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
       if (!pageRequest) return error(400, "text or image is required");
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
+      const meter = usageMeter(env, options, session, "analyze-page");
 
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
           apiKey: env.OPENAI_API_KEY,
           model: bookModel(env),
           catalog: await currentCatalog(env),
+          onUsage: meter.onUsage,
         });
         await logMissing(env, options, missing, session.sub);
         return json(result);
@@ -321,6 +427,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
           return error(e.status, e.message);
         }
         throw e;
+      } finally {
+        await meter.flush();
       }
     }
 
@@ -334,12 +442,16 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!overviewRequest) return error(400, "pages are required");
       const isbn = typeof body?.isbn === "string" && isValidISBN(body.isbn) ? body.isbn : null;
       const language = bookLanguage(body?.language);
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
+      const meter = usageMeter(env, options, session, "book-overview");
 
       try {
         const overview = await overviewWithOpenAI(overviewRequest, {
           apiKey: env.OPENAI_API_KEY,
           model: bookModel(env),
           catalog: await currentCatalog(env),
+          onUsage: meter.onUsage,
         });
         if (isbn && language && env.BOOKS) {
           await background(options, saveOverview(env.BOOKS, isbn, language, overview), "overview");
@@ -351,6 +463,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
           return error(e.status, e.message);
         }
         throw e;
+      } finally {
+        await meter.flush();
       }
     }
 
@@ -360,12 +474,16 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
       const coverRequest = parseCoverRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
       if (!coverRequest) return error(400, "title or image is required");
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
+      const meter = usageMeter(env, options, session, "book-predict");
       try {
         return json(
           await predictFromCoverWithOpenAI(coverRequest, {
             apiKey: env.OPENAI_API_KEY,
             model: bookModel(env),
             catalog: await currentCatalog(env),
+            onUsage: meter.onUsage,
           }),
         );
       } catch (e) {
@@ -374,6 +492,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
           return error(e.status, e.message);
         }
         throw e;
+      } finally {
+        await meter.flush();
       }
     }
 
@@ -390,11 +510,15 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!isValidISBN(bookPath[1]) || !language || !pageRequest?.pageNumber) {
         return error(400, "a valid ISBN, language, page number and text or image are required");
       }
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
+      const meter = usageMeter(env, options, session, "book-page");
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
           apiKey: env.OPENAI_API_KEY,
           model: bookModel(env),
           catalog: await currentCatalog(env),
+          onUsage: meter.onUsage,
         });
         await logMissing(env, options, missing, session.sub);
         if (env.BOOKS) {
@@ -411,6 +535,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
           return error(e.status, e.message);
         }
         throw e;
+      } finally {
+        await meter.flush();
       }
     }
   }

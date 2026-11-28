@@ -1257,6 +1257,20 @@ final class ReadingSessionViewModelTests: XCTestCase {
         try await waitUntil { self.viewModel.notice != .offline }
     }
 
+    func testAtTheDailyLimitLiveAnalysisStopsForTheDayAndKeywordsStillPlay() async throws {
+        llm.error = BackendError.dailyLimit
+        speech.send("Something made a strange noise up in the attic")
+        try await waitUntil { self.viewModel.notice == .dailyLimit }
+        let asked = llm.calls.count
+        llm.error = nil
+
+        speech.send("Something made a strange noise up in the attic. Then the dog barked and something else happened in the night")
+        try await waitUntil { self.player.playedIDs.contains("dog_bark") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(llm.calls.count, asked, "No more live analysis today")
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.note == "daily limit: no live analysis" })
+    }
+
     func testStuckRecognitionIsShownUntilWordsComeBack() async throws {
         speech.onNote?(SpeechNote(kind: .restarting, text: "hearing a voice but no words"))
         try await waitUntil { self.viewModel.notice == .listeningAgain }

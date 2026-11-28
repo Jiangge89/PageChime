@@ -5,6 +5,7 @@ compatibility_date = "2026-11-01"
 # Secrets (set with `npx wrangler secret put <NAME>`; locally in .dev.vars):
 #   OPENAI_API_KEY  — OpenAI key used for analysis
 #   TOKEN_SECRET    — random string that signs challenges and session tokens
+#   ADMIN_TOKEN     — opens the cost dashboard at /admin/usage (optional)
 
 [vars]
 # "<Apple Team ID>.<bundle ID>". App Attest keys are bound to this app.
@@ -16,6 +17,9 @@ OPENAI_MODEL = "gpt-4o-mini"
 # OPENAI_BOOK_MODEL = "gpt-4.1-mini"
 # Never enable in production: issues sessions without App Attest.
 ALLOW_DEV_SESSIONS = "false"
+# Tokens a device may use per UTC day before AI calls get 429 "daily_limit"
+# (src/usage.ts). Far above normal use; it stops runaway or abused devices.
+DAILY_TOKEN_CAP = "1500000"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"
@@ -56,5 +60,13 @@ bucket_name = "pagechime-sounds"
 # deploying needs no new database; tables are created on first use.
 [[d1_databases]]
 binding = "BOOKS"
+database_name = "pagechime-gaps"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# Token counts per day, endpoint and model, and per (hashed) device, for the
+# cost dashboard and the daily cap (see src/usage.ts). Counts only, no text.
+# Same database again; tables are created on first use.
+[[d1_databases]]
+binding = "USAGE"
 database_name = "pagechime-gaps"
 database_id = "00000000-0000-0000-0000-000000000000"

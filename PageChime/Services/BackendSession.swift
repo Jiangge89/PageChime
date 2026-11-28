@@ -7,6 +7,8 @@ enum BackendError: Error, CustomStringConvertible {
     case attestationUnsupported
     case http(Int)
     case invalidResponse
+    /// This device's AI allowance for today is used up.
+    case dailyLimit
 
     var description: String {
         switch self {
@@ -14,6 +16,7 @@ enum BackendError: Error, CustomStringConvertible {
         case .attestationUnsupported: return "App Attest not supported on this device"
         case .http(let code): return "backend returned \(code)"
         case .invalidResponse: return "invalid backend response"
+        case .dailyLimit: return "daily AI limit reached"
         }
     }
 }

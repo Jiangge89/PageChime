@@ -1,5 +1,6 @@
 import { CATALOG, type CatalogSound } from "./catalog";
 import { GAP_ID_PATTERN, MAX_GAP_DESCRIPTION, type SoundGap } from "./gaps";
+import type { TokenUsage } from "./usage";
 
 export const MAX_TEXT_LENGTH = 1000;
 export const MAX_CONTEXT_LENGTH = 1000;
@@ -174,6 +175,8 @@ export function parseMissing(value: unknown, catalog: SoundCatalog): SoundGap[] 
 export interface OpenAIOptions {
   apiKey: string;
   model: string;
+  /** Told each call's token counts (for the cost dashboard and the daily cap). */
+  onUsage?: (usage: TokenUsage, model: string) => void;
   catalog?: SoundCatalog;
   fetcher?: typeof fetch;
   timeoutMs?: number;
@@ -227,6 +230,10 @@ export async function completeJSON(
   // system prompt is being served from OpenAI's prompt cache.
   if (json.usage) {
     const u = json.usage;
+    options.onUsage?.(
+      { prompt: u.prompt_tokens ?? 0, cached: u.prompt_tokens_details?.cached_tokens ?? 0, output: u.completion_tokens ?? 0 },
+      options.model,
+    );
     console.log(
       `${options.label} tokens: prompt=${u.prompt_tokens} cached=${u.prompt_tokens_details?.cached_tokens ?? 0} output=${u.completion_tokens}`,
     );

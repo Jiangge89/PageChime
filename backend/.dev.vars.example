@@ -1,3 +1,5 @@
 OPENAI_API_KEY=sk-...
 TOKEN_SECRET=change-me-to-a-long-random-string
 ALLOW_DEV_SESSIONS=true
+# Optional: opens the cost dashboard at http://localhost:8787/admin/usage
+# ADMIN_TOKEN=change-me

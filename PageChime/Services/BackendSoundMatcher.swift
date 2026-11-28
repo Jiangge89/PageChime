@@ -17,7 +17,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         let (status, json) = try await backend.authorized { token in
             try await backend.api.post("/v1/analyze", body: body, bearer: token)
         }
-        guard status == 200 else { throw BackendError.http(status) }
+        try Self.check(status, json)
         return try Self.parse(json)
     }
 
@@ -38,7 +38,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         let (status, json) = try await backend.authorized { token in
             try await backend.pages.post(path, body: body, bearer: token)
         }
-        guard status == 200 else { throw BackendError.http(status) }
+        try Self.check(status, json)
         return Self.parsePage(json)
     }
 
@@ -57,7 +57,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         let (status, json) = try await backend.authorized { token in
             try await backend.pages.post("/v1/book/overview", body: body, bearer: token)
         }
-        guard status == 200 else { throw BackendError.http(status) }
+        try Self.check(status, json)
         return BookOverview(brief: json["brief"] as? String ?? "", sounds: json["sounds"] as? [String] ?? [])
     }
 
@@ -79,7 +79,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         let (status, json) = try await backend.authorized { token in
             try await backend.pages.post("/v1/book/predict", body: body, bearer: token)
         }
-        guard status == 200 else { throw BackendError.http(status) }
+        try Self.check(status, json)
         return CoverPrediction(sounds: json["sounds"] as? [String] ?? [], ambience: json["ambience"] as? [String] ?? [])
     }
 
@@ -99,6 +99,14 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
 
     /// Unknown ids are passed through; the view model only plays sounds the
     /// app or its sound library knows.
+    /// A non-200 answer as an error; the device's daily AI allowance used
+    /// up is told apart from other refusals.
+    static func check(_ status: Int, _ json: [String: Any]) throws {
+        guard status != 200 else { return }
+        if status == 429, json["code"] as? String == "daily_limit" { throw BackendError.dailyLimit }
+        throw BackendError.http(status)
+    }
+
     static func parse(_ json: [String: Any]) throws -> SoundAnalysis {
         guard let sounds = json["sounds"] as? [[String: Any]] else { throw BackendError.invalidResponse }
         let matches = sounds.compactMap { item -> LLMSoundMatch? in
