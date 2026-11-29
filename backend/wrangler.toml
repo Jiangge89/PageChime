@@ -11,6 +11,10 @@ preview_urls = false
 #   OPENAI_API_KEY  — OpenAI key used for analysis
 #   TOKEN_SECRET    — random string that signs challenges and session tokens
 #   ADMIN_TOKEN     — opens the cost dashboard at /admin/usage (optional)
+#   APPLE_SIGNIN_KEY, APPLE_SIGNIN_KEY_ID — Sign in with Apple .p8 key and its
+#                     key ID, to revoke Apple access when an account is deleted
+#                     (optional; without them the data is still deleted)
+#   APPLE_TEAM_ID   — optional; defaults to the prefix of APP_ID
 
 [vars]
 # "<Apple Team ID>.<bundle ID>". App Attest keys are bound to this app.
@@ -73,5 +77,13 @@ database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
 # Same database again; tables are created on first use.
 [[d1_databases]]
 binding = "USAGE"
+database_name = "pagechime-gaps"
+database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
+
+# Sign in with Apple accounts and their cloud bookshelves (see src/accounts.ts):
+# a hash of Apple's user ID, linked devices, shelves and their books. Same
+# database again; tables are created on first use.
+[[d1_databases]]
+binding = "ACCOUNTS"
 database_name = "pagechime-gaps"
 database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
