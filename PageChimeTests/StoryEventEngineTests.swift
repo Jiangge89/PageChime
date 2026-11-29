@@ -72,6 +72,23 @@ final class StoryEventEngineTests: XCTestCase {
         XCTAssertTrue(ids("屋里的壁炉里火苗噼里啪啦地响", .chinese).contains("campfire"))
     }
 
+    func testARoosterCrowsAndAHenClucks() {
+        XCTAssertEqual(ids("The rooster crowed"), ["rooster_crow"])
+        XCTAssertEqual(ids("清晨，大公鸡喔喔地叫", .chinese), ["rooster_crow"])
+        XCTAssertEqual(ids("母鸡在院子里找虫子", .chinese), ["chicken_cluck"])
+        XCTAssertEqual(ids("The little hen found a seed"), ["chicken_cluck"])
+    }
+
+    func testSnoringAndCheering() {
+        XCTAssertTrue(ids("Grandpa snored in his chair").contains("snoring"))
+        XCTAssertTrue(ids("The bear was snoring loudly").contains("snoring"))
+        XCTAssertTrue(ids("爸爸在沙发上打呼噜", .chinese).contains("snoring"))
+        XCTAssertTrue(ids("Everyone cheered").contains("crowd_cheer"))
+        XCTAssertTrue(ids("大家高兴地欢呼起来", .chinese).contains("crowd_cheer"))
+        XCTAssertFalse(ids("Cheer up, little bear").contains("crowd_cheer"))
+        XCTAssertFalse(ids("A cheerful song").contains("crowd_cheer"))
+    }
+
     func testWindHowlingIsNotAWolf() {
         XCTAssertFalse(ids("the wind howled through the trees").contains("wolf_howl"))
     }

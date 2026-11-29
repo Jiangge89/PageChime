@@ -145,7 +145,7 @@ The catalog part of the prompt is identical on every call, so OpenAI serves it f
 4. Select a simulator or connected iPhone as the run destination.
 5. Press **⌘R** to build and run. Press **⌘U** to run the tests (see [Testing](#testing)).
 
-Debug builds talk to `http://localhost:8787` (`PAGECHIME_BACKEND_URL` in `project.yml`). That works from the simulator, which can't use App Attest and so gets a dev session (`ALLOW_DEV_SESSIONS=true` in `.dev.vars`). On a physical iPhone, `localhost` is the phone itself: run `npx wrangler dev --ip 0.0.0.0` and set `PAGECHIME_BACKEND_URL` to `http://<your Mac's LAN IP>:8787`, or use the deployed URL. A device always goes through App Attest, even in Debug.
+Debug builds talk to `http://localhost:8787` (`PAGECHIME_BACKEND_URL` in `project.yml`). That works from the simulator, which can't use App Attest and so gets a dev session (`ALLOW_DEV_SESSIONS=true` in `.dev.vars`). On a physical iPhone, `localhost` is the phone itself: run `npx wrangler dev --ip 0.0.0.0` and set `PAGECHIME_BACKEND_URL` to `http://<Mac name>.local:8787` (the name from `scutil --get LocalHostName`; unlike the LAN IP it doesn't change when the router hands out a new address, and `NSAllowsLocalNetworking` already allows it), or use the deployed URL (`https://pagechime-api.pagechime-app.workers.dev`), which needs no server on the Mac. The simulator can't use the deployed URL for AI analysis: it has no App Attest, and production doesn't issue dev sessions. A device always goes through App Attest, even in Debug.
 
 > **Security note:** the OpenAI key lives only on the backend (`.dev.vars` locally, a Worker secret in production). An older `PageChime/Config/Secrets.swift` is no longer compiled in and can be deleted.
 

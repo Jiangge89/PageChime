@@ -174,7 +174,7 @@ enum StoryScript {
 
     static let english: [Page] = [
         Page(lines: [
-            Line(text: "Early one morning on the farm, the rooster crowed.", cues: [kw("rooster", "chicken_cluck")]),
+            Line(text: "Early one morning on the farm, the rooster crowed.", cues: [kw("rooster", "rooster_crow")]),
             Line(text: "Pip the little pig woke up and oinked.", cues: [llm("pig", "pig_oink")]),
             Line(text: "The cows mooed and the sheep went baa.", cues: [kw("cows", "cow_moo"), kw("sheep", "sheep_baa")]),
             Line(text: "His best friend, a puppy called Max, barked hello.", cues: [kw("puppy", "dog_bark")]),
@@ -202,7 +202,7 @@ enum StoryScript {
 
     static let chinese: [Page] = [
         Page(lines: [
-            Line(text: "清晨，农场里的大公鸡喔喔地叫了起来。", cues: [kw("公鸡", "chicken_cluck")]),
+            Line(text: "清晨，农场里的大公鸡喔喔地叫了起来。", cues: [kw("公鸡", "rooster_crow")]),
             Line(text: "小猪皮皮醒了，哼哼地伸了个懒腰。", cues: [llm("小猪", "pig_oink")]),
             Line(text: "奶牛哞哞叫，小羊咩咩叫。", cues: [kw("奶牛", "cow_moo"), kw("小羊", "sheep_baa")]),
             Line(text: "皮皮最好的朋友小狗旺财汪汪地跟它打招呼。", cues: [kw("小狗", "dog_bark")]),

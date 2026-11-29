@@ -1,6 +1,11 @@
 name = "pagechime-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# Served at https://pagechime-api.pagechime-app.workers.dev. No per-version
+# preview URLs: every uploaded version would get its own public address,
+# which only widens what has to be protected.
+workers_dev = true
+preview_urls = false
 
 # Secrets (set with `npx wrangler secret put <NAME>`; locally in .dev.vars):
 #   OPENAI_API_KEY  — OpenAI key used for analysis

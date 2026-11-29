@@ -63,6 +63,23 @@ enum TriggerLibrary {
             intensity: .soft, cooldownSeconds: 30, isAmbience: true,
             keywords: ["en": ["cave"], "zh": ["山洞", "洞穴"]]
         ),
+        TriggerEntry(
+            entity: "rooster", soundID: "rooster_crow", eventType: .animal,
+            intensity: .normal, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["rooster", "cock-a-doodle-doo"], "zh": ["公鸡", "喔喔"]]
+        ),
+        TriggerEntry(
+            entity: "snore", soundID: "snoring", eventType: .action,
+            intensity: .soft, cooldownSeconds: 15, isAmbience: false,
+            keywords: ["en": ["snore", "snoring"], "zh": ["打呼噜", "打鼾", "鼾声"]]
+        ),
+        TriggerEntry(
+            entity: "cheer", soundID: "crowd_cheer", eventType: .action,
+            intensity: .normal, cooldownSeconds: 15, isAmbience: false,
+            // "Cheer up" is comfort, not a crowd.
+            keywords: ["en": ["cheer", "cheering", "hooray", "hurray"], "zh": ["欢呼"]],
+            excludePatterns: ["en": ["cheer up", "cheered up", "cheers up"]]
+        ),
     ]
 
     // MARK: - Animals
@@ -128,7 +145,9 @@ enum TriggerLibrary {
         TriggerEntry(
             entity: "chicken", soundID: "chicken_cluck", eventType: .animal,
             intensity: .normal, cooldownSeconds: 15, isAmbience: false,
-            keywords: ["en": ["chicken", "rooster", "hen", "chick"], "zh": ["鸡", "公鸡", "母鸡", "小鸡", "咯咯"]]
+            // A rooster crows instead (cloud sound rooster_crow).
+            keywords: ["en": ["chicken", "hen", "chick"], "zh": ["鸡", "母鸡", "小鸡", "咯咯"]],
+            excludePatterns: ["zh": ["公鸡"]]
         ),
         TriggerEntry(
             entity: "horse", soundID: "horse_neigh", eventType: .animal,

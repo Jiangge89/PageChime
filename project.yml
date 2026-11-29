@@ -44,7 +44,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
       configs:
         # PageChime API. Debug points at `npm run dev` in backend/ (simulator);
-        # on a device use your Mac's LAN address or the deployed workers.dev URL.
+        # on a device use http://<Mac name>.local:8787 (scutil --get LocalHostName;
+        # it stays the same when the LAN IP changes) or the deployed workers.dev URL.
         # Empty = keyword matching only.
         Debug:
           PAGECHIME_BACKEND_URL: "http://localhost:8787"

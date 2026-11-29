@@ -1,0 +1,5 @@
+[
+  {"id": "rooster_crow", "kind": "oneShot", "name": "rooster crowing", "category": "animal", "description": "a rooster crowing cock-a-doodle-doo at dawn", "prompt": "A rooster crowing a loud, proud cock-a-doodle-doo at dawn on a farm, close up, natural and cheerful. No music, no voices.", "variants": 3, "duration": 3},
+  {"id": "snoring", "kind": "oneShot", "name": "snoring", "category": "action", "description": "someone snoring in their sleep", "prompt": "Someone snoring gently and rhythmically while fast asleep, two or three soft funny snores, warm and cosy, close up. No music, no words.", "variants": 3, "duration": 4},
+  {"id": "crowd_cheer", "kind": "oneShot", "name": "crowd cheering", "category": "action", "description": "a crowd cheering and clapping", "prompt": "A happy crowd of people and animals cheering and clapping in celebration, joyful hooray, outdoors, no clear words. No music.", "variants": 3, "duration": 3}
+]
