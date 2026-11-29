@@ -9,7 +9,8 @@
  *   POST   /v1/auth/signout → {token, expiresIn} (a session without the account)
  *   GET    /v1/account      → {account: {id, createdAt, shelves}}
  *   DELETE /v1/account      → deletes the account and all its data; revokes
- *                             Sign in with Apple → {deleted, appleAccess, token, expiresIn}
+ *                             Sign in with Apple; leaves its family (src/families.ts)
+ *                             → {deleted, appleAccess, family, token, expiresIn}
  *   GET    /v1/shelves/<shelf>/books          → {books: [{id, modifiedAt, deleted}]}
  *   GET    /v1/shelves/<shelf>/books/<book>   → {id, modifiedAt, deleted, book, cover}
  *   PUT    /v1/shelves/<shelf>/books/<book>   {modifiedAt, book, cover?} → {id, modifiedAt, result}
@@ -55,20 +56,20 @@ const MAX_COVER_CHARS = 90_000;
 const BOOK_ID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 const SHELF_ID = /^shelf_[A-Za-z0-9_-]{16}$/;
 
-function json(body: unknown, status = 200): Response {
+export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
-function error(status: number, message: string, code?: string): Response {
+export function error(status: number, message: string, code?: string): Response {
   return json(code ? { error: message, code } : { error: message }, status);
 }
 
-const signedOut = () => error(403, "not signed in", "signed_out");
+export const signedOut = () => error(403, "not signed in", "signed_out");
 
-async function readJson(request: Request, maxBytes: number): Promise<Record<string, unknown> | null> {
+export async function readJson(request: Request, maxBytes: number): Promise<Record<string, unknown> | null> {
   const declared = Number(request.headers.get("Content-Length") ?? 0);
   if (declared > maxBytes) return null;
   const text = await request.text();
@@ -81,7 +82,7 @@ async function readJson(request: Request, maxBytes: number): Promise<Record<stri
   }
 }
 
-async function sessionFrom(request: Request, env: Env): Promise<Session | null> {
+export async function sessionFrom(request: Request, env: Env): Promise<Session | null> {
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   return token ? verifySessionToken(env.TOKEN_SECRET, token) : null;
@@ -115,7 +116,7 @@ export async function accountForDevice(env: Env, subject: string): Promise<strin
 }
 
 /** The signed-in account of a session, checked against the database (so signing out or deleting takes effect at once). */
-async function currentAccount(db: AccountDatabase, session: Session): Promise<string | null> {
+export async function currentAccount(db: AccountDatabase, session: Session): Promise<string | null> {
   if (!session.acct) return null;
   const linked = await linkedAccount(db, session.sub);
   return linked === session.acct ? linked : null;
@@ -235,7 +236,8 @@ export async function handleAccountRequest(
       if (!removed) return signedOut();
       const appleAccess = await revokeAppleAccess(env, removed.appleRefresh);
       console.log(`account deleted; apple access ${appleAccess}`);
-      return json({ deleted: true, appleAccess, ...(await createSessionToken(env.TOKEN_SECRET, session.sub)) });
+      // family: what happened to the account's family ("left", "handedOver", "dissolved") or null.
+      return json({ deleted: true, appleAccess, family: removed.family, ...(await createSessionToken(env.TOKEN_SECRET, session.sub)) });
     }
     return error(404, "not found");
   }

@@ -5,8 +5,8 @@
  *   accounts        one per Apple ID, known only by a hash of Apple's user ID
  *   account_devices which account each device (App Attest key) is signed in to
  *   shelves         a set of books; every account has one "personal" shelf.
- *                   Families (stage G) are shelves of kind "family" with more
- *                   members, so they need no change to these tables or rows.
+ *                   Families (stage G, src/families.ts) are shelves of kind
+ *                   "family" with more members.
  *   shelf_members   who may read and write a shelf, and as what
  *   shelf_books     a book on a shelf, as the app stores it: title, ISBN, each
  *                   page's text and sound plan, feedback, a small cover. Only
@@ -20,6 +20,7 @@
  */
 import type { BookDatabase } from "./shared";
 import { sha256, textEncoder, toBase64Url } from "./encoding";
+import { leaveFamilyForDeletion, type LeaveOutcome } from "./families";
 
 export type AccountDatabase = BookDatabase;
 
@@ -71,7 +72,7 @@ const SCHEMA = [
 
 const schemaReady = new WeakMap<AccountDatabase, Promise<void>>();
 
-function ensureSchema(db: AccountDatabase): Promise<void> {
+export function ensureSchema(db: AccountDatabase): Promise<void> {
   let ready = schemaReady.get(db);
   if (!ready) {
     ready = (async () => {
@@ -314,13 +315,19 @@ export async function putShelfBook(
  * Shared plans by ISBN stay: they hold only sound choices and hashes, can't
  * be traced to the account, and other families rely on them.
  */
-export async function deleteAccount(db: AccountDatabase, accountId: string): Promise<{ appleRefresh: string | null } | null> {
+export async function deleteAccount(
+  db: AccountDatabase,
+  accountId: string,
+): Promise<{ appleRefresh: string | null; family: LeaveOutcome | null } | null> {
   await ensureSchema(db);
   const account = await db
     .prepare("SELECT apple_refresh FROM accounts WHERE id = ?1")
     .bind(accountId)
     .all<{ apple_refresh: string | null }>();
   if (!account.results[0]) return null;
+  // Its family passes to the member who joined first, or is dissolved if
+  // nobody else is in it (src/families.ts).
+  const family = await leaveFamilyForDeletion(db, accountId);
   const owned = await db
     .prepare("SELECT id FROM shelves WHERE owner_id = ?1 AND kind = 'personal'")
     .bind(accountId)
@@ -335,5 +342,5 @@ export async function deleteAccount(db: AccountDatabase, accountId: string): Pro
   await db.prepare("DELETE FROM shelf_members WHERE account_id = ?1").bind(accountId).run();
   await db.prepare("DELETE FROM account_devices WHERE account_id = ?1").bind(accountId).run();
   await db.prepare("DELETE FROM accounts WHERE id = ?1").bind(accountId).run();
-  return { appleRefresh: account.results[0].apple_refresh };
+  return { appleRefresh: account.results[0].apple_refresh, family };
 }

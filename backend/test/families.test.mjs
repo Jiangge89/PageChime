@@ -1,0 +1,439 @@
+// Families (stage G): invites, the shared shelf, leaving, removing and
+// deleting accounts. Plain JS so it can use node:sqlite, like accounts.test.mjs.
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { handleRequest } from "../src/index";
+import { nonceFor, resetAppleKeyCache } from "../src/appleAuth";
+import { newInviteCode, normalizeInviteCode, cleanName } from "../src/families";
+import { textEncoder, toBase64Url } from "../src/encoding";
+import { CountingLimiter, testEnv } from "./helpers";
+
+/** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
+class SqliteDatabase {
+  db = new DatabaseSync(":memory:");
+  prepare(query) {
+    const db = this.db;
+    let values = [];
+    const statement = {
+      bind: (...v) => {
+        values = v;
+        return statement;
+      },
+      run: async () => ({ meta: { changes: Number(db.prepare(query).run(...values).changes) } }),
+      all: async () => ({ results: db.prepare(query).all(...values).map((r) => ({ ...r })) }),
+    };
+    return statement;
+  }
+  rows(table) {
+    return this.db.prepare(`SELECT * FROM ${table}`).all().map((r) => ({ ...r }));
+  }
+}
+
+const BUNDLE = "com.pagechime.app";
+let appleKeys;
+
+beforeAll(async () => {
+  appleKeys = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+});
+
+const encodeJson = (value) => toBase64Url(textEncoder.encode(JSON.stringify(value)));
+
+async function identityToken(claims) {
+  const now = Math.floor(Date.now() / 1000);
+  const input = `${encodeJson({ alg: "RS256", kid: "test-kid" })}.${encodeJson({
+    iss: "https://appleid.apple.com",
+    aud: BUNDLE,
+    iat: now,
+    exp: now + 600,
+    ...claims,
+  })}`;
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", appleKeys.privateKey, textEncoder.encode(input)));
+  return `${input}.${toBase64Url(signature)}`;
+}
+
+function stubApple() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => {
+      if (String(url) === "https://appleid.apple.com/auth/keys") {
+        const jwk = await crypto.subtle.exportKey("jwk", appleKeys.publicKey);
+        return new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "test-kid", use: "sig", alg: "RS256", n: jwk.n, e: jwk.e }] }));
+      }
+      return new Response("", { status: 200 });
+    }),
+  );
+}
+
+beforeEach(() => {
+  resetAppleKeyCache();
+  stubApple();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function appEnv(overrides = {}) {
+  return testEnv({ ALLOW_DEV_SESSIONS: "true", ACCOUNTS: new SqliteDatabase(), ...overrides });
+}
+
+/** A phone of the Apple ID `appleSub`, signed in. */
+async function parent(env, deviceName, appleSub) {
+  let token;
+  const request = async (method, path, body) => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await handleRequest(
+      new Request(`https://api.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
+      env,
+    );
+    const text = await response.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+    return { status: response.status, body: parsed, headers: response.headers };
+  };
+  token = (await request("POST", "/v1/dev-session", { device: deviceName })).body.token;
+  const phone = {
+    request,
+    async signIn() {
+      const { body: c } = await request("POST", "/v1/challenge");
+      const result = await request("POST", "/v1/auth/apple", {
+        identityToken: await identityToken({ sub: appleSub, nonce: await nonceFor(c.challenge) }),
+        challenge: c.challenge,
+      });
+      expect(result.status).toBe(200);
+      token = result.body.token;
+      phone.account = result.body.account;
+      phone.personalShelf = result.body.account.shelves.find((s) => s.kind === "personal").id;
+      return result;
+    },
+    family: async () => (await request("GET", "/v1/family")).body.family,
+  };
+  return phone;
+}
+
+async function signedIn(env, deviceName, appleSub) {
+  const phone = await parent(env, deviceName, appleSub);
+  await phone.signIn();
+  return phone;
+}
+
+const bookId = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
+const otherBookId = "0E984725-C51C-4BF4-9960-E1C80E27ABA0";
+const storedBook = (id, title) => ({
+  id,
+  title,
+  language: "english",
+  createdAt: "2026-11-20T08:00:00Z",
+  pages: [{ number: 1, text: "Test page words for the shelf.", status: { ready: {} }, cues: [] }],
+});
+
+/** Mum creates a family and invites Dad, who joins. */
+async function familyOfTwo(env = appEnv()) {
+  const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+  const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+  const created = await mum.request("POST", "/v1/family", { name: "Mum" });
+  expect(created.status).toBe(200);
+  const invite = await mum.request("POST", "/v1/family/invites");
+  expect(invite.status).toBe(200);
+  const joined = await dad.request("POST", "/v1/family/join", { code: invite.body.code });
+  expect(joined.status).toBe(200);
+  return { env, mum, dad, shelf: created.body.family.id, invite: invite.body };
+}
+
+describe("invite codes", () => {
+  it("are 8 easy-to-read characters, typed in any case with or without the dash", () => {
+    const codes = new Set(Array.from({ length: 200 }, () => newInviteCode()));
+    expect(codes.size).toBe(200);
+    for (const code of codes) expect(code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/);
+    expect(normalizeInviteCode("k7mx-4qpa")).toBe("K7MX4QPA");
+    expect(normalizeInviteCode(" K7MX 4QPA ")).toBe("K7MX4QPA");
+    expect(normalizeInviteCode("K7MX-4QP0")).toBeNull(); // no zeros
+    expect(normalizeInviteCode("K7MX4QP")).toBeNull();
+    expect(normalizeInviteCode(42)).toBeNull();
+  });
+
+  it("names are one short line, or nothing", () => {
+    expect(cleanName("  Jack\n Wu ")).toBe("Jack Wu");
+    expect(cleanName("   ")).toBeNull();
+    expect(cleanName(null)).toBeNull();
+    expect(Array.from(cleanName("长".repeat(100)))).toHaveLength(40);
+  });
+});
+
+describe("making a family", () => {
+  it("creates a family owned by its creator, with one family per account", async () => {
+    const env = appEnv();
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    expect(await mum.family()).toBeNull();
+
+    const created = await mum.request("POST", "/v1/family", { name: "Mum" });
+    expect(created.body.family).toMatchObject({
+      id: expect.stringMatching(/^shelf_[A-Za-z0-9_-]{16}$/),
+      role: "owner",
+      members: [{ id: expect.stringMatching(/^mbr_/), name: "Mum", number: 1, role: "owner", you: true }],
+      openInvites: 0,
+      limit: 6,
+    });
+    // The family's shelf is listed with the account, next to the personal one.
+    const account = (await mum.request("GET", "/v1/account")).body.account;
+    expect(account.shelves.map((s) => s.kind)).toEqual(["personal", "family"]);
+
+    const again = await mum.request("POST", "/v1/family", {});
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("already_in_family");
+  });
+
+  it("needs a signed-in account", async () => {
+    const env = appEnv();
+    const visitor = await parent(env, "visitor-0003", "003333.v.0003");
+    expect((await visitor.request("POST", "/v1/family", {})).body.code).toBe("signed_out");
+    expect((await visitor.request("GET", "/v1/family")).body.code).toBe("signed_out");
+  });
+
+  it("an invite brings in another adult, once, and shows who invited them first", async () => {
+    const env = appEnv();
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    await mum.request("POST", "/v1/family", { name: "Mum" });
+    const invite = (await mum.request("POST", "/v1/family/invites")).body;
+    expect(invite.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(invite.link).toBe(`https://api.test/join/${invite.code}`);
+    expect(Date.parse(invite.expiresAt) - Date.now()).toBeGreaterThan(6.9 * 24 * 3600 * 1000);
+    expect((await mum.family()).openInvites).toBe(1);
+    // Only a hash of the code is kept.
+    expect(JSON.stringify(env.ACCOUNTS.rows("family_invites"))).not.toContain(invite.code.replace("-", ""));
+
+    // Before signing in, the invitee sees who invited them.
+    const dad = await parent(env, "dad-phone-0002", "002222.dad.0002");
+    const preview = await dad.request("GET", `/v1/family/invites/${invite.code.toLowerCase()}`);
+    expect(preview.body).toMatchObject({ inviter: "Mum", members: 1 });
+    // Joining needs Sign in with Apple.
+    expect((await dad.request("POST", "/v1/family/join", { code: invite.code })).body.code).toBe("signed_out");
+
+    await dad.signIn();
+    const joined = await dad.request("POST", "/v1/family/join", { code: invite.code });
+    expect(joined.status).toBe(200);
+    expect(joined.body.family.role).toBe("member");
+    expect(joined.body.family.members.map(({ name, number, role, you }) => ({ name, number, role, you }))).toEqual([
+      { name: "Mum", number: 1, role: "owner", you: false },
+      { name: null, number: 2, role: "member", you: true },
+    ]);
+    // Account IDs never reach the other members.
+    expect(JSON.stringify(joined.body)).not.toContain(mum.account.id);
+
+    // Used up.
+    const gran = await signedIn(env, "gran-phone-0004", "004444.gran.0004");
+    const reused = await gran.request("POST", "/v1/family/join", { code: invite.code });
+    expect(reused.status).toBe(404);
+    expect(reused.body.code).toBe("invite_invalid");
+    expect((await gran.request("GET", `/v1/family/invites/${invite.code}`)).body.code).toBe("invite_invalid");
+    expect((await mum.family()).openInvites).toBe(0);
+  });
+
+  it("rejects expired and made-up codes, and someone already in another family", async () => {
+    const { env, mum } = await familyOfTwo();
+    const gran = await signedIn(env, "gran-phone-0004", "004444.gran.0004");
+    expect((await gran.request("POST", "/v1/family/join", { code: "ABCD-EFGH" })).body.code).toBe("invite_invalid");
+    expect((await gran.request("POST", "/v1/family/join", { code: "not a code" })).body.code).toBe("invite_invalid");
+
+    const expiring = (await mum.request("POST", "/v1/family/invites")).body;
+    env.ACCOUNTS.db.prepare("UPDATE family_invites SET expires_at = '2020-01-01T00:00:00.000Z'").run();
+    expect((await gran.request("POST", "/v1/family/join", { code: expiring.code })).body.code).toBe("invite_invalid");
+
+    // Gran has her own family: she must leave it before joining another.
+    await gran.request("POST", "/v1/family", {});
+    const fresh = (await mum.request("POST", "/v1/family/invites")).body;
+    const blocked = await gran.request("POST", "/v1/family/join", { code: fresh.code });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe("already_in_family");
+  });
+
+  it("stops at the family size, and at five open invites", async () => {
+    const env = appEnv({ FAMILY_MAX_MEMBERS: "3" });
+    const { mum } = await familyOfTwo(env);
+    const first = (await mum.request("POST", "/v1/family/invites")).body;
+    const second = (await mum.request("POST", "/v1/family/invites")).body;
+    const gran = await signedIn(env, "gran-phone-0004", "004444.gran.0004");
+    expect((await gran.request("POST", "/v1/family/join", { code: first.code })).status).toBe(200);
+    expect((await mum.family()).limit).toBe(3);
+
+    const full = await mum.request("POST", "/v1/family/invites");
+    expect(full.status).toBe(409);
+    expect(full.body.code).toBe("family_full");
+    const grandpa = await signedIn(env, "grandpa-0005", "005555.gp.0005");
+    expect((await grandpa.request("POST", "/v1/family/join", { code: second.code })).body.code).toBe("family_full");
+
+    const roomy = await familyOfTwo(appEnv());
+    for (let i = 0; i < 5; i++) expect((await roomy.mum.request("POST", "/v1/family/invites")).status).toBe(200);
+    expect((await roomy.mum.request("POST", "/v1/family/invites")).body.code).toBe("too_many_invites");
+    expect((await roomy.mum.request("DELETE", "/v1/family/invites")).body.cancelled).toBe(5);
+    expect((await roomy.mum.family()).openInvites).toBe(0);
+  });
+
+  it("limits how fast codes can be tried", async () => {
+    const env = appEnv({ AUTH_LIMITER: new CountingLimiter(8) });
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+    let limited = false;
+    for (let i = 0; i < 10 && !limited; i++) {
+      limited = (await dad.request("POST", "/v1/family/join", { code: "ABCD-EFGH" })).status === 429;
+    }
+    expect(limited).toBe(true);
+  });
+
+  it("serves a page for the invite link that opens the app", async () => {
+    const { dad, invite } = await familyOfTwo();
+    const page = await dad.request("GET", `/join/${invite.code}`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("Content-Type")).toContain("text/html");
+    expect(page.body).toContain(`pagechime://join/${invite.code}`);
+    expect(page.body).toContain(invite.code);
+    const bad = await dad.request("GET", "/join/%3Cscript%3E");
+    expect(bad.status).toBe(404);
+    expect(bad.body).not.toContain("<script>");
+  });
+});
+
+describe("the family's shelf", () => {
+  it("books one member adds appear for the others, and a deletion reaches everyone", async () => {
+    const { env, mum, dad, shelf } = await familyOfTwo();
+    const put = await mum.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, {
+      modifiedAt: "2026-11-29T08:00:00Z",
+      book: storedBook(bookId, "Photographed by Mum"),
+      cover: "/9j/",
+    });
+    expect(put.body.result).toBe("saved");
+    await dad.request("PUT", `/v1/shelves/${shelf}/books/${otherBookId}`, {
+      modifiedAt: "2026-11-29T09:00:00Z",
+      book: storedBook(otherBookId, "Photographed by Dad"),
+    });
+
+    const listed = (await dad.request("GET", `/v1/shelves/${shelf}/books`)).body.books;
+    expect(listed.map((b) => b.id).sort()).toEqual([otherBookId, bookId].sort());
+    expect((await dad.request("GET", `/v1/shelves/${shelf}/books/${bookId}`)).body.book.title).toBe("Photographed by Mum");
+
+    // Dad deletes Mum's book: a tombstone, like on a personal shelf.
+    await dad.request("DELETE", `/v1/shelves/${shelf}/books/${bookId}?modifiedAt=2026-11-29T10:00:00Z`);
+    const after = (await mum.request("GET", `/v1/shelves/${shelf}/books`)).body.books;
+    expect(after.find((b) => b.id === bookId)).toMatchObject({ deleted: true });
+    expect((await mum.request("GET", `/v1/shelves/${shelf}/books/${bookId}`)).body).toMatchObject({ deleted: true, book: null });
+
+    // Someone outside the family can't see it.
+    const stranger = await signedIn(env, "stranger-0009", "009999.s.0009");
+    expect((await stranger.request("GET", `/v1/shelves/${shelf}/books`)).status).toBe(404);
+  });
+
+  it("members can show or hide their name", async () => {
+    const { mum, dad } = await familyOfTwo();
+    await dad.request("POST", "/v1/family/name", { name: "Dad" });
+    expect((await mum.family()).members.map((m) => m.name)).toEqual(["Mum", "Dad"]);
+    await mum.request("POST", "/v1/family/name", { name: null });
+    expect((await dad.family()).members.map((m) => m.name)).toEqual([null, "Dad"]);
+    expect((await dad.request("POST", "/v1/family/name", {})).status).toBe(400);
+  });
+});
+
+describe("leaving and removing", () => {
+  it("a member leaves; the family and its books stay", async () => {
+    const { env, mum, dad, shelf } = await familyOfTwo();
+    await mum.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, { modifiedAt: "2026-11-29T08:00:00Z", book: storedBook(bookId, "Ours") });
+    const left = await dad.request("POST", "/v1/family/leave");
+    expect(left.body).toEqual({ outcome: "left", family: null });
+    expect(await dad.family()).toBeNull();
+    expect((await dad.request("GET", `/v1/shelves/${shelf}/books`)).status).toBe(404);
+    expect((await mum.family()).members).toHaveLength(1);
+    expect((await mum.request("GET", `/v1/shelves/${shelf}/books`)).body.books).toHaveLength(1);
+    // Dad's personal shelf is still his.
+    expect((await dad.request("GET", `/v1/shelves/${dad.personalShelf}/books`)).status).toBe(200);
+    expect((await dad.request("POST", "/v1/family/leave")).body.code).toBe("not_in_family");
+    expect(env.ACCOUNTS.rows("family_names").map((r) => r.name)).toEqual(["Mum"]);
+  });
+
+  it("the owner leaving hands the family to who joined first; the last one out dissolves it", async () => {
+    const env = appEnv();
+    const { mum, dad, shelf } = await familyOfTwo(env);
+    const invite = (await dad.request("POST", "/v1/family/invites")).body;
+    const gran = await signedIn(env, "gran-phone-0004", "004444.gran.0004");
+    await gran.request("POST", "/v1/family/join", { code: invite.code });
+    await mum.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, { modifiedAt: "2026-11-29T08:00:00Z", book: storedBook(bookId, "Ours") });
+
+    expect((await mum.request("POST", "/v1/family/leave")).body.outcome).toBe("handedOver");
+    const family = await dad.family();
+    expect(family.role).toBe("owner");
+    expect(family.members.map((m) => [m.number, m.role])).toEqual([[1, "owner"], [2, "member"]]);
+    expect((await gran.request("GET", `/v1/shelves/${shelf}/books`)).body.books).toHaveLength(1);
+
+    expect((await gran.request("POST", "/v1/family/leave")).body.outcome).toBe("left");
+    expect((await dad.request("POST", "/v1/family/leave")).body.outcome).toBe("dissolved");
+    expect(env.ACCOUNTS.rows("shelves").filter((s) => s.kind === "family")).toEqual([]);
+    expect(env.ACCOUNTS.rows("shelf_books").filter((b) => b.shelf_id === shelf)).toEqual([]);
+    expect(env.ACCOUNTS.rows("family_invites")).toEqual([]);
+  });
+
+  it("only the owner removes members, and their invites go with them", async () => {
+    const { env, mum, dad } = await familyOfTwo();
+    const dadsInvite = (await dad.request("POST", "/v1/family/invites")).body;
+    const members = (await mum.family()).members;
+    const mumId = members.find((m) => m.role === "owner").id;
+    const dadId = members.find((m) => m.role === "member").id;
+
+    const refused = await dad.request("DELETE", `/v1/family/members/${mumId}`);
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe("not_owner");
+    expect((await mum.request("DELETE", `/v1/family/members/${mumId}`)).body.code).toBe("not_found");
+
+    const removed = await mum.request("DELETE", `/v1/family/members/${dadId}`);
+    expect(removed.body.family.members).toHaveLength(1);
+    expect(await dad.family()).toBeNull();
+    const gran = await signedIn(env, "gran-phone-0004", "004444.gran.0004");
+    expect((await gran.request("POST", "/v1/family/join", { code: dadsInvite.code })).body.code).toBe("invite_invalid");
+  });
+});
+
+describe("deleting an account in a family", () => {
+  it("hands the creator's family to another member, who keeps the books", async () => {
+    const { env, mum, dad, shelf } = await familyOfTwo();
+    await mum.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, { modifiedAt: "2026-11-29T08:00:00Z", book: storedBook(bookId, "Mum's photo") });
+    const deleted = await mum.request("DELETE", "/v1/account");
+    expect(deleted.body).toMatchObject({ deleted: true, family: "handedOver" });
+
+    const family = await dad.family();
+    expect(family).toMatchObject({ role: "owner", members: [{ you: true, number: 1 }] });
+    expect((await dad.request("GET", `/v1/shelves/${shelf}/books/${bookId}`)).body.book.title).toBe("Mum's photo");
+    // Nothing on the server points at the deleted account any more.
+    const mumId = mum.account.id;
+    for (const table of ["accounts", "shelves", "shelf_members", "shelf_books", "family_invites", "family_names", "account_devices"]) {
+      expect(JSON.stringify(env.ACCOUNTS.rows(table))).not.toContain(mumId);
+    }
+  });
+
+  it("dissolves a family nobody else is in, with its books", async () => {
+    const env = appEnv();
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const shelf = (await mum.request("POST", "/v1/family", {})).body.family.id;
+    await mum.request("POST", "/v1/family/invites");
+    await mum.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, { modifiedAt: "2026-11-29T08:00:00Z", book: storedBook(bookId, "Mine") });
+    expect((await mum.request("DELETE", "/v1/account")).body.family).toBe("dissolved");
+    expect(env.ACCOUNTS.rows("shelves")).toEqual([]);
+    expect(env.ACCOUNTS.rows("shelf_books")).toEqual([]);
+    expect(env.ACCOUNTS.rows("family_invites")).toEqual([]);
+  });
+
+  it("a member's deletion just takes them out", async () => {
+    const { env, mum, dad } = await familyOfTwo();
+    await dad.request("POST", "/v1/family/name", { name: "Dad" });
+    expect((await dad.request("DELETE", "/v1/account")).body.family).toBe("left");
+    expect((await mum.family()).members.map((m) => m.name)).toEqual(["Mum"]);
+    expect(env.ACCOUNTS.rows("family_names").map((r) => r.name)).toEqual(["Mum"]);
+  });
+
+  it("says nothing about a family when there wasn't one", async () => {
+    const env = appEnv();
+    const solo = await signedIn(env, "solo-0006", "006666.solo.0006");
+    expect((await solo.request("DELETE", "/v1/account")).body).toMatchObject({ deleted: true, family: null });
+  });
+});
