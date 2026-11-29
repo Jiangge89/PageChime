@@ -165,7 +165,7 @@ const SCHEMA = [
 
 const schemaReady = new WeakMap<BookDatabase, Promise<void>>();
 
-function ensureSchema(db: BookDatabase): Promise<void> {
+export function ensureSchema(db: BookDatabase): Promise<void> {
   let ready = schemaReady.get(db);
   if (!ready) {
     ready = (async () => {
@@ -177,7 +177,7 @@ function ensureSchema(db: BookDatabase): Promise<void> {
   return ready;
 }
 
-interface PageRow {
+export interface PageRow {
   id: number;
   position: number;
   has_text: number;
@@ -186,9 +186,9 @@ interface PageRow {
   matches: number;
 }
 
-type StoredPlan = Pick<SharedPage, "cues" | "ambience" | "elements" | "arrival" | "upcoming">;
+export type StoredPlan = Pick<SharedPage, "cues" | "ambience" | "elements" | "arrival" | "upcoming">;
 
-async function pageRows(db: BookDatabase, isbn: string, language: BookLanguage): Promise<PageRow[]> {
+export async function pageRows(db: BookDatabase, isbn: string, language: BookLanguage): Promise<PageRow[]> {
   const { results } = await db
     .prepare(
       `SELECT id, position, has_text, fingerprint, plan, matches FROM book_pages

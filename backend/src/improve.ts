@@ -26,7 +26,9 @@
  * are fingerprints and trigger phrases are hashes, which the app finds again
  * in its own copy of the text (or in what it hears, for a book known only by
  * its cover). With sharing on and a barcode, improved pages also fill gaps in
- * the book's shared ISBN plan, under the same rules as shared.ts.
+ * the book's shared ISBN plan, under the same rules as shared.ts, and what the
+ * improvement changed becomes the family's votes on the shared plan's pages
+ * (sharing.ts), accepted when several families agree or a parent asked for it.
  *
  * Who owns a book: the hashed session subject (the App Attest key, so an
  * anonymous device), with room for an account id (stage E) next to it.
@@ -43,6 +45,17 @@ import {
 import { sanitizePage, squash, type PageAnalysis } from "./page";
 import { fingerprint, fnv1a, hashCues, isValidISBN, savePage, tokens, type BookDatabase, type BookLanguage, type SharedCue, type SharedPage } from "./shared";
 import { recordUsageForDevice, type TokenUsage, type UsageDatabase } from "./usage";
+import {
+  contributorOf,
+  creditFamily,
+  DEFAULT_SHARING_CONFIG,
+  shareImprovement,
+  withdrawVotes,
+  type Improvement,
+  type PlanSnapshot,
+  type SharingConfig,
+  type SharingEnv,
+} from "./sharing";
 import { sha256, textEncoder, toBase64Url } from "./encoding";
 
 // MARK: - The rule (5.4)
@@ -60,7 +73,7 @@ export interface ImproveConfig {
 
 export const DEFAULT_IMPROVE_CONFIG: ImproveConfig = { problemShare: 0.15, minProblems: 3, lowRating: 3, monthlyCap: 2 };
 
-export interface ImproveEnv {
+export interface ImproveEnv extends SharingEnv {
   IMPROVE_PROBLEM_SHARE?: string;
   IMPROVE_MIN_PROBLEMS?: string;
   IMPROVE_LOW_RATING?: string;
@@ -623,15 +636,46 @@ export async function forgetUploads(db: ImproveDatabase, owner: string, bookId?:
   return meta.changes ?? 0;
 }
 
-/** The book was removed from the phone: everything about it goes. */
-export async function deleteBook(db: ImproveDatabase, owner: string, bookId: string): Promise<boolean> {
+/**
+ * The book was removed from the phone: everything about it goes, and its
+ * votes on the shared plan not yet accepted (accepted edits stay: no text).
+ */
+export async function deleteBook(db: ImproveDatabase, owner: string, bookId: string, books?: BookDatabase): Promise<boolean> {
   await ensureSchema(db);
   const book = await findBook(db, owner, bookId.toUpperCase());
   if (!book) return false;
+  if (books && book.isbn) {
+    await withdrawVotes(books, book.isbn, book.language, await contributorOf(owner, book.isbn, book.language)).catch((e) =>
+      console.warn("shared votes not withdrawn", e instanceof Error ? e.message : e),
+    );
+  }
   await db.prepare("DELETE FROM improve_jobs WHERE book = ?1").bind(book.id).run();
   await db.prepare("DELETE FROM improve_signals WHERE book = ?1").bind(book.id).run();
   await db.prepare("DELETE FROM improve_books WHERE id = ?1").bind(book.id).run();
   return true;
+}
+
+/**
+ * The family's sharing switch (Settings): improvements not yet made follow
+ * it, and turning it off withdraws their votes on shared plans not yet
+ * accepted. What was already accepted stays: it has no text and others read
+ * with it.
+ */
+export async function setSharing(db: ImproveDatabase, owner: string, share: boolean, books?: BookDatabase): Promise<{ jobs: number; withdrawn: number }> {
+  await ensureSchema(db);
+  const { meta } = await db
+    .prepare("UPDATE improve_jobs SET share = ?2 WHERE status IN ('queued', 'submitted') AND book IN (SELECT id FROM improve_books WHERE owner = ?1)")
+    .bind(owner, share ? 1 : 0)
+    .run();
+  let withdrawn = 0;
+  if (!share && books) {
+    const { results } = await db
+      .prepare("SELECT DISTINCT isbn, language FROM improve_books WHERE owner = ?1 AND isbn IS NOT NULL")
+      .bind(owner)
+      .all<{ isbn: string; language: BookLanguage }>();
+    for (const book of results) withdrawn += await withdrawVotes(books, book.isbn, book.language, await contributorOf(owner, book.isbn, book.language));
+  }
+  return { jobs: meta.changes ?? 0, withdrawn };
 }
 
 /** Deletes readings past their retention. */
@@ -933,13 +977,13 @@ export async function saveResult(
   jobId: number,
   content: string,
   catalog: SoundCatalog,
-  options: { books?: BookDatabase; now?: Date } = {},
+  options: { books?: BookDatabase; now?: Date; sharing?: SharingConfig } = {},
 ): Promise<number | null> {
   const now = options.now ?? new Date();
   const { results } = await db
-    .prepare("SELECT j.upload, j.share, b.id AS book, b.plan, b.plan_version FROM improve_jobs j JOIN improve_books b ON b.id = j.book WHERE j.id = ?1")
+    .prepare("SELECT j.upload, j.share, b.id AS book, b.owner, b.plan, b.plan_version FROM improve_jobs j JOIN improve_books b ON b.id = j.book WHERE j.id = ?1")
     .bind(jobId)
-    .all<{ upload: string | null; share: number; book: number; plan: string | null; plan_version: number }>();
+    .all<{ upload: string | null; share: number; book: number; owner: string; plan: string | null; plan_version: number }>();
   const row = results[0];
   if (!row?.upload) return null;
   const upload = JSON.parse(row.upload) as Upload;
@@ -953,17 +997,55 @@ export async function saveResult(
     .run();
   await db.prepare("UPDATE improve_jobs SET status = 'done', result_version = ?2 WHERE id = ?1").bind(jobId, version).run();
 
-  // Shared by ISBN under the rules of shared.ts: pages of a photographed
-  // book fill gaps in the shared plan; a page already there stays as it is.
+  // Shared by ISBN (sharing on): what the improvement changed on pages the
+  // shared plan has are the family's votes (sharing.ts); pages of a
+  // photographed book it lacks fill its gaps, under the rules of shared.ts.
   if (row.share === 1 && upload.book.isbn && options.books && upload.book.pages.length > 0) {
+    const isbn = upload.book.isbn;
+    const language = upload.book.language;
+    const contributor = await contributorOf(row.owner, isbn, language);
+    await shareImprovement(options.books, improvementToShare(isbn, contributor, upload, before, pages), options.sharing ?? DEFAULT_SHARING_CONFIG, now).catch(
+      (e) => console.warn("improvement not shared", e instanceof Error ? e.message : e),
+    );
+    let filled = 0;
     for (const page of pages) {
       if (squash(page.text).length < 3 || page.fingerprint) continue;
-      await savePage(options.books, upload.book.isbn, upload.book.language, page.number, page.text, page.analysis, now, false).catch((e) =>
-        console.warn("improved page not shared", e instanceof Error ? e.message : e),
-      );
+      const outcome = await savePage(options.books, isbn, language, page.number, page.text, page.analysis, now, false).catch((e) => {
+        console.warn("improved page not shared", e instanceof Error ? e.message : e);
+        return "matched" as const;
+      });
+      if (outcome === "added") filled++;
     }
+    if (filled > 0) await creditFamily(options.books, isbn, language, contributor, filled, now).catch(() => undefined);
   }
   return version;
+}
+
+function snapshot(page: PlanPage, language: BookLanguage): PlanSnapshot {
+  return { cues: page.hashed ?? hashCues(page.analysis, page.text, language), elements: page.analysis.elements, ambience: page.analysis.ambience };
+}
+
+/** A job's result as votes on the shared plan: each page before and after, as hashes. */
+export function improvementToShare(isbn: string, contributor: string, upload: Upload, before: PlanPage[], after: PlanPage[]): Improvement {
+  const language = upload.book.language;
+  const pages = after.flatMap((page) => {
+    const was = before.find((p) => p.number === page.number);
+    if (!was) return [];
+    if (squash(page.text).length >= 3 && !page.fingerprint) {
+      // Photographed: the phone's own text.
+      return [{ position: page.number, fingerprint: fingerprint(page.text, language), before: snapshot(was, language), after: snapshot(page, language), removalsOnly: false }];
+    }
+    if (page.fingerprint) {
+      // Known by a shared plan's fingerprint only: its phrases are the
+      // shared plan's own unless the page was rewritten from what was heard.
+      return [{ position: page.number, fingerprint: page.fingerprint, before: snapshot(was, language), after: snapshot(page, language), removalsOnly: page.hashed === null }];
+    }
+    // Pictures only: no phrases, matched by place.
+    const noCues = (s: PlanSnapshot): PlanSnapshot => ({ ...s, cues: [] });
+    return [{ position: page.number, fingerprint: [], before: noCues(snapshot(was, language)), after: noCues(snapshot(page, language)), removalsOnly: false }];
+  });
+  const feedback = upload.readings.flatMap((r) => r.wrong.map((w) => ({ page: w.page, soundID: w.soundID, replacement: w.replacement })));
+  return { isbn, language, contributor, pages, feedback };
 }
 
 // MARK: - The Batch API
@@ -978,6 +1060,8 @@ export interface BatchOptions {
   now?: Date;
   /** Jobs per batch file. */
   maxJobs?: number;
+  /** When improvements change the shared plan (sharing.ts). */
+  sharing?: SharingConfig;
 }
 
 const OPENAI = "https://api.openai.com/v1";
@@ -1093,7 +1177,7 @@ export async function collectBatches(db: ImproveDatabase, options: BatchOptions)
         const content = body && result.response?.status_code === 200 ? replyText(body) : undefined;
         if (typeof content !== "string") continue;
         try {
-          if ((await saveResult(db, jobId, content, options.catalog, { books: options.books, now })) !== null) {
+          if ((await saveResult(db, jobId, content, options.catalog, { books: options.books, now, sharing: options.sharing })) !== null) {
             finished.add(jobId);
             done++;
           }

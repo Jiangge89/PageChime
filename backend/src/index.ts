@@ -10,6 +10,8 @@
  *      POST /v1/book/overview (Bearer) → who and what a whole book is about, in sounds
  *      POST /v1/book/predict (Bearer) → sounds a book will probably need, from its cover only
  *      GET  /v1/books/<isbn>?language= (Bearer) → a book's shared sound plan (hashes, no text)
+ *           with its version, credits and this family's part; &since=<version> adds
+ *           the edits other families' improvements made since then (src/sharing.ts)
  *      POST /v1/books/<isbn>/pages (Bearer) → analyze a page and add it to the shared plan
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
  *      GET  /v1/sounds/<file> (Bearer) → audio file from the library
@@ -18,6 +20,7 @@
  *      GET  /v1/improve/books/<id> (Bearer) → the book's improved plan and its version
  *      DELETE /v1/improve/books/<id> (Bearer) → forget the book
  *      POST /v1/improve/retention, /v1/improve/forget (Bearer) → change retention, delete uploads
+ *      POST /v1/improve/share (Bearer) → the sharing switch; off withdraws votes not yet accepted
  *
  * The cron trigger (scheduled) deletes expired readings and runs the
  * improvement batches (src/improve.ts).
@@ -51,11 +54,13 @@ import {
   parseRetention,
   parseUpload,
   runImprovements,
+  setSharing,
   storeUpload,
   type ImproveDatabase,
   type ImproveEnv,
 } from "./improve";
 import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
+import { contributorOf, sharedUpdates, sharingConfig } from "./sharing";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 import {
@@ -322,7 +327,19 @@ export async function handleRequest(request: Request, env: Env, options: Request
     if (!env.BOOKS) return error(404, "not found");
     try {
       const book = await loadSharedBook(env.BOOKS, bookPath[1], language);
-      return book ? json(book) : error(404, "not found");
+      if (!book) return error(404, "not found");
+      // Improvements by other families since the version this phone has, and
+      // the credits; a lookup that fails still returns the plan.
+      const since = new URL(request.url).searchParams.get("since");
+      const contributor = await contributorOf(await ownerOf(session.sub), bookPath[1], language);
+      const updates = await sharedUpdates(env.BOOKS, bookPath[1], language, {
+        since: since !== null && /^\d{1,6}$/.test(since) ? Number(since) : undefined,
+        contributor,
+      }).catch((e) => {
+        console.warn("shared updates lookup failed", e instanceof Error ? e.message : e);
+        return {};
+      });
+      return json({ ...book, ...updates });
     } catch (e) {
       console.warn("shared book lookup failed", e instanceof Error ? e.message : e);
       return error(404, "not found");
@@ -604,7 +621,7 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
       const plan = await loadPlan(db, owner, bookPath[1]);
       return plan ? json(plan) : error(404, "not found");
     }
-    if (request.method === "DELETE") return json({ deleted: await deleteBook(db, owner, bookPath[1]) });
+    if (request.method === "DELETE") return json({ deleted: await deleteBook(db, owner, bookPath[1], env.BOOKS) });
     return error(404, "not found");
   }
   if (request.method !== "POST") return error(404, "not found");
@@ -628,6 +645,11 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
     case "/v1/improve/forget": {
       return json({ deleted: await forgetUploads(db, owner) });
     }
+    case "/v1/improve/share": {
+      const share = (await readJson(request))?.share;
+      if (typeof share !== "boolean") return error(400, "share must be true or false");
+      return json(await setSharing(db, owner, share, env.BOOKS));
+    }
     default:
       return error(404, "not found");
   }
@@ -642,6 +664,7 @@ export async function handleScheduled(env: Env, now = new Date()) {
     catalog: await currentCatalog(env),
     usage: env.USAGE,
     books: env.BOOKS,
+    sharing: sharingConfig(env),
     now,
   });
   console.log(`improve: expired=${result.expired} done=${result.done} failed=${result.failed} submitted=${result.submitted ?? "-"}`);

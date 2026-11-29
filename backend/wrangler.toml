@@ -36,6 +36,14 @@ IMPROVE_PROBLEM_SHARE = "0.15"
 IMPROVE_MIN_PROBLEMS = "3"
 IMPROVE_LOW_RATING = "3"
 IMPROVE_MONTHLY_CAP = "2"
+# When other families' improvements change a book's shared plan
+# (src/sharing.ts): an edit needs support minus opposition of at least
+# SHARE_MIN_SUPPORT, each family counting 1, or SHARE_FEEDBACK_WEIGHT when the
+# parent marked that sound wrong themselves. One family alone can get at most
+# SHARE_SOLO_CAP edits accepted per book.
+SHARE_MIN_SUPPORT = "2"
+SHARE_FEEDBACK_WEIGHT = "2"
+SHARE_SOLO_CAP = "3"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"
