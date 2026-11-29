@@ -163,7 +163,14 @@ final class ReadingFlowUITests: XCTestCase {
         let pageNumber = app.descendants(matching: .any)["pageNumber"].firstMatch
         waitFor(pageNumber, label: "Page 1 of 2", timeout: 10)
         let cues = app.descendants(matching: .any)["pageProgress"]
-        waitFor(cues, label: "\(firstCount) of \(firstCount)", timeout: 45)
+        // Every cue of page 1 played ("6 of 6"). The count can differ from the
+        // one on the book page: page 1 is analysed again once the whole
+        // book's overview is in, and the reading uses the newer plan.
+        let allPlayed = NSPredicate(format: "label MATCHES %@", "^([0-9]+) of \\1( .*)?$")
+        let pageOneDone = XCTWaiter().wait(for: [expectation(for: allPlayed, evaluatedWith: cues)], timeout: 45) == .completed
+        XCTAssertTrue(pageOneDone, "Expected every cue of page 1 to play, got \"\(cues.exists ? cues.label : "<missing>")\"")
+        let pageOneCount = number(in: cues)
+        XCTAssertGreaterThanOrEqual(pageOneCount, 3, cues.label)
         // A parent turns the page after its last words, which follow the last cue.
         sleep(3)
 
@@ -173,14 +180,19 @@ final class ReadingFlowUITests: XCTestCase {
         waitFor(pageNumber, label: "Page 2 of 2", timeout: 5)
         XCTAssertFalse(app.buttons["Next page"].isHittable, "There's no page after the last")
         app.buttons["Resume"].tap()
-        if secondCount > 0 {
-            waitFor(cues, label: "\(secondCount) of \(secondCount)", timeout: 45)
+        // Page 2's count is read now, from the plan the reading uses (it can
+        // differ from the book page, like page 1's).
+        let pageTwoCount = cues.exists
+            ? cues.label.range(of: "(?<= of )[0-9]+", options: .regularExpression).flatMap { Int(cues.label[$0]) } ?? secondCount
+            : secondCount
+        if pageTwoCount > 0 {
+            waitFor(cues, label: "\(pageTwoCount) of \(pageTwoCount)", timeout: 45)
         }
 
         app.buttons["Stop reading"].tap()
         XCTAssertTrue(app.staticTexts["The end."].waitForExistence(timeout: 5))
         XCTAssertEqual(number(in: app.descendants(matching: .any)["recapPages"]), 2)
-        XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), firstCount + secondCount)
+        XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), pageOneCount + pageTwoCount)
 
         app.buttons["recapDone"].tap()
         XCTAssertTrue(app.buttons["scanBook"].waitForExistence(timeout: 5))
