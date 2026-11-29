@@ -29,7 +29,7 @@ import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encodi
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
 import { overviewWithOpenAI, parseCoverRequest, parseOverviewRequest, predictFromCoverWithOpenAI } from "./book";
 import { analyzePageWithOpenAI, parsePageRequest, type PageRequest } from "./page";
-import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
+import { isValidISBN, loadSharedBook, planLanguage, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 import {
@@ -543,7 +543,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
 }
 
 function bookLanguage(value: unknown): BookLanguage | null {
-  return value === "en" || value === "zh" ? value : null;
+  return planLanguage(value);
 }
 
 /** Storage that shouldn't hold up or fail the response. */

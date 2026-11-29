@@ -35,7 +35,7 @@ enum RecognitionHints {
             add(page.cues.map(\.trigger))
             // Measured: Chinese page phrases helped nothing and once cut a
             // recording's transcript short, so Chinese gets names and cues only.
-            if language != .chinese { add(phrases(in: page.text, language: language)) }
+            if language.profile.pagePhraseHints { add(phrases(in: page.text, language: language)) }
         }
         add(TriggerLibrary.contextualStrings(for: language))
         return result
@@ -53,13 +53,13 @@ enum RecognitionHints {
             .filter { !$0.isEmpty }
         var result: [String] = []
         for clause in clauses {
-            if language == .chinese {
+            if language.isCharacterBased {
                 var characters = Array(clause.filter { !$0.isWhitespace })
                 while !characters.isEmpty {
                     var piece = Array(characters.prefix(8))
                     characters.removeFirst(piece.count)
                     // Particles go with the next piece.
-                    while let last = piece.last, piece.count > 1, chineseParticles.contains(last) {
+                    while let last = piece.last, piece.count > 1, chineseParticles.contains(Self.folded(last)) {
                         piece.removeLast()
                         characters.insert(last, at: 0)
                         if characters.count > 8 { break }
@@ -104,22 +104,22 @@ enum RecognitionHints {
             counts[word, default: 0] += 1
             if firstSeen[word] == nil { firstSeen[word] = firstSeen.count }
         }
-        let checker = language == .chinese ? nil : UITextChecker()
+        let checker = language.profile.spellCheckLanguage == nil ? nil : UITextChecker()
         let names = Set(texts.flatMap { taggedNames(in: $0, language: language) })
         var recurring: [String: Set<Int>] = [:]
 
         for (index, text) in texts.enumerated() {
             let tokenizer = NLTokenizer(unit: .word)
             tokenizer.string = text
-            tokenizer.setLanguage(language == .chinese ? .simplifiedChinese : .english)
+            tokenizer.setLanguage(language.profile.nlLanguage)
             tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
                 let word = String(text[range])
                 guard word.count >= 2, word.contains(where: \.isLetter) else { return true }
                 if names.contains(word) {
                     count(word)
-                } else if let checker, word.count >= 3, isUnknown(word, checker: checker) {
+                } else if let checker, word.count >= 3, isUnknown(word, checker: checker, language: language) {
                     count(word)
-                } else if language == .chinese, !isCommonChinese(word) {
+                } else if language.isChinese, !isCommonChinese(word) {
                     recurring[word, default: []].insert(index)
                 }
                 return true
@@ -128,14 +128,14 @@ enum RecognitionHints {
         // Made-up Chinese names aren't in the tokenizer's dictionary and come
         // apart into single characters, so recurring pairs of characters count
         // too, joined into longer runs where they recur together ("咕噜森林").
-        if language == .chinese {
+        if language.isChinese {
             let characters = texts.map { Array($0) }
             func pair(_ text: Int, _ start: Int) -> String { String(characters[text][start...start + 1]) }
             var pairPages: [String: Set<Int>] = [:]
             for (index, text) in characters.enumerated() where text.count >= 2 {
                 for start in 0..<(text.count - 1) {
                     let pair = pair(index, start)
-                    guard pair.allSatisfy(\.isLetter), !pair.contains(where: { Self.functionCharacters.contains($0) }),
+                    guard pair.allSatisfy(\.isLetter), !pair.contains(where: { Self.functionCharacters.contains(Self.folded($0)) }),
                           !isCommonChinese(pair) else { continue }
                     pairPages[pair, default: []].insert(index)
                 }
@@ -166,7 +166,7 @@ enum RecognitionHints {
     private static func taggedNames(in text: String, language: ReadingLanguage) -> [String] {
         let tagger = NLTagger(tagSchemes: [.nameType])
         tagger.string = text
-        tagger.setLanguage(language == .chinese ? .simplifiedChinese : .english, range: text.startIndex..<text.endIndex)
+        tagger.setLanguage(language.profile.nlLanguage, range: text.startIndex..<text.endIndex)
         var names: [String] = []
         tagger.enumerateTags(
             in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType,
@@ -181,9 +181,11 @@ enum RecognitionHints {
         return names
     }
 
-    private static func isUnknown(_ word: String, checker: UITextChecker) -> Bool {
+    private static func isUnknown(_ word: String, checker: UITextChecker, language: ReadingLanguage) -> Bool {
         let range = NSRange(location: 0, length: (word as NSString).length)
-        let misspelled = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: "en_US")
+        let misspelled = checker.rangeOfMisspelledWord(
+            in: word, range: range, startingAt: 0, wrap: false, language: language.profile.spellCheckLanguage ?? "en_US"
+        )
         return misspelled.location != NSNotFound
     }
 
@@ -194,10 +196,28 @@ enum RecognitionHints {
         "大家", "今天", "时候", "一起", "非常", "喜欢", "妈妈", "爸爸", "小朋友", "这样", "那样", "不是", "就要", "一下",
     ]
 
-    /// Characters that make a pair a piece of grammar rather than a name.
-    private static let functionCharacters = Set("的了是在和也都就不很又着过吗呢吧啊呀我你他她它们这那个一到上下里进出来去说")
+    /// Everyday Cantonese words (folded to Simplified like the text).
+    private static let commonCantonese = Set([
+        "佢哋", "我哋", "你哋", "點解", "而家", "咁樣", "唔係", "係咪", "好多", "媽咪", "爹哋", "邊度", "呢度", "嗰度",
+        "睇到", "見到", "出嚟", "返嚟", "起身", "一齊",
+    ].map(ChineseScript.fold))
+
+    /// Characters that make a pair a piece of grammar rather than a name
+    /// (Simplified; Traditional and Cantonese text is folded first). The
+    /// second line is Cantonese: he, 's, past, at, not, there's no, some…
+    private static let functionCharacters = Set(
+        "的了是在和也都就不很又着过吗呢吧啊呀我你他她它们这那个一到上下里进出来去说"
+            + ChineseScript.fold("佢嘅咗喺唔冇啲噉嚟咁係哋嘢吖啦喎畀俾嗰咩乜")
+    )
+
+    /// One character folded to Simplified.
+    private static func folded(_ character: Character) -> Character {
+        ChineseScript.fold(String(character)).first ?? character
+    }
 
     private static func isCommonChinese(_ word: String) -> Bool {
-        word.count < 2 || commonChinese.contains(word) || word.allSatisfy { functionCharacters.contains($0) }
+        let word = ChineseScript.fold(word)
+        return word.count < 2 || commonChinese.contains(word) || commonCantonese.contains(word)
+            || word.allSatisfy { functionCharacters.contains($0) }
     }
 }

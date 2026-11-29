@@ -67,14 +67,14 @@ struct HomeView: View {
                     }
                 }
             } label: {
-                Text(language == .chinese ? "中文" : "EN")
+                Text(language.profile.shortLabel)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(Theme.surface, in: Capsule())
             }
-            .accessibilityLabel(copy("Reading language: English", "朗读语言：中文"))
+            .accessibilityLabel(copy("Reading language: \(language.displayName)", "朗读语言：\(language.displayName)"))
             CircleIconButton(systemName: "gearshape", label: copy("Settings", "设置"), action: onSettings)
         }
     }

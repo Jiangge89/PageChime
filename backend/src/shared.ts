@@ -19,7 +19,24 @@ export const PLAN_VERSION = 1;
 const MAX_FINGERPRINT = 600;
 const MAX_SHARED_PAGES = 80;
 
-export type BookLanguage = "en" | "zh";
+/**
+ * The written language a plan is kept under. Plans are matched by hashes of
+ * the page's own characters, so Simplified and Traditional editions never
+ * share one; Mandarin and Cantonese readers of a Traditional book do, since
+ * they photograph the same text.
+ */
+export type BookLanguage = "en" | "zh" | "zh-Hant";
+
+/** Reading languages the app sends (ReadingLanguage.swift) and the plan each one uses. */
+const PLAN_LANGUAGES: Record<string, BookLanguage> = { en: "en", zh: "zh", "zh-Hant": "zh-Hant", yue: "zh-Hant" };
+
+/** Languages written without spaces, read character by character. */
+const CHARACTER_LANGUAGES = new Set<BookLanguage>(["zh", "zh-Hant"]);
+
+/** The plan language for a reading language from a request, or null if it's unknown. */
+export function planLanguage(value: unknown): BookLanguage | null {
+  return typeof value === "string" && Object.hasOwn(PLAN_LANGUAGES, value) ? PLAN_LANGUAGES[value] : null;
+}
 
 /** Subset of a D1 database we use. */
 export interface BookDatabase {
@@ -67,7 +84,7 @@ export interface SharedBook {
 /** Words (Chinese: characters), lowercased, letters and digits only. */
 export function tokens(text: string, language: BookLanguage): string[] {
   const lower = text.toLowerCase();
-  if (language === "zh") return [...lower].filter((c) => /[\p{L}\p{N}]/u.test(c));
+  if (CHARACTER_LANGUAGES.has(language)) return [...lower].filter((c) => /[\p{L}\p{N}]/u.test(c));
   return lower
     .replace(/’/g, "'")
     .split(/[^\p{L}\p{N}']+/u)
@@ -86,7 +103,7 @@ export function fnv1a(text: string): number {
 }
 
 export function gramSize(language: BookLanguage): number {
-  return language === "zh" ? 3 : 2;
+  return CHARACTER_LANGUAGES.has(language) ? 3 : 2;
 }
 
 /** Sorted, distinct hashes of the page's word pairs (Chinese: 3-character runs). */

@@ -171,13 +171,15 @@ struct StoredBook: Codable, Identifiable, Equatable {
             page.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { $0.count >= 3 }
         }.first
         if let firstLine {
-            let limit = language == .chinese ? 16 : 40
+            let limit = language.isCharacterBased ? 16 : 40
             return firstLine.count > limit ? String(firstLine.prefix(limit)).trimmingCharacters(in: .whitespaces) + "…" : firstLine
         }
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
-        formatter.locale = Locale(identifier: language == .chinese ? "zh_CN" : "en_US")
-        return (language == .chinese ? "拍于 " : "Photographed ") + formatter.string(from: date)
+        formatter.locale = Locale(identifier: language.profile.localeIdentifier)
+        // The book's name, in the book's language rather than the app's.
+        let photographed = language.isChinese ? (language.profile.writesTraditional ? "拍於 " : "拍于 ") : "Photographed "
+        return photographed + formatter.string(from: date)
     }
 }
 

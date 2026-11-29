@@ -6,10 +6,16 @@ enum TriggerLibrary {
 
     /// Everything the keyword path listens for: bundled sounds and the
     /// cloud sounds below.
-    static let keywordTriggers: [TriggerEntry] = defaultTriggers + cloudTriggers
+    /// Regional Chinese words (Taiwan, Cantonese) are added from `RegionalKeywords`.
+    static let keywordTriggers: [TriggerEntry] = (defaultTriggers + cloudTriggers).map(RegionalKeywords.adding)
 
+    /// The keywords as speech recognition hints, written the way the
+    /// language's recognizer writes (Traditional for Traditional readers).
     static func contextualStrings(for language: ReadingLanguage) -> [String] {
-        keywordTriggers.flatMap { $0.keywords[language.rawValue] ?? [] }
+        let words = keywordTriggers.flatMap { $0.keywords(for: language) }
+        guard language.profile.writesTraditional else { return words }
+        var seen = Set<String>()
+        return words.map(ChineseScript.traditional).filter { seen.insert($0).inserted }
     }
 
     // MARK: - Cloud sounds

@@ -74,7 +74,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
         guard let speechRecognizer, speechRecognizer.isAvailable else {
             let supported = SFSpeechRecognizer.supportedLocales()
                 .map(\.identifier)
-                .filter { $0.hasPrefix(language.rawValue) }
+                .filter { language.speechLocales.contains($0.replacingOccurrences(of: "_", with: "-")) }
                 .joined(separator: ", ")
             let hint = supported.isEmpty
                 ? "Try adding \(language.displayName) in Settings → General → Keyboard → Keyboards."
@@ -123,8 +123,11 @@ final class SpeechRecognizerService: SpeechRecognizing {
                 return recognizer
             }
         }
+        // Any other locale of the language, where its code alone names it
+        // (not Chinese: zh-HK is Cantonese, zh-CN Mandarin).
+        guard let code = language.profile.speechFallbackCode else { return nil }
         let supported = SFSpeechRecognizer.supportedLocales()
-        for locale in supported where locale.language.languageCode?.identifier == language.rawValue {
+        for locale in supported where locale.language.languageCode?.identifier == code {
             if let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable {
                 return recognizer
             }

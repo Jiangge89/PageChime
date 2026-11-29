@@ -5,7 +5,7 @@ PageChime enhances parent-child reading by listening to a parent's narration and
 ## Current Scope
 
 - Native iOS 17+ app built with Swift and SwiftUI
-- Live speech recognition (English and Simplified Chinese)
+- Live speech recognition in English, Simplified Chinese, Traditional Chinese (Mandarin) and Cantonese
 - Two-speed analysis: an **instant local keyword path** on every partial transcript, plus a **scene-aware LLM** (with a learned phrase cache) for sounds keywords miss and for the scene's ambience
 - A small Cloudflare Worker backend (`backend/`) holds the OpenAI key and only serves genuine copies of the app (App Attest)
 - 58 bundled bilingual sound effects across animals, weather, vehicles, machines, actions, and environments, all generated with ElevenLabs (44.1 kHz stereo; background sounds are 30s loops). Each is the first variant of a **cloud sound library** (R2) sound: the bundled copy plays at once, offline too, and the other variants download for variety. The library also holds sounds only the LLM can choose; everything is downloaded on demand into a 200 MB on-device cache
@@ -79,7 +79,7 @@ Speech, playback and analysis are injected via protocols (`SpeechRecognizing`, `
 
 Optionally, the parent photographs the whole book before reading it (**Photograph the book**: the document camera on a device, a photo picker in the simulator). Each photo is one page (or a two-page spread). `BookPreparer` prepares them in order, and the **Your book** screen shows each page's progress and any page that needs a look (no words found, or analysis failed, with **Try again**; any page can be retaken, and **+** adds more pages). Reading can start once page 1 is ready. The design, with what was measured and changed along the way, is in [docs/book-mode-design.md](docs/book-mode-design.md).
 
-1. **Text recognition on device** (`VisionTextRecognizer`), one page at a time: Apple Vision reads the page (English, or Simplified Chinese plus English) in reading order. Alongside, a small copy of the photo is made (long edge 768 px, JPEG) unless **Use the pictures too** is off in Settings.
+1. **Text recognition on device** (`VisionTextRecognizer`), one page at a time: Apple Vision reads the page (English; Simplified or Traditional Chinese plus English) in reading order. Alongside, a small copy of the photo is made (long edge 768 px, JPEG) unless **Use the pictures too** is off in Settings.
 2. **Book overview** (`POST /v1/book/overview`), once, from every page's text (no pictures): the book's characters and the sounds it will need. The sounds start downloading at once, and a short brief goes along with each page's analysis.
 3. **Page analysis** (`POST /v1/analyze-page`), three pages at a time, each with the brief, the end of the page before and the start of the page after, and its small picture (sent to OpenAI at low detail): it returns every sound cue in reading order with a 2-5 word trigger phrase copied from the page (the server drops any phrase that isn't really on the page), the opening ambience (from the text or the picture: rain that's drawn but not written), `elements` (things drawn that make a sound, downloaded ahead so a parent pointing at the duck hears it at once), an `arrival` sound for a page of pictures only, and sounds for the following pages. About 1.5s and $0.0002 per page with gpt-5.6-luna, the model set by `OPENAI_BOOK_MODEL` for whole-book work (measured; see the design doc, sections 8.1-8.4). Models newer than gpt-4.1 are called through the Responses API, because Chat Completions never serves their requests with a picture from the prompt cache. Live reading stays on gpt-4o-mini (`OPENAI_MODEL`), through Chat Completions.
 4. **Before reading**: each page's sounds are prefetched as soon as it's analyzed. Opening a page starts its ambience (turning forward keeps the scene unless the page sets one; going back restores the scene that page opened in) and gives its trigger phrases to speech recognition as hints.
@@ -302,7 +302,14 @@ Steps 2 and 3 are both required for a bundled sound: LLM results are only played
 
 ## How to Add a New Language
 
-Add a case to `ReadingLanguage`, keyword arrays for it in each trigger entry's `keywords` dictionary, negation words in `StoryEventEngine.isNegated`, a debounce threshold in `ReadingSessionViewModel`, and UI strings in `ContentView`.
+Everything that differs between reading languages is in one place, the language's `ReadingLanguage.Profile` (`PageChime/Models/ReadingLanguage.swift`): its name, speech recognition locales (and whether any other locale of the language code will do), Vision text recognition languages, whether it's written without spaces (then it's split into characters, with Chinese-sized segments, n-grams and cue suffixes), its keyword keys, negation words, tokenizer language, date locale and hint rules. To add one:
+
+1. Add a case and its profile. The raw value is what the server and saved books use; never change it.
+2. Optionally, keywords: an array under the new key in each `TriggerEntry`'s `keywords` (and `excludePatterns`), or, for words only some readers say, in `RegionalKeywords` (`TriggerLibrary+Regional.swift`). Without keywords the language still works through scanned books and the AI.
+3. Backend: add it to `PLAN_LANGUAGES` in `backend/src/shared.ts` (which written language its shared plans are kept under) and, if it's written without spaces, to `CHARACTER_LANGUAGES` there and in `PlanHash.tokens`.
+4. A demo sentence in `DemoSentence.for` (onboarding), matched by its keywords.
+
+**Chinese scripts.** Simplified (`zh`), Traditional Mandarin (`zh-Hant`, speech `zh-TW`) and Cantonese (`yue`, speech `zh-HK`, then `yue-CN`) share the Chinese keywords, which are written Simplified: before matching, text is folded Traditional → Simplified one character for one (`ChineseScript.fold`, positions unchanged), so 貓頭鷹 matches 猫头鹰 and a Traditional book read with a Simplified recognizer still matches. Speech hints are given Traditional to Traditional readers. Shared plans hash the characters as printed (the server has no script conversion), so they are kept per written language: Simplified books under `zh`, Traditional ones under `zh-Hant`, shared by Mandarin and Cantonese readers of the same edition. Page tracking compares characters as recognized, so it works best when the recognizer writes the book's script (zh-TW and zh-HK write Traditional).
 
 ## Known Limitations
 

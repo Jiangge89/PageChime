@@ -13,7 +13,7 @@ struct SettingsView: View {
     @State private var recordCount = 0
     @State private var confirmingDelete = false
 
-    private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
+    private var copy: Copy { Copy(chinese: viewModel.language.isChinese) }
 
     var body: some View {
         NavigationStack {

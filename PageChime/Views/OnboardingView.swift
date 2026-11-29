@@ -15,7 +15,7 @@ struct OnboardingView: View {
     /// "Heard nothing?" help, shown if the demo stays silent for a while.
     @State private var showSilenceHelp = false
 
-    private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
+    private var copy: Copy { Copy(chinese: viewModel.language.isChinese) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,14 +81,14 @@ struct OnboardingView: View {
                 ForEach(ReadingLanguage.allCases) { Text($0.displayName).tag($0) }
             }
         } label: {
-            Text(viewModel.language == .chinese ? "中文" : "EN")
+            Text(viewModel.language.profile.shortLabel)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 14)
                 .frame(height: 44)
                 .background(.white.opacity(0.1), in: Capsule())
         }
-        .accessibilityLabel(copy("Reading language: English", "朗读语言：中文"))
+        .accessibilityLabel(copy("Reading language: \(viewModel.language.displayName)", "朗读语言：\(viewModel.language.displayName)"))
     }
 
     private var footer: some View {
@@ -322,7 +322,7 @@ struct OnboardingView: View {
                 tip("book.pages", copy("Photograph the book first", "先拍一下这本书"),
                     copy("Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light.", "拍整本效果最好，读到那个词就响；只拍封面几秒就好。书页放平，光线充足。"))
                 tip("globe", copy("Match the book's language", "选对书的语言"),
-                    copy("English or 中文, switched at the top of the home screen.", "English 或中文，在首页顶部切换。"))
+                    copy("English, 简体中文, 繁體中文 or 粵語, switched at the top of the home screen.", "English、简体中文、繁體中文或粵語，在首页顶部切换。"))
                 tip("moon", copy("Read the way you always do", "照平常的方式读"),
                     copy("No need to slow down. The screen dims itself so it won't light up the room.", "不用放慢速度。屏幕会自动调暗，不会照亮房间。"))
             }
@@ -492,6 +492,18 @@ struct DemoSentence {
                 Piece(text: "小狗汪汪叫", soundID: "dog_bark"), Piece(text: "，"),
                 Piece(text: "天上打雷了", soundID: "thunder"), Piece(text: "，接着"),
                 Piece(text: "下起了雨", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .traditionalChinese:
+            return DemoSentence(pieces: [
+                Piece(text: "小狗汪汪叫", soundID: "dog_bark"), Piece(text: "，"),
+                Piece(text: "天上打雷了", soundID: "thunder"), Piece(text: "，接著"),
+                Piece(text: "下起了雨", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .cantonese:
+            return DemoSentence(pieces: [
+                Piece(text: "隻狗仔汪汪聲", soundID: "dog_bark"), Piece(text: "，"),
+                Piece(text: "天上面行雷", soundID: "thunder"), Piece(text: "，跟住"),
+                Piece(text: "落起雨嚟", soundID: "rain_light"), Piece(text: "。"),
             ], parts: parts)
         default:
             return DemoSentence(pieces: [
