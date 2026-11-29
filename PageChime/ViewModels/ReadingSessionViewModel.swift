@@ -71,6 +71,9 @@ enum ReadingNotice: Equatable {
     case serviceTrouble
     /// This phone's AI allowance for today is used up: keywords only until tomorrow.
     case dailyLimit
+    /// The free plan's live analysis without a book is used up for today
+    /// (`perDay` readings): keywords only for this reading.
+    case freeLimit(perDay: Int?)
     /// Speech recognition stalled and is starting again.
     case listeningAgain
     /// The library has no sound for this phrase yet ("" when unknown).
@@ -85,7 +88,7 @@ enum ReadingNotice: Equatable {
     /// A notice doesn't replace a more important one.
     fileprivate var priority: Int {
         switch self {
-        case .offline, .serviceTrouble, .dailyLimit: return 3
+        case .offline, .serviceTrouble, .dailyLimit, .freeLimit: return 3
         case .listeningAgain: return 2
         case .downloading, .downloadedLate, .downloadFailed: return 1
         case .noSoundYet: return 0
@@ -146,7 +149,9 @@ final class ReadingSessionViewModel: ObservableObject {
     /// Books photographed before, most recently read first.
     @Published private(set) var shelf: [StoredBook] = []
     /// The open book's place on the shelf.
-    @Published private(set) var openBookID: UUID?
+    @Published private(set) var openBookID: UUID? {
+        didSet { bookPreparer.scanID = openBookID?.uuidString }
+    }
     /// The open book's ISBN, from its barcode.
     @Published private(set) var bookISBN: String?
     /// Photographing only the cover, when that's what was done.
@@ -218,6 +223,12 @@ final class ReadingSessionViewModel: ObservableObject {
     private var cooldowns: [String: Date] = [:]
     /// The day the server said this phone's AI allowance was used up.
     private var dailyLimitDay: Date?
+    /// The free plan's live analysis ran out in this reading (without a book).
+    private struct FreeLimit { let reading: UUID? }
+    private var freeLimit: FreeLimit?
+    /// The open book is analyzed from its words only (its pictures aren't
+    /// sent): chosen when this month's free scans are used up.
+    private(set) var wordsOnlyBook = false
 
     private static func isDailyLimit(_ error: Error) -> Bool {
         if let backendError = error as? BackendError, case .dailyLimit = backendError { return true }
@@ -347,6 +358,7 @@ final class ReadingSessionViewModel: ObservableObject {
             )
             lastRecord = nil
         }
+        if let record { (llmService as? ReadingTagging)?.tagReading(id: record.id, mode: readingMode) }
         markBookRead()
         isPaused = false
         Task { await startSession(resetCues: true) }
@@ -479,9 +491,10 @@ final class ReadingSessionViewModel: ObservableObject {
 
     /// Starts a new book from its photos, one page each, and opens page 1.
     /// A book known only by its cover becomes this book: the photos win.
-    func prepareBook(_ images: [UIImage]) async {
+    func prepareBook(_ images: [UIImage], wordsOnly: Bool = false) async {
         let coverOnly = openBookID.flatMap { bookStore?.book($0) }.flatMap { $0.isCoverOnly ? $0 : nil }
         closeBook()
+        wordsOnlyBook = wordsOnly
         // What was marked wrong on the cover-only book still holds for the
         // whole book.
         feedback = coverOnly?.feedback ?? []
@@ -774,12 +787,13 @@ final class ReadingSessionViewModel: ObservableObject {
         armedPage = nil
         firedCueCount = 0
         feedback = []
+        wordsOnlyBook = false
         speechService.contextualStrings = TriggerLibrary.contextualStrings(for: language)
     }
 
     private func setupBookCallbacks() {
         bookPreparer.currentTime = { [unowned self] in self.currentTime() }
-        bookPreparer.analyzesPictures = { [unowned self] in self.analyzesPictures }
+        bookPreparer.analyzesPictures = { [unowned self] in self.analyzesPictures && !self.wordsOnlyBook }
         bookPreparer.onChange = { [weak self] pages in
             guard let self else { return }
             self.bookPages = pages
@@ -1343,6 +1357,13 @@ final class ReadingSessionViewModel: ObservableObject {
             appendLog(text: segment, method: played.isEmpty ? .noMatch : .cache, waitMs: 0, analysisMs: 0, soundIDs: played, note: "daily limit: no live analysis")
             return
         }
+        // The free plan's readings without a book are used up today.
+        if let freeLimit, freeLimit.reading == record?.id {
+            let cachedSounds = soundCache.lookup(text: segment, language: language)
+            let played = cachedSounds.filter { playAnalyzedSound($0, segment: segment, segmentStart: segmentStart, position: text.count, trigger: nil) }
+            appendLog(text: segment, method: played.isEmpty ? .noMatch : .cache, waitMs: 0, analysisMs: 0, soundIDs: played, note: "free plan: no live analysis")
+            return
+        }
 
         let analysisStart = currentTime()
         let waitMs = Int(analysisStart.timeIntervalSince(triggeredAt) * 1000)
@@ -1392,8 +1413,12 @@ final class ReadingSessionViewModel: ObservableObject {
                     text: segment, method: .error, waitMs: waitMs, analysisMs: analysisMs,
                     soundIDs: [], note: String(describing: error)
                 )
-                if let notice = Self.notice(for: error) { showNotice(notice, for: notice == .dailyLimit ? 12 : nil) }
+                if let notice = Self.notice(for: error) {
+                    let lasting: Bool = { if case .freeLimit = notice { return true } else { return notice == .dailyLimit } }()
+                    showNotice(notice, for: lasting ? 12 : nil)
+                }
                 if Self.isDailyLimit(error) { dailyLimitDay = currentTime() }
+                if let backendError = error as? BackendError, case .freeLimit = backendError { freeLimit = FreeLimit(reading: record?.id) }
             }
             return
         }
@@ -1643,6 +1668,7 @@ final class ReadingSessionViewModel: ObservableObject {
         if let backendError = error as? BackendError, case .notConfigured = backendError { return nil }
         if error is URLError { return .offline }
         if let backendError = error as? BackendError, case .dailyLimit = backendError { return .dailyLimit }
+        if let backendError = error as? BackendError, case .freeLimit(let perDay) = backendError { return .freeLimit(perDay: perDay) }
         return .serviceTrouble
     }
 

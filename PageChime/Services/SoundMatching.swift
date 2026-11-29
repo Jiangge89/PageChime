@@ -31,6 +31,8 @@ struct PageAnalysis {
     var elements: [String] = []
     /// For a page without words: a sound to play on reaching it.
     var arrival: String?
+    /// This month's free scans were used up, so only the page's words were analyzed.
+    var pictureSkipped = false
 }
 
 /// What is sent to analyze one page.
@@ -49,6 +51,9 @@ struct PageAnalysisRequest: Equatable {
     /// added to the book's shared plan.
     var isbn: String?
     var language: ReadingLanguage = .english
+    /// The book these photos are of (its id), so the server counts a free
+    /// whole-book scan once however many pages, retakes and re-analyses it has.
+    var scanID: String?
 }
 
 /// Who and what the whole book is about, in sounds.
@@ -94,4 +99,15 @@ protocol SoundMatching: AnyObject {
     ///   - text: Newly read text.
     ///   - context: The story read just before it, for understanding the scene.
     func analyze(text: String, context: String) async throws -> SoundAnalysis
+}
+
+/// Told which reading live analysis is for, so the server can count the
+/// free plan's readings without a book.
+protocol ReadingTagging: AnyObject {
+    func tagReading(id: UUID, mode: ReadingMode)
+}
+
+extension Notification.Name {
+    /// The server analyzed a page without its picture: this month's free scans are used up.
+    static let freeScansUsedUp = Notification.Name("PageChimeFreeScansUsedUp")
 }

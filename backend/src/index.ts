@@ -30,6 +30,15 @@
  *   GET /admin/usage       (browser password = ADMIN_TOKEN) → cost dashboard
  *   GET /v1/admin/usage    (Bearer ADMIN_TOKEN)            → the same as JSON
  *
+ * Free tier and subscription (src/plans.ts, design doc section 10):
+ *   POST /v1/plan (Bearer) {deviceToken?} → subscription and this month's free allowance
+ *   POST /v1/subscription (Bearer) {transaction} → verify an App Store transaction, then the plan
+ * Free users: pictures of new books are analyzed for a few books a month
+ * (the app sends `scan`, the book's id; beyond that pages are analyzed from
+ * their words and the answer says `pictureSkipped`), and live analysis while
+ * reading without a book (`reading: {id, mode: "noBook"}`) for a few
+ * readings a day (then 429 {code: "free_limit"}). Subscribers skip both.
+ *
  * In local development (ALLOW_DEV_SESSIONS=true), POST /v1/dev-session
  * returns a token without App Attest, since the simulator can't attest.
  */
@@ -37,7 +46,21 @@ import { AttestationError, verifyAssertion, verifyAttestation, type AttestedKey 
 import { accountForDevice, handleAccountRequest } from "./accountRoutes";
 import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
-import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
+import { APPLE_APP_ATTEST_ROOT_PEM, APPLE_ROOT_CA_G3_PEM } from "./appleRoot";
+import { TransactionError, verifyTransaction } from "./appStore";
+import { deviceCheckClient, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
+import {
+  activeSubscription,
+  allowBookScan,
+  allowLiveReading,
+  currentPlan,
+  freeTier,
+  limitsEnforced,
+  ownerOf,
+  productIds,
+  saveSubscription,
+  type PlanEnv,
+} from "./plans";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
 import { overviewWithOpenAI, parseCoverRequest, parseOverviewRequest, predictFromCoverWithOpenAI } from "./book";
@@ -84,7 +107,7 @@ export interface KeyStore {
   put(key: string, value: string): Promise<void>;
 }
 
-export interface Env extends ImproveEnv {
+export interface Env extends ImproveEnv, PlanEnv {
   OPENAI_API_KEY: string;
   TOKEN_SECRET: string;
   /** "<Team ID>.<bundle ID>" — App Attest keys are bound to it. */
@@ -122,6 +145,9 @@ export interface Env extends ImproveEnv {
   APPLE_SIGNIN_KEY_ID?: string;
   /** Apple Team ID; defaults to the prefix of APP_ID. */
   APPLE_TEAM_ID?: string;
+  /** DeviceCheck key id and the .p8 file's contents (secrets). Without them a reinstall resets the free allowance. */
+  DEVICECHECK_KEY_ID?: string;
+  DEVICECHECK_PRIVATE_KEY?: string;
 }
 
 export interface RequestOptions {
@@ -129,6 +155,10 @@ export interface RequestOptions {
   rootCertificate?: Uint8Array;
   /** Keeps background work (gap logging) alive after the response is sent. */
   waitUntil?: (promise: Promise<unknown>) => void;
+  /** Test-only: the App Store root to trust instead of Apple Root CA - G3. */
+  appStoreRoot?: Uint8Array;
+  /** Test-only: a DeviceCheck stand-in (null: not configured). */
+  deviceCheck?: DeviceCheck | null;
 }
 
 let catalogCache: { json: string; catalog: SoundCatalog } | null = null;
@@ -186,6 +216,7 @@ const MAX_PAGE_BODY_BYTES = 512 * 1024;
 /** Every page's text, up to 60 pages. */
 const MAX_BOOK_BODY_BYTES = 128 * 1024;
 const APPLE_ROOT_DER = pemToDer(APPLE_APP_ATTEST_ROOT_PEM);
+const APPLE_STORE_ROOT_DER = pemToDer(APPLE_ROOT_CA_G3_PEM);
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -421,15 +452,50 @@ export async function handleRequest(request: Request, env: Env, options: Request
       return json(await createSessionToken(env.TOKEN_SECRET, `dev:${id}`, undefined, await accountForDevice(env, `dev:${id}`)));
     }
 
+    case "/v1/plan": {
+      const session = await sessionFrom(request, env);
+      if (!session) return error(401, "session invalid or expired");
+      if (!(await env.SOUNDS_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+      const body = await readJson(request);
+      return planResponse(env, options, session, body?.deviceToken);
+    }
+
+    case "/v1/subscription": {
+      const session = await sessionFrom(request, env);
+      if (!session) return error(401, "session invalid or expired");
+      if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
+      const body = await readJson(request, MAX_TRANSACTION_BYTES);
+      if (typeof body?.transaction !== "string") return error(400, "transaction is required");
+      if (!env.USAGE) return error(503, "subscriptions unavailable");
+      let transaction;
+      try {
+        transaction = await verifyTransaction(body.transaction, {
+          rootCertificate: options.appStoreRoot ?? APPLE_STORE_ROOT_DER,
+          bundleId: bundleId(env),
+          allowXcode: env.ALLOW_DEV_SESSIONS === "true",
+        });
+      } catch (e) {
+        if (e instanceof TransactionError) return error(400, `transaction rejected: ${e.message}`);
+        throw e;
+      }
+      if (!productIds(env).includes(transaction.productId)) return error(400, "transaction rejected: unknown product");
+      const linked = await saveSubscription(env.USAGE, await ownerOf(session), transaction, freeTier(env).devicesPerSubscription);
+      if (!linked.ok) return json({ error: "this subscription is in use on too many devices", code: linked.reason }, 409);
+      return planResponse(env, options, session, body.deviceToken);
+    }
+
     case "/v1/analyze": {
       const session = await sessionFrom(request, env);
       if (!session) return error(401, "session invalid or expired");
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
 
-      const analyzeRequest = parseAnalyzeRequest(await readJson(request));
+      const analyzeBody = await readJson(request);
+      const analyzeRequest = parseAnalyzeRequest(analyzeBody);
       if (!analyzeRequest) return error(400, "text is required");
       const capped = await overDailyCap(env, session);
       if (capped) return capped;
+      const refused = await liveReadingRefused(env, session, analyzeBody?.reading);
+      if (refused) return refused;
       const meter = usageMeter(env, options, session, "analyze");
 
       try {
@@ -459,10 +525,13 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!session) return error(401, "session invalid or expired");
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
 
-      const pageRequest = parsePageRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
+      const pageBody = await readJson(request, MAX_PAGE_BODY_BYTES);
+      const pageRequest = parsePageRequest(pageBody);
       if (!pageRequest) return error(400, "text or image is required");
       const capped = await overDailyCap(env, session);
       if (capped) return capped;
+      const pictureSkipped = await skipPictureIfUsedUp(env, session, pageBody?.scan, pageRequest);
+      if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
       const meter = usageMeter(env, options, session, "analyze-page");
 
       try {
@@ -473,7 +542,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
           onUsage: meter.onUsage,
         });
         await logMissing(env, options, missing, session.sub);
-        return json(result);
+        return json(pictureSkipped ? { ...result, pictureSkipped } : result);
       } catch (e) {
         if (e instanceof UpstreamError) {
           console.warn(`page analysis failed: ${e.message}`);
@@ -565,6 +634,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
       }
       const capped = await overDailyCap(env, session);
       if (capped) return capped;
+      const pictureSkipped = await skipPictureIfUsedUp(env, session, body?.scan, pageRequest);
+      if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
       const meter = usageMeter(env, options, session, "book-page");
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
@@ -581,7 +652,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
             "shared page",
           );
         }
-        return json(result);
+        return json(pictureSkipped ? { ...result, pictureSkipped } : result);
       } catch (e) {
         if (e instanceof UpstreamError) {
           console.warn(`page analysis failed: ${e.message}`);
@@ -677,6 +748,110 @@ async function background(options: RequestOptions, work: Promise<unknown>, label
 
 function bookModel(env: Env): string {
   return env.OPENAI_BOOK_MODEL || env.OPENAI_MODEL || "gpt-4o-mini";
+}
+
+/** A signed transaction with its three certificates is about 4 KB. */
+const MAX_TRANSACTION_BYTES = 16 * 1024;
+
+/** A page with no words whose picture can't be analyzed: nothing to play. */
+const NOTHING_ON_THE_PAGE = { cues: [], ambience: null, upcoming: [], elements: [], arrival: null, pictureSkipped: true };
+
+/** "GY7SG2DH82.com.pagechime.app" → "com.pagechime.app". */
+function bundleId(env: Env): string {
+  return env.APP_ID.slice(env.APP_ID.indexOf(".") + 1);
+}
+
+function teamId(env: Env): string {
+  return env.APP_ID.slice(0, Math.max(0, env.APP_ID.indexOf(".")));
+}
+
+let warnedNoDeviceCheck = false;
+
+function deviceCheckFor(env: Env, options: RequestOptions): DeviceCheck | null {
+  if (options.deviceCheck !== undefined) return options.deviceCheck;
+  const client = deviceCheckClient({ keyId: env.DEVICECHECK_KEY_ID, privateKey: env.DEVICECHECK_PRIVATE_KEY, teamId: teamId(env) });
+  if (!client && !warnedNoDeviceCheck) {
+    warnedNoDeviceCheck = true;
+    console.warn("DeviceCheck not configured (DEVICECHECK_KEY_ID, DEVICECHECK_PRIVATE_KEY): a reinstall resets the free allowance");
+  }
+  return client;
+}
+
+/** Development App Attest keys (and dev sessions) get development DeviceCheck tokens. */
+async function deviceCheckEnvironment(env: Env, session: Session): Promise<DeviceCheckEnvironment> {
+  if (session.sub.startsWith("dev:")) return "development";
+  try {
+    const stored = await env.DEVICE_KEYS.get(keyStoreKey(session.sub));
+    if (stored && (JSON.parse(stored) as AttestedKey).environment === "development") return "development";
+  } catch {
+    // Production by default.
+  }
+  return "production";
+}
+
+async function planResponse(env: Env, options: RequestOptions, session: Session, deviceToken: unknown): Promise<Response> {
+  if (!env.USAGE) return error(503, "plans unavailable");
+  const token = typeof deviceToken === "string" && deviceToken.length > 0 && deviceToken.length < 8192 ? deviceToken : undefined;
+  const plan = await currentPlan(env.USAGE, await ownerOf(session), env, {
+    client: deviceCheckFor(env, options),
+    token,
+    environment: await deviceCheckEnvironment(env, session),
+  });
+  return json(plan);
+}
+
+/** Whether free limits apply to this session's owner. Fails open (no limits) if D1 does. */
+async function limitedOwner(env: Env, session: Session): Promise<string | null> {
+  if (!env.USAGE || !limitsEnforced(env)) return null;
+  try {
+    const owner = await ownerOf(session);
+    return (await activeSubscription(env.USAGE, owner)) ? null : owner;
+  } catch (e) {
+    console.warn("plan lookup failed", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/**
+ * Live analysis while reading without a book: free for the first few
+ * readings a day. Readings of a photographed book (or its cover) aren't
+ * limited; a request that doesn't say which reading it is (older app) isn't
+ * either.
+ */
+async function liveReadingRefused(env: Env, session: Session, reading: unknown): Promise<Response | null> {
+  if (typeof reading !== "object" || reading === null) return null;
+  const { id, mode } = reading as Record<string, unknown>;
+  if (mode !== "noBook" || typeof id !== "string" || id.length === 0 || id.length > 64) return null;
+  const owner = await limitedOwner(env, session);
+  if (!owner) return null;
+  const limit = freeTier(env).liveReadingsPerDay;
+  try {
+    if (await allowLiveReading(env.USAGE!, owner, id, limit)) return null;
+  } catch (e) {
+    console.warn("free reading lookup failed", e instanceof Error ? e.message : e);
+    return null;
+  }
+  return json({ error: "free live analysis used up for today", code: "free_limit", limit: "liveReadings", perDay: limit }, 429);
+}
+
+/**
+ * Pictures of a new book: free for a few books a month. Past that the page
+ * is analyzed from its words only. Returns whether the picture was dropped.
+ */
+async function skipPictureIfUsedUp(env: Env, session: Session, scan: unknown, page: PageRequest): Promise<boolean> {
+  if (!page.image) return false;
+  const owner = await limitedOwner(env, session);
+  if (!owner) return false;
+  // The app sends the book's id; without one (older app) its pictures count as one book.
+  const scanId = typeof scan === "string" && scan.length > 0 && scan.length <= 64 ? scan : "unspecified";
+  try {
+    if (await allowBookScan(env.USAGE!, owner, scanId, freeTier(env).bookScansPerMonth)) return false;
+  } catch (e) {
+    console.warn("free scan lookup failed", e instanceof Error ? e.message : e);
+    return false;
+  }
+  page.image = null;
+  return true;
 }
 
 export default {

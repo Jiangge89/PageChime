@@ -62,12 +62,17 @@ targets:
       testTargets:
         - PageChimeTests
         - PageChimeUITests
+      # Subscriptions work in the simulator without App Store Connect.
+      storeKitConfiguration: StoreKit/PageChime.storekit
 
   PageChimeTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: PageChimeTests
+      # Products for the StoreKit tests (SKTestSession).
+      - path: StoreKit/PageChime.storekit
+        buildPhase: resources
     dependencies:
       - target: PageChime
     settings:

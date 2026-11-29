@@ -7,6 +7,14 @@ struct ContentView: View {
     /// Post-reading improvement (sends readings when needed, brings back better plans).
     @StateObject private var improver = BookImprover.shared
     @State private var showImprovement = false
+    @ObservedObject private var subscriptions = SubscriptionStore.shared
+    @Environment(\.scenePhase) private var scenePhase
+    /// This month's free whole-book scans are used up: asked before the camera.
+    @State private var showFreeScansUsedUp = false
+    @State private var usedUpChoice: FreeScansUsedUpView.Choice?
+    @State private var showPaywall = false
+    /// The next new book is analyzed from its words only.
+    @State private var wordsOnlyScan = false
     @State private var screen: Screen = .home
     @State private var showSettings = false
     @State private var showScanner = false
@@ -75,6 +83,22 @@ struct ContentView: View {
             guard now == .home else { return }
             Task { if await improver.refreshAll() { viewModel.reloadShelf() } }
         }
+        .sheet(isPresented: $showFreeScansUsedUp, onDismiss: followUsedUpChoice) {
+            FreeScansUsedUpView(
+                copy: copy, scansPerMonth: subscriptions.freeScansPerMonth, trialAvailable: subscriptions.isEligibleForTrial
+            ) { usedUpChoice = $0 }
+        }
+        .sheet(isPresented: $showPaywall) {
+            PaywallView(copy: copy, store: subscriptions)
+        }
+        .task { subscriptions.start() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await subscriptions.refresh() } }
+        }
+        .onChange(of: screen) { _, newScreen in
+            // Back home after a book: show what's left this month.
+            if newScreen == .home { Task { await subscriptions.refresh() } }
+        }
         .sheet(isPresented: $showModes, onDismiss: startPickedMode) {
             ModesView(
                 copy: copy,
@@ -110,7 +134,7 @@ struct ContentView: View {
                     copy: copy,
                     language: viewModel.language,
                     canScan: viewModel.canScanPages,
-                    onScan: { scan(.newBook) },
+                    onScan: scanNewBook,
                     onReadWithoutScanning: readWithoutScanning,
                     onLanguage: { viewModel.changeLanguage($0) },
                     onSettings: { showSettings = true },
@@ -120,7 +144,8 @@ struct ContentView: View {
                     onRenameBook: viewModel.renameBook,
                     onDeleteBook: deleteBook,
                     onCoverOnly: { scan(.cover) },
-                    onCompareModes: { showModes = true }
+                    onCompareModes: { showModes = true },
+                    freeScansNote: freeScansNote
                 )
                 .transition(.opacity)
             case .book:
@@ -144,7 +169,7 @@ struct ContentView: View {
                     copy: copy,
                     state: viewModel.coverState,
                     onBack: backFromBook,
-                    onPhotographPages: { scan(.newBook) },
+                    onPhotographPages: scanNewBook,
                     onStart: {
                         viewModel.startReading()
                         screen = .reading
@@ -231,7 +256,9 @@ struct ContentView: View {
         case .cover:
             break
         case .newBook:
-            Task { await viewModel.prepareBook(images) }
+            let wordsOnly = wordsOnlyScan
+            wordsOnlyScan = false
+            Task { await viewModel.prepareBook(images, wordsOnly: wordsOnly) }
         case .morePages:
             Task { await viewModel.addPages(images) }
         case .retake(let page):
@@ -259,10 +286,42 @@ struct ContentView: View {
         guard let mode = pickedMode else { return }
         pickedMode = nil
         switch mode {
-        case .wholeBook: scan(.newBook)
+        case .wholeBook: scanNewBook()
         case .cover: scan(.cover)
         case .noBook: readWithoutScanning()
         }
+    }
+
+    /// "Photograph every page": first, if this month's free scans are used
+    /// up, the ways to go on (before photographing 30 pages for nothing).
+    private func scanNewBook() {
+        if subscriptions.freeScansUsedUp {
+            showFreeScansUsedUp = true
+        } else {
+            scan(.newBook)
+        }
+    }
+
+    private func followUsedUpChoice() {
+        guard let choice = usedUpChoice else { return }
+        usedUpChoice = nil
+        switch choice {
+        case .barcodeFirst, .wordsOnly:
+            wordsOnlyScan = true
+            scan(.newBook)
+        case .coverOnly:
+            scan(.cover)
+        case .subscribe:
+            showPaywall = true
+        }
+    }
+
+    private var freeScansNote: String? {
+        if subscriptions.isSubscribed { return copy("Subscribed: every new book with its pictures", "订阅中：新书不限本数，都带图分析") }
+        guard let left = subscriptions.freeScansLeft else { return nil }
+        let total = subscriptions.freeScansPerMonth
+        if left == 0 { return copy("This month's \(total) free books are used up; back on the 1st", "本月 \(total) 本免费额度已用完，下月 1 日恢复") }
+        return copy("\(left) of \(total) free books left this month", "本月免费还能拍 \(left) 本（每月 \(total) 本）")
     }
 
     /// After reading without photos: photograph the cover so next time is better.
