@@ -40,7 +40,7 @@ struct ContentView: View {
         case cover
     }
 
-    private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
+    private var copy: Copy { Copy() }
 
     var body: some View {
         ZStack {
@@ -151,7 +151,7 @@ struct ContentView: View {
             case .book:
                 BookReadyView(
                     copy: copy,
-                    chinese: viewModel.language == .chinese,
+                    chinese: viewModel.language.isCharacterBased,
                     pages: viewModel.bookPages,
                     understandingBook: viewModel.isUnderstandingBook,
                     downloads: viewModel.bookDownloads,

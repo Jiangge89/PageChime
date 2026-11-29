@@ -42,11 +42,11 @@ struct PageTracker {
 
     /// Grams per page: English word pairs, Chinese 3-character runs. Short
     /// enough that a misheard word spoils only a couple of them.
-    private var n: Int { language == .chinese ? 3 : 2 }
+    private var n: Int { language.isCharacterBased ? 3 : 2 }
     /// How much recent speech is compared: about 8 words, 12 characters.
-    private var window: Int { language == .chinese ? 12 : 8 }
+    private var window: Int { language.isCharacterBased ? 12 : 8 }
     /// Unmatched speech before the page counts as lost.
-    private var lostAfter: Int { language == .chinese ? 40 : 20 }
+    private var lostAfter: Int { language.isCharacterBased ? 40 : 20 }
 
     init(pages: [String], language: ReadingLanguage, current: Int = 1) {
         self.language = language

@@ -2,7 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/index";
-import { fingerprint, fnv1a, hashCues, isValidISBN, loadSharedBook, saveOverview, savePage, similarity, tokens } from "../src/shared";
+import { fingerprint, fnv1a, hashCues, isValidISBN, loadSharedBook, planLanguage, saveOverview, savePage, similarity, tokens } from "../src/shared";
 import { testEnv } from "./helpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
@@ -48,6 +48,17 @@ describe("hashing, the same as the app", () => {
     expect(fnv1a("小 狗 叫").toString(16)).toBe("4cd7cceb");
     expect(tokens("Don’t STOP, Mr. Fox!", "en")).toEqual(["dont", "stop", "mr", "fox"]);
     expect(tokens("小狗，汪汪叫。", "zh")).toEqual(["小", "狗", "汪", "汪", "叫"]);
+    expect(tokens("小貓，喵喵叫。", "zh-Hant")).toEqual(["小", "貓", "喵", "喵", "叫"]);
+    expect(fnv1a("小 貓 叫").toString(16)).toBe("40acbd23");
+    expect(fingerprint("佢見到一隻狗仔", "zh-Hant")).toHaveLength(5); // 3-character runs, like zh
+  });
+
+  it("keeps Traditional plans apart from Simplified ones, shared by Mandarin and Cantonese readers", () => {
+    expect(planLanguage("en")).toBe("en");
+    expect(planLanguage("zh")).toBe("zh");
+    expect(planLanguage("zh-Hant")).toBe("zh-Hant");
+    expect(planLanguage("yue")).toBe("zh-Hant");
+    for (const unknown of ["fr", "zh-Hans", "", null, undefined, 3, "toString", "__proto__"]) expect(planLanguage(unknown)).toBeNull();
   });
 
   it("fingerprints match across small OCR differences", () => {
@@ -131,5 +142,30 @@ describe("routes", () => {
     expect(book.pages).toHaveLength(1);
     expect(book.pages[0].cues).toEqual([{ id: "owl_hoot", hash: fnv1a("an owl hooted"), len: 3, pos: 0.29 }]);
     expect(JSON.stringify(book)).not.toContain("owl hooted");
+  });
+
+  it("serves a Cantonese reader's Traditional page to a Mandarin reader of the same edition, not to a Simplified one", async () => {
+    // An original sentence, not from a book.
+    const text = "夜晚，貓頭鷹喺樹上面咕咕叫。";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cues: [{ id: "owl_hoot", trigger: "貓頭鷹喺樹上" }] }) } }] }))),
+    );
+    const db = new SqliteDatabase();
+    const env = testEnv({ ALLOW_DEV_SESSIONS: "true", BOOKS: db });
+    const { token } = await (await handleRequest(new Request("https://api.test/v1/dev-session", { method: "POST" }), env)).json();
+    const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const get = (path) => handleRequest(new Request(`https://api.test${path}`, { headers: auth }), env);
+    const post = (path, body) => handleRequest(new Request(`https://api.test${path}`, { method: "POST", headers: auth, body: JSON.stringify(body) }), env);
+
+    const response = await post("/v1/books/9780306406157/pages", { text, language: "yue", pageNumber: 1 });
+    expect(response.status).toBe(200);
+    expect((await response.json()).cues).toEqual([{ id: "owl_hoot", trigger: "貓頭鷹喺樹上" }]);
+
+    const book = await (await get("/v1/books/9780306406157?language=zh-Hant")).json();
+    expect(book.pages[0].cues).toEqual([{ id: "owl_hoot", hash: fnv1a("貓 頭 鷹 喺 樹 上"), len: 6, pos: 0.18 }]);
+    expect((await get("/v1/books/9780306406157?language=zh")).status).toBe(404);
+    expect((await get("/v1/books/9780306406157?language=fr")).status).toBe(400);
+    expect(JSON.stringify(db.dump())).not.toContain("貓頭鷹");
   });
 });

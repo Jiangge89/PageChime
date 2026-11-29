@@ -27,7 +27,7 @@ struct WrongSoundView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(copy("“\(SoundName.display(sound.soundID))” is wrong?", "「\(SoundName.display(sound.soundID))」不对？"))
+                Text(String(localized: "“\(SoundName.display(sound.soundID))” is wrong?"))
                     .font(Theme.serif(22, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
@@ -37,7 +37,7 @@ struct WrongSoundView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !candidates.isEmpty {
-                    Text(copy("Another sound", "换一个"))
+                    Text(String(localized: "Another sound"))
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .padding(.top, 4)
@@ -60,22 +60,21 @@ struct WrongSoundView: View {
                     }
                 }
 
-                Button(copy("No sound here", "这里不要声音")) {
+                Button(String(localized: "No sound here")) {
                     onSilence()
                     dismiss()
                 }
                 .buttonStyle(OutlineButtonStyle())
                 .accessibilityIdentifier("noSoundHere")
 
-                Button(copy("Cancel", "取消")) { dismiss() }
+                Button(String(localized: "Cancel")) { dismiss() }
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity, minHeight: 44)
 
                 Text(isBook
-                    ? copy("Only this book changes, on this phone.", "只改这本书，只在这台手机上。")
-                    : copy("Without a book this lasts for this reading only. Photograph the cover and it's remembered.",
-                           "没有拍书，只在这次读书里有效。拍一下封面就能记住。"))
+                    ? String(localized: "Only this book changes, on this phone.")
+                    : String(localized: "Without a book this lasts for this reading only. Photograph the cover and it's remembered."))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
@@ -95,12 +94,12 @@ struct WrongSoundView: View {
     private var explanation: String {
         let place: String
         if let trigger = sound.trigger, !trigger.isEmpty {
-            place = copy("It played at “\(trigger)”. ", "读到「\(trigger)」时响的。")
+            place = String(localized: "It played at “\(trigger)”. ")
         } else {
             place = ""
         }
         return place + (isBook
-            ? copy("Change it and this book plays your choice here. Reading doesn't stop.", "改了以后，这本书这里就按你选的来。读书不会停。")
-            : copy("Reading doesn't stop.", "读书不会停。"))
+            ? String(localized: "Change it and this book plays your choice here. Reading doesn't stop.")
+            : String(localized: "Reading doesn't stop."))
     }
 }

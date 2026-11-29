@@ -74,7 +74,7 @@ import {
   improveReport,
   loadPlan,
   MAX_UPLOAD_BYTES,
-  ownerOf,
+  ownerOf as improveOwnerOf,
   parseCheck,
   parseRetention,
   parseUpload,
@@ -83,7 +83,7 @@ import {
   type ImproveDatabase,
   type ImproveEnv,
 } from "./improve";
-import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
+import { isValidISBN, loadSharedBook, planLanguage, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 import {
@@ -682,7 +682,7 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
   if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
   if (!env.IMPROVE) return error(404, "not found");
   const db = env.IMPROVE;
-  const owner = await ownerOf(session.sub);
+  const owner = await improveOwnerOf(session.sub);
   const config = improveConfig(env);
 
   const bookPath = pathname.match(/^\/v1\/improve\/books\/([0-9A-Fa-f-]{36})$/);
@@ -736,7 +736,7 @@ export async function handleScheduled(env: Env, now = new Date()) {
 }
 
 function bookLanguage(value: unknown): BookLanguage | null {
-  return value === "en" || value === "zh" ? value : null;
+  return planLanguage(value);
 }
 
 /** Storage that shouldn't hold up or fail the response. */

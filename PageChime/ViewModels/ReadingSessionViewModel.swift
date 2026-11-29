@@ -16,8 +16,8 @@ struct SegmentPolicy {
     var pauseTiers: [(delay: TimeInterval, minChars: Int)]
 
     static func standard(for language: ReadingLanguage) -> SegmentPolicy {
-        switch language {
-        case .chinese:
+        switch language.isCharacterBased {
+        case true:
             // Chinese recognition has no punctuation and no spaces, and
             // sound names are English, so pauses and length decide.
             return SegmentPolicy(maxChars: 20, hotWordMinChars: .max, pauseTiers: [(0.6, 10), (1.2, 4), (2.5, 1)])
@@ -999,7 +999,7 @@ final class ReadingSessionViewModel: ObservableObject {
         let whole = SoundCache.normalize(match.trigger, language: language)
         guard whole.count >= 2 else { return nil }
         var patterns = [whole]
-        if language == .chinese {
+        if language.isCharacterBased {
             if whole.count >= 6 { patterns.append(String(whole.suffix(4))) }
         } else {
             let words = match.trigger.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
@@ -1075,7 +1075,7 @@ final class ReadingSessionViewModel: ObservableObject {
 
     /// The last few words heard.
     private static func lastWords(of text: String, language: ReadingLanguage, count: Int = 4) -> String {
-        if language == .chinese { return String(text.filter { !$0.isWhitespace && !$0.isPunctuation }.suffix(count + 2)) }
+        if language.isCharacterBased { return String(text.filter { !$0.isWhitespace && !$0.isPunctuation }.suffix(count + 2)) }
         return text.split(whereSeparator: \.isWhitespace).suffix(count).joined(separator: " ")
     }
 
@@ -1243,9 +1243,9 @@ final class ReadingSessionViewModel: ObservableObject {
     /// last words; an occurrence already heard (same sound, about the same
     /// place) is never played again.
     private func runKeywordPath(_ text: String, settled: Bool) {
-        let window = language == .chinese ? 30 : 80
+        let window = language.isCharacterBased ? 30 : 80
         var start = text.index(text.endIndex, offsetBy: -window, limitedBy: text.startIndex) ?? text.startIndex
-        if language != .chinese {
+        if !language.isCharacterBased {
             // Don't start mid-word, or "then" could be scanned as "hen".
             while start > text.startIndex, text[text.index(before: start)].isLetter {
                 start = text.index(before: start)
@@ -1255,7 +1255,7 @@ final class ReadingSessionViewModel: ObservableObject {
         let tail = String(text[start...])
         // How far an occurrence may shift between partial results (a
         // revised word before it) and still count as the same one.
-        let tolerance = language == .chinese ? 4 : 12
+        let tolerance = language.isCharacterBased ? 4 : 12
 
         // A scanned page decides when its own sounds play (the wolf howls
         // where the page says, not at every mention of the wolf).

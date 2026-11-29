@@ -15,7 +15,7 @@ struct OnboardingView: View {
     /// "Heard nothing?" help, shown if the demo stays silent for a while.
     @State private var showSilenceHelp = false
 
-    private var copy: Copy { Copy(chinese: viewModel.language == .chinese) }
+    private var copy: Copy { Copy() }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,13 +56,13 @@ struct OnboardingView: View {
             if step == .welcome {
                 languageMenu
             } else {
-                CircleIconButton(systemName: "chevron.left", label: copy("Back", "返回")) {
+                CircleIconButton(systemName: "chevron.left", label: String(localized: "Back")) {
                     go(to: Step(rawValue: step.rawValue - 1) ?? .welcome)
                 }
             }
             Spacer()
             if step != .tips {
-                Button(copy("Skip", "跳过"), action: finish)
+                Button(String(localized: "Skip"), action: finish)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.muted)
                     .frame(height: 44)
@@ -74,36 +74,33 @@ struct OnboardingView: View {
 
     private var languageMenu: some View {
         Menu {
-            Picker(copy("Reading language", "朗读语言"), selection: Binding(
+            Picker(String(localized: "Reading language"), selection: Binding(
                 get: { viewModel.language },
                 set: { viewModel.changeLanguage($0) }
             )) {
                 ForEach(ReadingLanguage.allCases) { Text($0.displayName).tag($0) }
             }
         } label: {
-            Text(viewModel.language == .chinese ? "中文" : "EN")
+            Text(viewModel.language.profile.shortLabel)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 14)
                 .frame(height: 44)
                 .background(.white.opacity(0.1), in: Capsule())
         }
-        .accessibilityLabel(copy("Reading language: English", "朗读语言：中文"))
+        .accessibilityLabel(String(localized: "Reading language: \(viewModel.language.displayName)"))
     }
 
     private var footer: some View {
         VStack(spacing: 18) {
             if step == .tryIt, listening, showSilenceHelp, heardCount == 0 {
-                Text(copy(
-                    "Heard nothing? Check that silent mode is off and the volume is up, then read it again.",
-                    "没听到声音？请确认静音开关已关闭、音量已调高，再读一遍。"
-                ))
+                Text(String(localized: "Heard nothing? Check that silent mode is off and the volume is up, then read it again."))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.faint)
                 .multilineTextAlignment(.center)
             }
             if step == .tips {
-                Text(copy("You can find these again in Settings", "设置里可以再次查看这些内容"))
+                Text(String(localized: "You can find these again in Settings"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.faint)
             }
@@ -116,7 +113,7 @@ struct OnboardingView: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel(copy("Step \(step.rawValue + 1) of 3", "第 \(step.rawValue + 1) 步，共 3 步"))
+            .accessibilityLabel(String(localized: "Step \(step.rawValue + 1) of 3"))
 
             primaryButton
         }
@@ -126,20 +123,20 @@ struct OnboardingView: View {
     private var primaryButton: some View {
         switch step {
         case .welcome:
-            Button(copy("Get started", "开始")) { go(to: .tryIt) }
+            Button(String(localized: "Get started")) { go(to: .tryIt) }
                 .buttonStyle(GoldButtonStyle(height: 62))
         case .tryIt:
             if listening {
-                Button(copy("Continue", "继续")) { go(to: .tips) }
+                Button(String(localized: "Continue")) { go(to: .tips) }
                     .buttonStyle(GoldButtonStyle(height: 62))
             } else {
                 Button(action: startDemo) {
-                    Label(isReplay ? copy("Start listening", "开始聆听") : copy("Turn on the microphone", "打开麦克风"), systemImage: "mic")
+                    Label(isReplay ? String(localized: "Start listening") : String(localized: "Turn on the microphone"), systemImage: "mic")
                 }
                 .buttonStyle(GoldButtonStyle(height: 62))
             }
         case .tips:
-            Button(copy("Start my first story", "开始第一个故事"), action: finish)
+            Button(String(localized: "Start my first story"), action: finish)
                 .buttonStyle(GoldButtonStyle(height: 62))
         }
     }
@@ -150,15 +147,12 @@ struct OnboardingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(copy("You read the story.\nThe sounds follow it.", "你读故事，\n声音跟着故事响"))
+                    Text(String(localized: "You read the story.\nThe sounds follow it."))
                         .font(Theme.serif(32, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("welcomeTitle")
-                    Text(copy(
-                        "First let PageChime get to know the book you're about to read, then read it aloud to your child as you always do.",
-                        "先让 PageChime 认识你要读的那本书，再像平常一样大声读给孩子听。"
-                    ))
+                    Text(String(localized: "First let PageChime get to know the book you're about to read, then read it aloud to your child as you always do."))
                     .font(.system(size: 16))
                     .lineSpacing(3)
                     .foregroundStyle(Theme.muted)
@@ -167,24 +161,12 @@ struct OnboardingView: View {
                 .padding(.top, 20)
 
                 VStack(spacing: 14) {
-                    welcomeStep(1, copy("Photograph the book", "拍一下这本书"), copy(
-                        "The cover is quickest, every page works best. Books you photograph stay on your shelf.",
-                        "拍封面最快，拍整本效果最好。拍过的书会留在书架上。"
-                    ))
-                    welcomeStep(2, copy("Read aloud", "大声读"), copy(
-                        "The app turns the pages with you. No need to touch the phone.",
-                        "读到哪页，App 自己跟着翻，不用碰手机。"
-                    ))
-                    welcomeStep(3, copy("It gets better", "越读越好"), copy(
-                        "Tap when a sound is wrong, and it won't happen there again.",
-                        "哪个声音不对点一下，下次就不会了。"
-                    ))
+                    welcomeStep(1, String(localized: "Photograph the book"), String(localized: "The cover is quickest, every page works best. Books you photograph stay on your shelf."))
+                    welcomeStep(2, String(localized: "Read aloud"), String(localized: "The app turns the pages with you. No need to touch the phone."))
+                    welcomeStep(3, String(localized: "It gets better"), String(localized: "Tap when a sound is wrong, and it won't happen there again."))
                 }
 
-                Text(copy(
-                    "Next, PageChime asks to use the microphone and speech recognition.",
-                    "接下来会请你允许使用麦克风和语音识别。"
-                ))
+                Text(String(localized: "Next, PageChime asks to use the microphone and speech recognition."))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.faint)
                 .frame(maxWidth: .infinity)
@@ -234,23 +216,23 @@ struct OnboardingView: View {
                         .padding(.vertical, 8)
                         .background(Theme.success.opacity(0.14), in: Capsule())
 
-                        Text(heardCount >= 2 ? copy("That's PageChime.", "这就是 PageChime。") : copy("Read this line out loud.", "把这句话大声读出来。"))
+                        Text(heardCount >= 2 ? String(localized: "That's PageChime.") : String(localized: "Read this line out loud."))
                             .font(Theme.serif(32))
                             .foregroundStyle(Theme.text)
                         if heardCount >= 2 {
-                            Text(copy("Every book works like this: sounds play as you read the words.", "每本书都是这样：读到哪里，声音就在哪里响起。"))
+                            Text(String(localized: "Every book works like this: sounds play as you read the words."))
                                 .font(.system(size: 16))
                                 .foregroundStyle(Theme.muted)
                         }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(copy("Try it now", "现在试试"))
+                        Text(String(localized: "Try it now"))
                             .font(.system(size: 13, weight: .semibold))
                             .tracking(1)
                             .textCase(.uppercase)
                             .foregroundStyle(Theme.gold)
-                        Text(copy("Read this line out loud.", "把这句话大声读出来。"))
+                        Text(String(localized: "Read this line out loud."))
                             .font(Theme.serif(32))
                             .foregroundStyle(Theme.text)
                     }
@@ -272,7 +254,7 @@ struct OnboardingView: View {
                         }
                     }
                 } else {
-                    Label(copy("Turn your volume up so you can hear it", "把音量调大，才能听到声音"), systemImage: "speaker.wave.2")
+                    Label(String(localized: "Turn your volume up so you can hear it"), systemImage: "speaker.wave.2")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.muted)
 
@@ -283,13 +265,10 @@ struct OnboardingView: View {
                             .frame(width: 40, height: 40)
                             .background(Theme.numberFill, in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(copy("PageChime needs to hear you read", "PageChime 需要听到你的朗读"))
+                            Text(String(localized: "PageChime needs to hear you read"))
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.text)
-                            Text(copy(
-                                "That's how it knows where you are in the story. Your voice is never saved.",
-                                "这样它才知道你读到了哪里。你的声音不会被保存。"
-                            ))
+                            Text(String(localized: "That's how it knows where you are in the story. Your voice is never saved."))
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.muted)
                         }
@@ -313,18 +292,18 @@ struct OnboardingView: View {
     private var tips: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Text(copy("For the best results", "这样用效果最好"))
+                Text(String(localized: "For the best results"))
                     .font(Theme.serif(32))
                     .foregroundStyle(Theme.text)
                     .padding(.top, 24)
-                tip("iphone.and.arrow.forward", copy("Keep the phone beside the book", "手机放在书旁边"),
-                    copy("Within arm's reach is plenty. A normal reading voice is all it needs.", "伸手能碰到的距离就够了，正常音量朗读即可。"))
-                tip("book.pages", copy("Photograph the book first", "先拍一下这本书"),
-                    copy("Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light.", "拍整本效果最好，读到那个词就响；只拍封面几秒就好。书页放平，光线充足。"))
-                tip("globe", copy("Match the book's language", "选对书的语言"),
-                    copy("English or 中文, switched at the top of the home screen.", "English 或中文，在首页顶部切换。"))
-                tip("moon", copy("Read the way you always do", "照平常的方式读"),
-                    copy("No need to slow down. The screen dims itself so it won't light up the room.", "不用放慢速度。屏幕会自动调暗，不会照亮房间。"))
+                tip("iphone.and.arrow.forward", String(localized: "Keep the phone beside the book"),
+                    String(localized: "Within arm's reach is plenty. A normal reading voice is all it needs."))
+                tip("book.pages", String(localized: "Photograph the book first"),
+                    String(localized: "Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light."))
+                tip("globe", String(localized: "Match the book's language"),
+                    String(localized: "English, 简体中文, 繁體中文 or 粵語, switched at the top of the home screen."))
+                tip("moon", String(localized: "Read the way you always do"),
+                    String(localized: "No need to slow down. The screen dims itself so it won't light up the room."))
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
@@ -366,7 +345,7 @@ struct OnboardingView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.text)
                 if part.isBackground {
-                    Text(copy("· background", "· 背景声"))
+                    Text(String(localized: "· background"))
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -384,18 +363,15 @@ struct OnboardingView: View {
         .opacity(played ? 1 : 0.6)
         .animation(.easeOut(duration: 0.3), value: played)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(played ? copy("Played", "已播放") : copy("Waiting", "等待中"))
+        .accessibilityValue(played ? String(localized: "Played") : String(localized: "Waiting"))
     }
 
     private var permissionHelp: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(copy(
-                "The microphone is off for PageChime. Turn on Microphone and Speech Recognition in Settings to use it.",
-                "PageChime 的麦克风权限已关闭。请在系统设置中打开「麦克风」和「语音识别」。"
-            ))
+            Text(String(localized: "The microphone is off for PageChime. Turn on Microphone and Speech Recognition in Settings to use it."))
             .font(.system(size: 14))
             .foregroundStyle(Theme.text)
-            Button(copy("Open Settings", "打开设置")) {
+            Button(String(localized: "Open Settings")) {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
             .buttonStyle(OutlineButtonStyle())
@@ -414,9 +390,9 @@ struct OnboardingView: View {
 
     private var statusText: String {
         switch viewModel.state {
-        case .starting: return copy("Starting…", "正在启动…")
-        case .listening: return copy("Listening", "正在聆听")
-        default: return copy("Not listening", "未在聆听")
+        case .starting: return String(localized: "Starting…")
+        case .listening: return String(localized: "Listening")
+        default: return String(localized: "Not listening")
         }
     }
 
@@ -492,6 +468,18 @@ struct DemoSentence {
                 Piece(text: "小狗汪汪叫", soundID: "dog_bark"), Piece(text: "，"),
                 Piece(text: "天上打雷了", soundID: "thunder"), Piece(text: "，接着"),
                 Piece(text: "下起了雨", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .traditionalChinese:
+            return DemoSentence(pieces: [
+                Piece(text: "小狗汪汪叫", soundID: "dog_bark"), Piece(text: "，"),
+                Piece(text: "天上打雷了", soundID: "thunder"), Piece(text: "，接著"),
+                Piece(text: "下起了雨", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .cantonese:
+            return DemoSentence(pieces: [
+                Piece(text: "隻狗仔汪汪聲", soundID: "dog_bark"), Piece(text: "，"),
+                Piece(text: "天上面行雷", soundID: "thunder"), Piece(text: "，跟住"),
+                Piece(text: "落起雨嚟", soundID: "rain_light"), Piece(text: "。"),
             ], parts: parts)
         default:
             return DemoSentence(pieces: [

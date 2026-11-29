@@ -26,3 +26,15 @@ struct TriggerEntry {
         self.excludePatterns = excludePatterns
     }
 }
+
+extension TriggerEntry {
+    /// The keywords a reader of `language` may say, from each of its keyword
+    /// keys (Cantonese: the shared Chinese ones and its own).
+    func keywords(for language: ReadingLanguage) -> [String] {
+        language.profile.keywordKeys.flatMap { keywords[$0] ?? [] }
+    }
+
+    func excludes(for language: ReadingLanguage) -> [String] {
+        language.profile.keywordKeys.flatMap { excludePatterns[$0] ?? [] }
+    }
+}

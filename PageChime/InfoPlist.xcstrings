@@ -1,0 +1,60 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 会拍下你要读的书，读到哪里，音效就在哪里响起。文字在手机上识别；每页的缩小图会发去分析，不会保存，可以在设置里关掉。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 會拍下你要讀的書，讀到哪裡，音效就在哪裡響起。文字在手機上辨識；每頁的縮圖會傳去分析，不會儲存，可以在設定裡關閉。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 会听你讲故事，播放相应的音效。你的声音只在朗读时处理，不会保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 會聽你講故事，播放相應的音效。你的聲音只在朗讀時處理，不會儲存。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 用语音识别跟上你的朗读、播放故事里的声音。听到的文字只保存在这台手机上，作为朗读记录，可以在设置里删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime 用語音辨識跟上你的朗讀、播放故事裡的聲音。聽到的文字只保存在這部手機上，作為朗讀記錄，可以在設定裡刪除。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

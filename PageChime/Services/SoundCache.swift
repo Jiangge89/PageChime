@@ -94,8 +94,8 @@ final class SoundCache {
     /// for "the wind howled", so only phrases (Chinese: three characters or
     /// more) are remembered.
     static func isSpecific(_ trigger: String, language: ReadingLanguage) -> Bool {
-        switch language {
-        case .chinese:
+        switch language.isCharacterBased {
+        case true:
             return normalize(trigger, language: language).count >= 3
         default:
             return trigger.split(whereSeparator: { !$0.isLetter && $0 != "'" }).count >= 2
@@ -108,7 +108,10 @@ final class SoundCache {
             .union(.whitespaces)
             .union(.newlines)
         result = String(result.unicodeScalars.filter { !remove.contains($0) })
-        if language == .english {
+        if language.isChinese {
+            // Traditional and Simplified compare the same.
+            result = ChineseScript.fold(result)
+        } else {
             result = result.lowercased()
         }
         return result

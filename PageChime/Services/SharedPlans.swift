@@ -7,7 +7,7 @@ import Vision
 enum PlanHash {
     /// Words (Chinese: characters), lowercased, letters and digits only.
     static func tokens(_ text: String, _ language: ReadingLanguage) -> [String] {
-        if language == .chinese {
+        if language.isCharacterBased {
             return text.lowercased().filter { $0.isLetter || $0.isNumber }.map(String.init)
         }
         return text.lowercased()
@@ -27,7 +27,7 @@ enum PlanHash {
         return hash
     }
 
-    static func gramSize(_ language: ReadingLanguage) -> Int { language == .chinese ? 3 : 2 }
+    static func gramSize(_ language: ReadingLanguage) -> Int { language.isCharacterBased ? 3 : 2 }
 
     /// Distinct hashes of the page's word pairs (Chinese: 3-character runs).
     static func fingerprint(_ text: String, _ language: ReadingLanguage) -> Set<UInt32> {
@@ -119,7 +119,7 @@ struct SharedBookPlan: Decodable, Equatable {
             }
             let expected = cue.pos * Double(max(words.count - 1, 0))
             guard let start = starts.min(by: { abs(Double($0) - expected) < abs(Double($1) - expected) }) else { return nil }
-            let phrase = words[start..<start + cue.len].joined(separator: language == .chinese ? "" : " ")
+            let phrase = words[start..<start + cue.len].joined(separator: language.isCharacterBased ? "" : " ")
             return LLMSoundMatch(id: cue.id, trigger: phrase)
         }
     }

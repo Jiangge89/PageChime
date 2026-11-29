@@ -46,6 +46,16 @@ final class StoryRunTests: XCTestCase {
         try await run(StoryScript.chinese, language: .chinese, tokensPerSecond: 2)
     }
 
+    /// The Chinese story in Traditional characters, read in Mandarin.
+    func testTraditionalChineseStory() async throws {
+        try await run(StoryScript.traditional, language: .traditionalChinese, tokensPerSecond: 2)
+    }
+
+    /// The same story told in Cantonese (its own wording, not a conversion).
+    func testCantoneseStory() async throws {
+        try await run(StoryScript.cantonese, language: .cantonese, tokensPerSecond: 2)
+    }
+
     // MARK: - Real speech recognition
 
     /// The same stories spoken (macOS `say`) and fed to Apple's speech
@@ -127,7 +137,7 @@ final class StoryRunTests: XCTestCase {
         viewModel.endStory()
 
         let report = StoryReport(story: story, reader: reader, player: player, logs: viewModel.analysisLogs)
-        print(report.text(title: language == .chinese ? "Chinese story" : "English story"))
+        print(report.text(title: "\(language.displayName) story"))
 
         XCTAssertTrue(reader.isFinished, "The reader didn't finish in time")
         for miss in report.requiredMisses {
@@ -229,6 +239,50 @@ enum StoryScript {
     ]
 }
 
+extension StoryScript {
+    /// The Chinese story written Traditional.
+    static let traditional: [Page] = chinese.map { page in
+        Page(lines: page.lines.map { line in
+            Line(text: ChineseScript.traditional(line.text), cues: line.cues.map {
+                Cue(word: ChineseScript.traditional($0.word), ids: $0.ids, keyword: $0.keyword)
+            })
+        }, scene: page.scene)
+    }
+
+    /// Keyword cues end on the keyword itself (狗, not 狗仔: the dog barks
+    /// at 狗). A keyword that could start an excluded word (牛 of 牛奶, 雨
+    /// of 雨傘) waits for the next characters, so where the reader's pace
+    /// puts one last, the wording keeps a character after it, as the
+    /// Mandarin story does.
+    static let cantonese: [Page] = [
+        Page(lines: [
+            Line(text: "朝早，農場隻大雞公喔喔咁叫。", cues: [kw("雞公", "rooster_crow")]),
+            Line(text: "豬仔皮皮瞓醒咗，伸咗個懶腰。", cues: [llm("豬仔", "pig_oink")]),
+            Line(text: "啲奶牛哞哞叫，啲羊咩咩叫。", cues: [kw("奶牛", "cow_moo"), kw("羊", "sheep_baa")]),
+            Line(text: "皮皮最好嘅朋友狗仔旺財汪汪聲同佢打招呼。", cues: [kw("狗", "dog_bark")]),
+        ], scene: ["farm_ambience"]),
+        Page(lines: [
+            Line(text: "食完早餐，皮皮同旺財行入大森林。", cues: []),
+            Line(text: "雀仔喺樹上面唱歌。", cues: [kw("雀仔", "bird_chirp")]),
+            Line(text: "突然之間，一隻大灰狼由石頭後面跳咗出嚟。", cues: [Cue(word: "大灰狼", ids: Set(wolf), keyword: false)]),
+            Line(text: "大灰狼仰起個頭，嗷嗚嗷嗚咁叫。", cues: [llm("嗷嗚", "wolf_howl")]),
+            Line(text: "旺財對住大灰狼大聲吠，大灰狼嚇到走咗。", cues: [kw("吠", "dog_bark")]),
+        ], scene: ["forest_ambience", "wind_trees"]),
+        Page(lines: [
+            Line(text: "呢個時候天突然黑晒，轟隆隆行雷。", cues: [kw("行雷", "thunder")]),
+            Line(text: "天落起大雨，風呼呼咁吹。", cues: [kw("大雨", "rain_light", "storm")]),
+            Line(text: "佢哋跑到一間小木屋門口，咚咚咚咁拍門。", cues: [kw("咚咚", "door_knock")]),
+            Line(text: "舊木門吱呀一聲打開咗。", cues: [llm("吱呀", "door_creak", "door_open")]),
+        ], scene: ["storm", "rain_light", "wind"]),
+        Page(lines: [
+            Line(text: "屋入面嘅壁爐，火苗噼里啪啦咁響。", cues: []),
+            Line(text: "窗外面，貓頭鷹喺夜晚咕咕叫。", cues: [kw("貓頭鷹", "owl_hoot")]),
+            Line(text: "時鐘滴答滴答咁行，皮皮好快就瞓著咗。", cues: [kw("時鐘", "clock_tick")]),
+            Line(text: "個故事講完喇。", cues: []),
+        ], scene: ["campfire", "night_ambience"]),
+    ]
+}
+
 // MARK: - Stand-ins
 
 /// Reads the story the way speech recognition reports it: a word (Chinese:
@@ -280,7 +334,7 @@ private final class PacedReader: SpeechRecognizing {
 
     static func spokenTokens(_ text: String, language: ReadingLanguage) -> [String] {
         let plain = String(text.filter { !$0.isPunctuation })
-        if language == .chinese {
+        if language.isCharacterBased {
             let characters = Array(plain.filter { !$0.isWhitespace })
             return stride(from: 0, to: characters.count, by: 2).map { String(characters[$0..<min($0 + 2, characters.count)]) }
         }
@@ -289,7 +343,7 @@ private final class PacedReader: SpeechRecognizing {
 
     /// The transcript as a line's text appears in it.
     static func spoken(_ text: String, language: ReadingLanguage) -> String {
-        spokenTokens(text, language: language).joined(separator: language == .chinese ? "" : " ")
+        spokenTokens(text, language: language).joined(separator: language.isCharacterBased ? "" : " ")
     }
 
     func requestPermissions() async -> Bool { true }
@@ -308,9 +362,9 @@ private final class PacedReader: SpeechRecognizing {
             guard let self, self.index < self.tokens.count else { return }
             let token = self.tokens[self.index]
             if self.lineStarts.count == token.line {
-                self.lineStarts.append(self.transcript.isEmpty ? 0 : self.transcript.count + (self.language == .chinese ? 0 : 1))
+                self.lineStarts.append(self.transcript.isEmpty ? 0 : self.transcript.count + (self.language.isCharacterBased ? 0 : 1))
             }
-            self.transcript += (self.transcript.isEmpty || self.language == .chinese ? "" : " ") + token.text
+            self.transcript += (self.transcript.isEmpty || self.language.isCharacterBased ? "" : " ") + token.text
             self.heard.append((self.transcript.count, Date()))
             self.index += 1
             self.onTranscriptUpdate?(self.transcript)
@@ -528,7 +582,7 @@ private final class RecordedSpeech: SpeechRecognizing {
     init(url: URL, language: ReadingLanguage) throws {
         self.language = language
         file = try AVAudioFile(forReading: url)
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language == .chinese ? "zh-CN" : "en-US")) else {
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.speechLocales[0])) else {
             throw XCTSkip("No recognizer for \(language)")
         }
         self.recognizer = recognizer
@@ -584,15 +638,15 @@ private final class RecordedSpeech: SpeechRecognizing {
                 guard let self, !self.isFinished else { return }
                 if let result {
                     let text = result.bestTranscription.formattedString
-                    let separator = self.accumulated.isEmpty || self.language == .chinese ? "" : " "
+                    let separator = self.accumulated.isEmpty || self.language.isCharacterBased ? "" : " "
                     let full = self.accumulated + separator + text
                     self.transcript = full
                     self.updates.append((Date(), full))
                     self.onTranscriptUpdate?(full)
                     if result.isFinal {
-                        if !self.spoken.isEmpty, self.language != .chinese { self.spoken.append((" ", self.spoken.last!.audioTime)) }
+                        if !self.spoken.isEmpty, !self.language.isCharacterBased { self.spoken.append((" ", self.spoken.last!.audioTime)) }
                         for (index, segment) in result.bestTranscription.segments.enumerated() {
-                            if index > 0, self.language != .chinese { self.spoken.append((" ", start + segment.timestamp)) }
+                            if index > 0, !self.language.isCharacterBased { self.spoken.append((" ", start + segment.timestamp)) }
                             for character in segment.substring {
                                 self.spoken.append((character, start + segment.timestamp + segment.duration))
                             }
@@ -621,7 +675,7 @@ private struct RecordedReport {
     }
 
     var text: String {
-        var out = ["", "=========== Speech recognition: \(speech.language == .chinese ? "Chinese" : "English") story (\(speech.mode), \(speech.restarts) restarts) ===========",
+        var out = ["", "=========== Speech recognition: \(speech.language.displayName) story (\(speech.mode), \(speech.restarts) restarts) ===========",
                    "Heard = from the word being spoken to it showing in the transcript; then = from showing to the sound starting.", ""]
         let spokenText = String(speech.spoken.map(\.character))
         out.append("Recognized: " + spokenText)

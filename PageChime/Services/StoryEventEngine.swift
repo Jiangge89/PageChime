@@ -7,27 +7,44 @@ final class StoryEventEngine {
 
     var currentTime: () -> Date = { Date() }
 
+    /// Each language's keywords and exclude patterns, lowercased (Chinese:
+    /// folded to Simplified), by trigger.
+    private var prepared: [ReadingLanguage: [(keywords: [String], excludes: [String])]] = [:]
+
     init(triggers: [TriggerEntry] = TriggerLibrary.keywordTriggers) {
         self.triggers = triggers
     }
 
+    private func words(for language: ReadingLanguage) -> [(keywords: [String], excludes: [String])] {
+        if let words = prepared[language] { return words }
+        let words = triggers.map { trigger in
+            (trigger.keywords(for: language).map { Self.comparable($0, language) },
+             trigger.excludes(for: language).map { Self.comparable($0, language) })
+        }
+        prepared[language] = words
+        return words
+    }
+
+    /// Lowercased; Chinese folded to Simplified, so Traditional and
+    /// Simplified text match the same keywords.
+    private static func comparable(_ text: String, _ language: ReadingLanguage) -> String {
+        language.isChinese ? ChineseScript.fold(text.lowercased()) : text.lowercased()
+    }
+
     func analyze(text: String, language: ReadingLanguage) -> [StoryEvent] {
-        let lower = text.lowercased()
+        let lower = Self.comparable(text, language)
         let now = currentTime()
         var events: [StoryEvent] = []
         var seenSounds: Set<String> = []
 
-        for trigger in triggers {
+        for (trigger, words) in zip(triggers, words(for: language)) {
             guard !seenSounds.contains(trigger.soundID) else { continue }
-
-            let langKey = language.rawValue
-            guard let keywords = trigger.keywords[langKey] else { continue }
-            let excludes = trigger.excludePatterns[langKey]?.map { $0.lowercased() } ?? []
+            let (keywords, excludes) = words
+            guard !keywords.isEmpty else { continue }
 
             var matched = false
             for keyword in keywords {
-                let keyLower = keyword.lowercased()
-                if let range = firstMatch(of: keyLower, in: lower, excludes: excludes, language: language) {
+                if let range = firstMatch(of: keyword, in: lower, excludes: excludes, language: language) {
                     if isNegated(at: range, in: lower, language: language) {
                         continue
                     }
@@ -79,14 +96,12 @@ final class StoryEventEngine {
     /// before "猫头鹰") is held back; call again with `settled` once the
     /// words stop to play it if nothing followed.
     func matches(in text: String, language: ReadingLanguage, settled: Bool = true) -> [Match] {
-        let lower = text.lowercased()
+        let lower = Self.comparable(text, language)
         var found: [(match: Match, start: Int)] = []
-        for trigger in triggers {
-            guard let keywords = trigger.keywords[language.rawValue] else { continue }
-            let excludes = trigger.excludePatterns[language.rawValue]?.map { $0.lowercased() } ?? []
+        for (trigger, (keywords, excludes)) in zip(triggers, words(for: language)) where !keywords.isEmpty {
             var ends = Set<Int>()
             for keyword in keywords {
-                for range in allMatches(of: keyword.lowercased(), in: lower, excludes: excludes, language: language, settled: settled)
+                for range in allMatches(of: keyword, in: lower, excludes: excludes, language: language, settled: settled)
                 where !isNegated(at: range, in: lower, language: language) {
                     let end = lower.distance(from: lower.startIndex, to: range.upperBound)
                     // "dog" and "doggy" style overlaps count once.
@@ -144,7 +159,7 @@ final class StoryEventEngine {
             let isExcluded = excludedRanges.contains { excludeRange in
                 range.lowerBound >= excludeRange.lowerBound && range.upperBound <= excludeRange.upperBound
             }
-            if !isExcluded, language != .english || (startsWord(range, in: text) && endsWord(range, keyword: keyword, in: text)) {
+            if !isExcluded, language.isCharacterBased || (startsWord(range, in: text) && endsWord(range, keyword: keyword, in: text)) {
                 results.append(range)
                 if results.count >= limit { break }
             }
@@ -175,17 +190,9 @@ final class StoryEventEngine {
     // MARK: - Negation Detection
 
     private func isNegated(at keyRange: Range<String.Index>, in text: String, language: ReadingLanguage) -> Bool {
-        switch language {
-        case .english:
-            let negations = ["not ", " not", "n't ", "never ", "without ", "no "]
-            let start = text.index(keyRange.lowerBound, offsetBy: -15, limitedBy: text.startIndex) ?? text.startIndex
-            let prefix = String(text[start..<keyRange.lowerBound])
-            return negations.contains { prefix.contains($0) }
-        case .chinese:
-            let negations = ["没有", "不会", "不是", "不", "没", "别", "无"]
-            let start = text.index(keyRange.lowerBound, offsetBy: -5, limitedBy: text.startIndex) ?? text.startIndex
-            let prefix = String(text[start..<keyRange.lowerBound])
-            return negations.contains { prefix.contains($0) }
-        }
+        let profile = language.profile
+        let start = text.index(keyRange.lowerBound, offsetBy: -profile.negationWindow, limitedBy: text.startIndex) ?? text.startIndex
+        let prefix = String(text[start..<keyRange.lowerBound])
+        return profile.negations.contains { prefix.contains($0) }
     }
 }

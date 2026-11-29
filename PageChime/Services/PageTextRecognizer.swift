@@ -26,7 +26,7 @@ final class VisionTextRecognizer: PageTextRecognizing {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.recognitionLanguages = language == .chinese ? ["zh-Hans", "en-US"] : ["en-US"]
+        request.recognitionLanguages = language.profile.visionLanguages
 
         let handler = VNImageRequestHandler(cgImage: image, orientation: page.imageOrientation.cgOrientation)
         try handler.perform([request])
