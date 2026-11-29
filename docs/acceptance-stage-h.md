@@ -27,8 +27,11 @@
 ## 2. 测试结果
 
 - 服务器：`npm test` 15 个文件 139 个测试全部通过（新增 `appStore.test.ts`、`deviceCheck.test.ts`、`plans.test.mjs`），`npx tsc --noEmit` 通过。
-- App：模拟器编译通过。新增的单元测试里 9 个通过：计划接口 3 个、请求字段 3 个、免费次数用完后这一遍只按关键词、只分析文字的书不发图、首页剩余本数和"额度用完"判断。原有的 App 测试这次没有整套重跑。
-- **还没通过**：用 `PageChime.storekit` 跑的 StoreKit 测试（`SubscriptionTests` 里读产品、购买试用、过期 3 个失败，恢复购买卡住，设备太多没跑到）。失败原因是读不到产品（返回空列表）。已经去掉配置文件里的中文本地化再试，但这次运行被中途停掉了，还没有结果。**下一步**：在 Xcode 里打开 `StoreKit/PageChime.storekit`，确认能正常显示两个产品（Xcode 能打开就说明格式没问题），然后跑 `SubscriptionTests`。如果 Xcode 提示格式问题，用 Xcode 新建一个 StoreKit Configuration File，按第 3 节的产品 ID 重新填一遍，替换这个文件。
+- App：在模拟器上跑全部单元测试，204 个，0 个失败；跳过的 13 个是需要本地服务器的联网测试，和以前一样。
+  - StoreKit 测试（`SubscriptionTests`，用 `StoreKit/PageChime.storekit`，不需要 App Store Connect）7 个全过，连跑两遍都过：读出两个产品和 1 周免费试用、买试用后把签名交易发给服务器且只发一次、买过后不能再试用、试用中取消并到期后变回免费版、退款后变回免费版、恢复购买、订阅在太多台手机上使用时的提示。
+  - 其他新测试：计划接口 3 个、请求字段 3 个、免费次数用完后这一遍只按关键词、只分析文字的书不发图。
+- 模拟器里用 StoreKit 买的交易（Xcode 签名）拿到服务器上验证也能通过（只在本地开发模式 `ALLOW_DEV_SESSIONS=true` 时接受，正式服务器会拒绝）。
+- 配置文件只放了英文本地化：加上中文本地化（`zh_Hans`）后 StoreKit 读不出任何产品。中文的产品名和描述在 App Store Connect 里填。
 
 ## 3. 需要你在 App Store Connect / Apple Developer 里做的事（我没有改任何设置）
 

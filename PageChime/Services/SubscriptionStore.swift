@@ -251,6 +251,8 @@ final class SubscriptionStore: ObservableObject {
                   transaction.revocationDate == nil,
                   (transaction.expirationDate ?? .distantFuture) > Date()
             else { continue }
+            // Ended early (expired in billing, refunded) before its expiry date.
+            if let status = await transaction.subscriptionStatus, status.state == .expired || status.state == .revoked { continue }
             if best == nil || (transaction.expirationDate ?? .distantFuture) > (best!.transaction.expirationDate ?? .distantFuture) {
                 best = (transaction, result.jwsRepresentation)
             }

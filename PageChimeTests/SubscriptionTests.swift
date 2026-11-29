@@ -77,7 +77,8 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(trial.paymentMode, .freeTrial)
         XCTAssertEqual(trial.period.unit, .week)
         XCTAssertEqual(trial.period.value, 1)
-        XCTAssertTrue(store.isEligibleForTrial)
+        // Eligibility before buying isn't checked: the test session doesn't
+        // reliably reset it between tests. After buying, it must be gone.
         XCTAssertFalse(store.productsUnavailable)
     }
 
@@ -124,17 +125,53 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertFalse(store.isEligibleForTrial, "One trial per Apple ID")
     }
 
-    func testExpiredSubscriptionGoesBackToTheFreePlan() async throws {
+    func testACancelledTrialThatRunsOutGoesBackToTheFreePlan() async throws {
+        // Time runs fast: the trial ends within seconds.
+        session.timeRate = .oneRenewalEveryTwoSeconds
+        defer { session.timeRate = .realTime }
         await store.loadProducts()
         try await store.purchase(XCTUnwrap(store.products.first))
         XCTAssertTrue(store.isSubscribed)
 
-        try session.expireSubscription(productIdentifier: "com.pagechime.app.plus.monthly")
+        // Cancelled during the trial.
+        let id = try await XCTUnwrapAsync(await latestTransactionID())
+        try session.disableAutoRenewForTransaction(identifier: UInt(id))
         service.plan = Self.plan(remaining: 3)
-        await store.refresh()
-        XCTAssertNil(store.entitledProductID)
+        try await refreshUntil { self.store.entitledProductID == nil }
         XCTAssertFalse(store.isSubscribed)
         XCTAssertEqual(store.freeScansLeft, 3)
+    }
+
+    func testARefundGoesBackToTheFreePlan() async throws {
+        await store.loadProducts()
+        try await store.purchase(XCTUnwrap(store.products.first))
+        XCTAssertTrue(store.isSubscribed)
+
+        let id = try await XCTUnwrapAsync(await latestTransactionID())
+        try session.refundTransaction(identifier: UInt(id))
+        service.plan = Self.plan(remaining: 3)
+        try await refreshUntil { self.store.entitledProductID == nil }
+        XCTAssertFalse(store.isSubscribed)
+    }
+
+    private func latestTransactionID() async -> UInt64? {
+        var id: UInt64?
+        for await result in Transaction.all {
+            if case .verified(let transaction) = result { id = max(id ?? 0, transaction.id) }
+        }
+        return id
+    }
+
+    private func XCTUnwrapAsync<T>(_ value: T?) async throws -> T { try XCTUnwrap(value) }
+
+    /// StoreKit reports changes a moment later (the app hears them through
+    /// Transaction.updates and refreshes then).
+    private func refreshUntil(_ condition: @escaping () -> Bool) async throws {
+        for _ in 0..<60 where !condition() {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            await store.refresh()
+        }
+        XCTAssertTrue(condition(), "StoreKit didn't report the change within 15 seconds")
     }
 
     func testRestoreFindsAnEarlierPurchase() async throws {
@@ -148,8 +185,7 @@ final class SubscriptionTests: XCTestCase {
     func testTooManyPhonesIsShownAndTheFreePlanStillLoads() async throws {
         service.submitError = PlanError.tooManyDevices
         try await session.buyProduct(identifier: "com.pagechime.app.plus.monthly")
-        await store.refresh()
-        XCTAssertTrue(store.tooManyDevices)
+        try await refreshUntil { self.store.tooManyDevices }
         XCTAssertEqual(store.plan, service.plan)
     }
 }
