@@ -144,6 +144,8 @@ struct SettingsView: View {
                 }
             }
         }
+        // Family invites while Settings is open (stage G).
+        .familyInvites(copy: copy, handlesLinks: false)
     }
 }
 

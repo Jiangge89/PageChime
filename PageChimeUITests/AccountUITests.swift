@@ -33,7 +33,7 @@ final class AccountUITests: XCTestCase {
         open.tap()
 
         XCTAssertTrue(app.staticTexts["signInTitle"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["We don't ask for your name or email."].exists)
+        XCTAssertTrue(app.staticTexts["We don't ask for your email. Sharing your name is up to you; only your family sees it."].exists)
         XCTAssertTrue(app.buttons["signInWithApple"].waitForExistence(timeout: 5))
         let withoutAccount = app.staticTexts["You don't have to sign in: PageChime works fully without an account, with your books kept on this phone only."]
         if !withoutAccount.exists { app.swipeUp() }
