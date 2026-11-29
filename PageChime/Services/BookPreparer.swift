@@ -48,6 +48,10 @@ final class BookPreparer {
     /// Analyze the first pages without waiting for the overview. Off only to
     /// measure the difference.
     var startsEarlyPages = true
+    /// Early pages analyzed without the overview. They're analyzed again once
+    /// it's back: too late for this reading perhaps, but books are read again
+    /// and again. Only the second analysis goes into the shared plan.
+    private var withoutOverview: Set<Int> = []
     /// Page analyses running, and those waiting for one to finish.
     private var runningAnalyses = 0
     private var analysisWaiters: [CheckedContinuation<Void, Never>] = []
@@ -101,6 +105,7 @@ final class BookPreparer {
         guard pages.indices.contains(number - 1) else { return }
         pages[number - 1] = BookPage(number: number)
         pictures[number] = nil
+        withoutOverview.remove(number)
         changed()
         await prepare([(number, image)], language: language)
     }
@@ -115,6 +120,7 @@ final class BookPreparer {
     func load(pages stored: [BookPage], overview stored2: BookOverview?, isbn storedISBN: String? = nil) {
         generation += 1
         pictures = [:]
+        withoutOverview = []
         isbn = storedISBN
         sharedPlan = nil
         lookedUpSharedPlan = false
@@ -136,6 +142,7 @@ final class BookPreparer {
     func loadShared(_ plan: SharedBookPlan, language: ReadingLanguage) {
         generation += 1
         pictures = [:]
+        withoutOverview = []
         isbn = plan.isbn
         sharedPlan = plan
         lookedUpSharedPlan = true
@@ -165,6 +172,7 @@ final class BookPreparer {
         generation += 1
         pages = []
         pictures = [:]
+        withoutOverview = []
         overview = nil
         isbn = nil
         sharedPlan = nil
@@ -213,6 +221,26 @@ final class BookPreparer {
             }
         }
         await earlyWork?.value
+        await improveEarlyPages(language: language, generation: generation)
+    }
+
+    /// The first pages again, now knowing the whole book. Quietly: they stay
+    /// ready meanwhile, and a failure keeps the first analysis.
+    private func improveEarlyPages(language: ReadingLanguage, generation: Int) async {
+        guard generation == self.generation, overview?.brief.isEmpty == false, !withoutOverview.isEmpty else { return }
+        let numbers = withoutOverview.sorted()
+        withoutOverview = []
+        await withTaskGroup(of: Void.self) { group in
+            for number in numbers {
+                guard generation == self.generation, pages.indices.contains(number - 1), pages[number - 1].status == .ready,
+                      !pages[number - 1].isShared else { continue }
+                await takeAnalysisSlot()
+                group.addTask {
+                    await self.analyze(number, language: language, generation: generation, again: true)
+                    await self.releaseAnalysisSlot()
+                }
+            }
+        }
     }
 
     /// The first pages: from the shared plan if it has them, otherwise
@@ -226,7 +254,7 @@ final class BookPreparer {
                 guard generation == self.generation, pages.indices.contains(number - 1), pages[number - 1].status == .waiting else { continue }
                 await takeAnalysisSlot()
                 group.addTask {
-                    await self.analyze(number, language: language, generation: generation)
+                    await self.analyze(number, language: language, generation: generation, early: true)
                     await self.releaseAnalysisSlot()
                 }
             }
@@ -291,10 +319,14 @@ final class BookPreparer {
         changed()
     }
 
-    private func analyze(_ number: Int, language: ReadingLanguage, generation: Int) async {
+    /// `early`: a first page, maybe before the overview is back. `again`: one
+    /// of those, analyzed again with the overview.
+    private func analyze(_ number: Int, language: ReadingLanguage, generation: Int, early: Bool = false, again: Bool = false) async {
         guard generation == self.generation, pages.indices.contains(number - 1) else { return }
         let text = pages[number - 1].text
         let picture = pictures[number]
+        // Not shared until it's been analyzed knowing the book.
+        let beforeOverview = early && (overview?.brief ?? "").isEmpty
         let request = PageAnalysisRequest(
             text: text,
             context: number > 1 ? String(pages[number - 2].text.suffix(contextLength)) : "",
@@ -302,10 +334,10 @@ final class BookPreparer {
             overview: overview?.brief ?? "",
             pageNumber: number,
             picture: picture,
-            isbn: isbn,
+            isbn: beforeOverview ? nil : isbn,
             language: language
         )
-        update(number, generation) { $0.status = .analyzing }
+        if !again { update(number, generation) { $0.status = .analyzing } }
 
         guard let pageAnalyzer else {
             update(number, generation) { $0.status = .failed("Page scanning needs the PageChime server") }
@@ -316,10 +348,12 @@ final class BookPreparer {
             let analysis = try await pageAnalyzer.analyzePage(request)
             // The page may have been retaken meanwhile.
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
+            if beforeOverview { withoutOverview.insert(number) } else { withoutOverview.remove(number) }
             apply(analysis, to: number, shared: false, generation: generation)
             onPageReady?(pages[number - 1], Int(currentTime().timeIntervalSince(started) * 1000))
         } catch {
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
+            if again { return }
             let limit: Bool = { if case .dailyLimit = error as? BackendError { return true } else { return false } }()
             update(number, generation) {
                 $0.status = .failed(limit

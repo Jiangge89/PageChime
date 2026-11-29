@@ -398,14 +398,58 @@ final class ReadingSessionViewModelTests: XCTestCase {
 
         XCTAssertEqual(pages.overviewPages, [["Once there was a wolf.", "The wolf howled.", "The end."]])
         // Pages 1 and 2 don't wait for the overview; the rest know the story.
-        let overviews = Dictionary(uniqueKeysWithValues: pages.requests.map { ($0.pageNumber, $0.overview) })
-        XCTAssertEqual(overviews, [1: "", 2: "", 3: "Characters: wolf (wolf_howl)."])
-        XCTAssertEqual(pages.requests.compactMap(\.pageNumber).sorted(), [1, 2, 3])
+        // Then 1 and 2 are analyzed again, knowing it too.
+        let story = "Characters: wolf (wolf_howl)."
+        let overviews = pages.requests.map { "\($0.pageNumber ?? 0):\($0.overview)" }
+        XCTAssertEqual(overviews.sorted(), ["1:", "1:" + story, "2:", "2:" + story, "3:" + story])
+        XCTAssertEqual(Array(overviews.suffix(2)).sorted(), ["1:" + story, "2:" + story], "The second analyses come last")
         let second = try XCTUnwrap(pages.requests.first { $0.pageNumber == 2 })
         XCTAssertEqual(second.context, "Once there was a wolf.")
         XCTAssertEqual(second.next, "The end.")
         XCTAssertTrue(prefetcher.requested.contains(["wolf_howl"]), "The book's sounds download before reading; unknown ones are dropped")
         XCTAssertFalse(viewModel.isUnderstandingBook)
+    }
+
+    func testTheFirstPagesAreAnalyzedAgainKnowingTheBookForNextTime() async throws {
+        let isbn = "9780306406157"
+        let first = "Zibbo ran to the gate and waited."
+        recognizer.texts = [first, "Then Zibbo saw the rain.", "The end."]
+        pages.overviewResult = BookOverview(brief: "Characters: Zibbo, a dog (dog_bark).", sounds: ["dog_bark"])
+        pages.overviewDelay = 200_000_000
+        pages.results[first] = PageAnalysis(cues: [], ambience: nil, upcoming: [])
+        pages.knowingBook[first] = PageAnalysis(cues: [LLMSoundMatch(id: "dog_bark", trigger: "Zibbo ran")], ambience: nil, upcoming: [])
+        await viewModel.prepareBook([Self.photo(), Self.photo(), Self.photo(), try XCTUnwrap(UITestHooks.renderBarcode(isbn))])
+
+        // The second analysis replaced the first, and the book on the shelf has it.
+        XCTAssertEqual(viewModel.bookPages[0].cues.map(\.soundID), ["dog_bark"])
+        XCTAssertTrue(viewModel.bookPages.allSatisfy { $0.status == .ready })
+        let stored = try XCTUnwrap(bookStore.all().first)
+        XCTAssertEqual(stored.pages[0].cues.map(\.soundID), ["dog_bark"])
+        // Only analyses made knowing the book go into the shared plan.
+        let pageOne = pages.requests.filter { $0.pageNumber == 1 }
+        XCTAssertEqual(pageOne.map(\.isbn), [nil, isbn])
+        XCTAssertEqual(pages.requests.filter { $0.pageNumber == 3 }.map(\.isbn), [isbn])
+    }
+
+    func testAFailedSecondAnalysisKeepsTheFirst() async throws {
+        let first = "Zibbo ran to the gate and waited."
+        recognizer.texts = [first, "Then Zibbo saw the rain.", "The end."]
+        pages.overviewResult = BookOverview(brief: "Characters: Zibbo, a dog (dog_bark).", sounds: ["dog_bark"])
+        pages.overviewDelay = 200_000_000
+        pages.results[first] = PageAnalysis(cues: [LLMSoundMatch(id: "dog_bark", trigger: "the gate")], ambience: nil, upcoming: [])
+        pages.errorKnowingBook = URLError(.timedOut)
+        await viewModel.prepareBook(Array(repeating: Self.photo(), count: 3))
+
+        XCTAssertEqual(pages.requests.filter { $0.pageNumber == 1 }.count, 2)
+        XCTAssertEqual(viewModel.bookPages[0].status, .ready)
+        XCTAssertEqual(viewModel.bookPages[0].cues.map(\.trigger), ["the gate"])
+    }
+
+    func testNoSecondAnalysisWithoutAnOverview() async throws {
+        recognizer.texts = ["Zibbo ran to the gate.", "Then Zibbo saw the rain.", "The end."]
+        pages.overviewError = URLError(.timedOut)
+        await viewModel.prepareBook(Array(repeating: Self.photo(), count: 3))
+        XCTAssertEqual(pages.requests.compactMap(\.pageNumber).sorted(), [1, 2, 3])
     }
 
     func testReadingCanStartBeforeTheWholeBookIsLookedOver() async throws {
@@ -1372,6 +1416,9 @@ private final class FakePageAnalyzer: PageAnalyzing, @unchecked Sendable {
     var result = PageAnalysis(cues: [], ambience: nil, upcoming: [])
     /// Per page text, instead of `result`.
     var results: [String: PageAnalysis] = [:]
+    /// Per page text, when the request carries the book's overview.
+    var knowingBook: [String: PageAnalysis] = [:]
+    var errorKnowingBook: Error?
     var error: Error?
     var delay: UInt64 = 0
     private(set) var texts: [String] = []
@@ -1419,6 +1466,10 @@ private final class FakePageAnalyzer: PageAnalyzing, @unchecked Sendable {
         defer { lock.withLock { inFlight -= 1 } }
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         if let error { throw error }
+        if !request.overview.isEmpty {
+            if let errorKnowingBook { throw errorKnowingBook }
+            if let analysis = knowingBook[text] { return analysis }
+        }
         return results[text] ?? result
     }
 }
