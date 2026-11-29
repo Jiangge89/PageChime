@@ -49,7 +49,7 @@ targets:
         Debug:
           PAGECHIME_BACKEND_URL: "http://localhost:8787"
         Release:
-          PAGECHIME_BACKEND_URL: ""
+          PAGECHIME_BACKEND_URL: "https://pagechime-api.pagechime-app.workers.dev"
 
     scheme:
       testTargets:

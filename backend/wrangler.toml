@@ -25,8 +25,7 @@ DAILY_TOKEN_CAP = "1500000"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"
-# Replace with the id printed by `npx wrangler kv namespace create DEVICE_KEYS`.
-id = "00000000000000000000000000000000"
+id = "c8f08af5ff2042a09e04edf54d4daa7a"
 
 # ~25 analysis requests per minute is normal while reading aloud.
 [[ratelimits]]
@@ -49,8 +48,7 @@ simple = { limit = 20, period = 60 }
 [[d1_databases]]
 binding = "GAPS"
 database_name = "pagechime-gaps"
-# Replace with the id printed by `npx wrangler d1 create pagechime-gaps`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
 
 # Sound library: library.json and sounds/<file>.m4a (see scripts/build-library.mjs).
 [[r2_buckets]]
@@ -63,7 +61,7 @@ bucket_name = "pagechime-sounds"
 [[d1_databases]]
 binding = "BOOKS"
 database_name = "pagechime-gaps"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
 
 # Token counts per day, endpoint and model, and per (hashed) device, for the
 # cost dashboard and the daily cap (see src/usage.ts). Counts only, no text.
@@ -71,4 +69,4 @@ database_id = "00000000-0000-0000-0000-000000000000"
 [[d1_databases]]
 binding = "USAGE"
 database_name = "pagechime-gaps"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
