@@ -19,11 +19,12 @@ struct AccountSection: View {
                     }
                     .accessibilityIdentifier("accountSignedIn")
                     HStack {
-                        Text(copy("Bookshelf", "书架"))
+                        Text(account.family != nil ? copy("Family bookshelf", "家庭书架") : copy("Bookshelf", "书架"))
                         Spacer()
                         Text(syncText).foregroundStyle(.secondary)
                             .accessibilityIdentifier("accountSyncState")
                     }
+                    FamilyRow(copy: copy, account: account)
                     // Presentations hang off the rows: on a Form section they
                     // would be spread over every row.
                     Button(copy("Sign out", "退出登录")) { confirmingSignOut = true }
@@ -52,11 +53,17 @@ struct AccountSection: View {
                             .foregroundStyle(Theme.text)
                     }
                     .accessibilityIdentifier("openSignIn")
+                    FamilyRow(copy: copy, account: account)
                 }
             } header: {
                 Text(copy("Account", "账号"))
             } footer: {
-                Text(account.isSignedIn
+                Text(account.family != nil
+                    ? copy(
+                        "Your family shares this bookshelf: books anyone adds appear on everyone's phones.",
+                        "你和家人共用这个书架：谁加的书，大家的手机上都有。"
+                    )
+                    : account.isSignedIn
                     ? copy(
                         "Your books are kept on the PageChime server and appear on every iPhone and iPad signed in with this Apple ID.",
                         "你的书存在 PageChime 服务器上，用这个 Apple ID 登录的 iPhone 和 iPad 都能看到。"
@@ -106,9 +113,13 @@ struct SignInView: View {
                         "Every iPhone and iPad signed in with your Apple ID shares the same bookshelf.",
                         "用同一个 Apple ID 登录的 iPhone、iPad 共用一个书架。"
                     ))
+                    benefit("person.2", copy(
+                        "Create a family and share one bookshelf with the people you read with.",
+                        "可以建一个家庭，和一起读书的家人共用一个书架。"
+                    ))
                     benefit("hand.raised", copy(
-                        "We don't ask for your name or email.",
-                        "不需要你的名字和邮箱。"
+                        "We don't ask for your email. Sharing your name is up to you; only your family sees it.",
+                        "不需要你的邮箱。名字给不给由你决定，只有家人能看到。"
                     ))
                 }
 
@@ -117,16 +128,17 @@ struct SignInView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
                     Text(copy(
-                        "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone.",
-                        "书架上的每本书：书名、ISBN、每页的文字、音效方案、封面小图和你标的「不对」。只有你能看到，删除这本书或删除账号时一起删掉。读书时听到的文字仍只留在这台手机上。"
+                        "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you, and your family if you make one, can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone.",
+                        "书架上的每本书：书名、ISBN、每页的文字、音效方案、封面小图和你标的「不对」。只有你（建了家庭的话还有家人）能看到，删除这本书或删除账号时一起删掉。读书时听到的文字仍只留在这台手机上。"
                     ))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
 
                 SignInWithAppleButton(.signIn) { request in
-                    // No name or email: the account needs neither.
-                    request.requestedScopes = []
+                    // No email. The name is optional (Apple lets you edit or
+                    // remove it) and only ever shown to your family.
+                    request.requestedScopes = [.fullName]
                     if let challenge { request.nonce = AccountStore.nonce(for: challenge.value) }
                 } onCompletion: { result in
                     complete(result)
@@ -247,6 +259,11 @@ struct DeleteAccountView: View {
                         copy("Sound plans shared by ISBN stay: they hold only which sounds go where and unreadable hashes, never the text or photos, can't be traced to you, and other families reading the same book rely on them.",
                              "按 ISBN 分享出去的音效方案会保留：里面只有哪里配什么音效和不可读的哈希，没有文字和照片，也看不出是谁分享的；其他家庭读同一本书时要用到。"),
                     ], icon: "checkmark.circle", tint: Theme.gold)
+
+                    if let family = account.family {
+                        group(copy("Your family", "你的家庭"), [familyDeletionNote(family, copy: copy)], icon: "person.2", tint: Theme.gold)
+                            .accessibilityIdentifier("deleteAccountFamily")
+                    }
 
                     Text(copy("This can't be undone.", "删除后不能恢复。"))
                         .font(.footnote.weight(.semibold))

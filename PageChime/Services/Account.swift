@@ -9,6 +9,14 @@ struct SignedInAccount: Codable, Equatable {
     let shelfID: String
     /// Apple's user ID, to check the Apple ID still allows the app.
     let appleUserID: String
+    /// The family's shelf, while the account is in one (stage G).
+    var familyID: String? = nil
+    /// The name Apple gave at sign-in, if the parent shared it. Kept on this
+    /// phone; it goes to the server only to show it to the family.
+    var appleName: String? = nil
+
+    /// The shelf this phone syncs: the family's while in one, else the account's own.
+    var activeShelfID: String { familyID ?? shelfID }
 }
 
 enum AccountError: Error, Equatable {
@@ -81,7 +89,7 @@ final class BackendAccountAPI: AccountAPI {
     /// An authorized request; 403 "signed_out" becomes `AccountError.signedOut`.
     /// With `newSession`, the session used is dropped afterwards, since the
     /// server's next one carries the change of account.
-    private func call(
+    func call(
         _ method: String, _ path: String, json: Any? = nil, http: BackendHTTP? = nil, newSession: Bool = false
     ) async throws -> [String: Any] {
         let client = http ?? backend.downloads
@@ -93,6 +101,7 @@ final class BackendAccountAPI: AccountAPI {
         if newSession, let used { await backend.sessions.invalidate(used) }
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         if status == 403, body["code"] as? String == "signed_out" { throw AccountError.signedOut }
+        if status != 200, let code = (body["code"] as? String).flatMap(FamilyError.init(rawValue:)) { throw code }
         guard status == 200 else { throw AccountError.http(status) }
         return body
     }
@@ -179,6 +188,13 @@ final class ShelfSync {
         var deleted: [UUID: Date] = [:]
         /// The server's time of the version this phone has.
         var synced: [UUID: String] = [:]
+        /// The shelf this ledger is for (nil: the one first synced).
+        var shelf: String?
+        /// Make the shelf match this phone in the next round: a book the
+        /// phone doesn't have is deleted on the shelf, not brought down. Set
+        /// when this phone goes back to the account's own shelf after a
+        /// family, where it may have deleted books that are still there.
+        var mirror: Bool?
     }
 
     private(set) var ledger: Ledger
@@ -217,9 +233,21 @@ final class ShelfSync {
         save()
     }
 
+    /// Starts syncing another shelf (joining or leaving a family): every
+    /// book on this phone goes up to it. With `mirror`, the shelf then loses
+    /// the books this phone doesn't have; without, its books come down.
+    func switchShelf(to shelf: String, mirror: Bool) {
+        running?.cancel()
+        running = nil
+        rerun = false
+        ledger = Ledger(shelf: shelf, mirror: mirror ? true : nil)
+        uploadEverything()
+    }
+
     /// Forgets the account's shelf (signed out); the books stay on the phone.
     func reset() {
         running?.cancel()
+        running = nil
         ledger = Ledger()
         try? FileManager.default.removeItem(at: ledgerURL)
     }
@@ -229,6 +257,14 @@ final class ShelfSync {
     /// and one more round.
     @discardableResult
     func sync(shelf: String) async throws -> Bool {
+        if ledger.shelf != shelf {
+            if ledger.shelf == nil {
+                ledger.shelf = shelf
+                save()
+            } else {
+                switchShelf(to: shelf, mirror: false)
+            }
+        }
         if let running {
             rerun = true
             return try await running.value
@@ -242,7 +278,7 @@ final class ShelfSync {
             return changed
         }
         running = task
-        defer { running = nil }
+        defer { if running == task { running = nil } }
         return try await task.value
     }
 
@@ -250,6 +286,7 @@ final class ShelfSync {
         for (id, at) in ledger.deleted {
             try Task.checkCancellation()
             try await api.deleteBook(id, shelf: shelf, modifiedAt: at)
+            try still(on: shelf)
             if ledger.deleted[id] == at { ledger.deleted[id] = nil }
             ledger.synced[id] = nil
             save()
@@ -261,6 +298,7 @@ final class ShelfSync {
                 continue
             }
             let serverTime = try await api.putBook(id, shelf: shelf, json: json, cover: store.coverData(for: id), modifiedAt: at)
+            try still(on: shelf)
             if ledger.dirty[id] == at { ledger.dirty[id] = nil }
             // If the server had a newer version, its time differs from this
             // one, and it's brought down below.
@@ -269,16 +307,27 @@ final class ShelfSync {
         }
 
         var changed = false
-        for entry in try await api.shelf(shelf) {
-            try Task.checkCancellation()
+        let entries = try await api.shelf(shelf)
+        for entry in entries {
+            try still(on: shelf)
             guard ledger.dirty[entry.id] == nil, ledger.deleted[entry.id] == nil,
                   ledger.synced[entry.id] != entry.modifiedAt else { continue }
+            if ledger.mirror == true, !entry.deleted, store.data(of: entry.id) == nil {
+                // Deleted here while syncing another shelf: delete it there too.
+                let after = BackendAccountAPI.parseDate(entry.modifiedAt).map { $0.addingTimeInterval(0.001) } ?? Date()
+                try await api.deleteBook(entry.id, shelf: shelf, modifiedAt: max(Date(), after))
+                try still(on: shelf)
+                ledger.synced[entry.id] = nil
+                save()
+                continue
+            }
             if entry.deleted {
                 if store.data(of: entry.id) != nil {
                     store.remove(entry.id)
                     changed = true
                 }
             } else if let remote = try await api.book(entry.id, shelf: shelf) {
+                try still(on: shelf)
                 // A change made here while downloading wins.
                 guard ledger.dirty[entry.id] == nil, ledger.deleted[entry.id] == nil else { continue }
                 if store.restore(json: remote.json, cover: remote.cover) { changed = true }
@@ -286,7 +335,17 @@ final class ShelfSync {
             ledger.synced[entry.id] = entry.modifiedAt
             save()
         }
+        if ledger.mirror == true {
+            ledger.mirror = nil
+            save()
+        }
         return changed
+    }
+
+    /// Stops a round whose shelf was switched (or reset) while it waited on the server.
+    private func still(on shelf: String) throws {
+        try Task.checkCancellation()
+        if ledger.shelf != shelf { throw CancellationError() }
     }
 
     private func save() {
@@ -317,6 +376,10 @@ final class AccountStore: ObservableObject {
 
     @Published private(set) var account: SignedInAccount?
     @Published private(set) var syncState: SyncState = .idle
+    /// The family this account is in, as last heard from the server (stage G).
+    @Published private(set) var family: Family?
+    /// An invite link or code opened in the app, waiting to be accepted.
+    @Published var pendingInvite: PendingInvite?
 
     /// Nil when there's no backend: signing in isn't offered.
     private let api: AccountAPI?
@@ -331,6 +394,7 @@ final class AccountStore: ObservableObject {
     var syncDelay: TimeInterval = 2
 
     static let accountDefaultsKey = "signedInAccount"
+    static let familyDefaultsKey = "signedInFamily"
 
     init(
         api: AccountAPI?,
@@ -345,6 +409,7 @@ final class AccountStore: ObservableObject {
         self.appleCredentialValid = appleCredentialValid
         sync = api.map { ShelfSync(store: store, api: $0, ledgerURL: ledgerURL) }
         account = defaults.data(forKey: Self.accountDefaultsKey).flatMap { try? JSONDecoder().decode(SignedInAccount.self, from: $0) }
+        family = defaults.data(forKey: Self.familyDefaultsKey).flatMap { try? JSONDecoder().decode(Family.self, from: $0) }
         store.onChange = { [weak self] change in
             Task { @MainActor in self?.bookChanged(change) }
         }
@@ -366,7 +431,7 @@ final class AccountStore: ObservableObject {
         if let fake = UITestAccountAPI.forLaunch() {
             let store = AccountStore(api: fake, store: .shared, ledgerURL: ledger, appleCredentialValid: { _ in true })
             if fake.startSignedIn, store.account == nil {
-                store.adopt(SignedInAccount(id: "acct_uitest", shelfID: "shelf_uitest0000000000", appleUserID: "uitest"))
+                store.adopt(SignedInAccount(id: "acct_uitest", shelfID: "shelf_uitest0000000000", appleUserID: "uitest", appleName: "Alex"))
             }
             return store
         }
@@ -400,15 +465,29 @@ final class AccountStore: ObservableObject {
             identityToken: token,
             authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
             appleUserID: credential.user,
-            challenge: challenge
+            challenge: challenge,
+            name: Self.displayName(credential.fullName)
         )
     }
 
-    func signIn(identityToken: String, authorizationCode: String?, appleUserID: String, challenge: String) async throws {
+    /// Apple gives the name only the first time an Apple ID signs in to the
+    /// app, and only if the parent left it in.
+    static func displayName(_ components: PersonNameComponents?) -> String? {
+        guard let components else { return nil }
+        let name = PersonNameComponentsFormatter.localizedString(from: components, style: .default)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : String(name.prefix(40))
+    }
+
+    func signIn(identityToken: String, authorizationCode: String?, appleUserID: String, challenge: String, name: String? = nil) async throws {
         guard let api else { throw BackendError.notConfigured }
         let (id, shelf) = try await api.signIn(identityToken: identityToken, authorizationCode: authorizationCode, challenge: challenge)
-        adopt(SignedInAccount(id: id, shelfID: shelf, appleUserID: appleUserID))
+        // Signing in again on this phone keeps a name Apple gave before.
+        let keptName = account?.id == id ? account?.appleName : nil
+        adopt(SignedInAccount(id: id, shelfID: shelf, appleUserID: appleUserID, appleName: name ?? keptName))
         sync?.uploadEverything()
+        // Already in a family (joined on another phone)? Sync its shelf.
+        await refreshFamily(syncAfterSwitch: false)
         await syncNow()
     }
 
@@ -440,8 +519,49 @@ final class AccountStore: ObservableObject {
         syncWorkItem?.cancel()
         sync?.reset()
         account = nil
+        family = nil
         syncState = .idle
         defaults.removeObject(forKey: Self.accountDefaultsKey)
+        defaults.removeObject(forKey: Self.familyDefaultsKey)
+    }
+
+    // MARK: - The family (stage G)
+
+    /// Nil when there's no backend.
+    var familyAPI: FamilyAPI? { api as? FamilyAPI }
+
+    /// Takes the family as the server sent it. Joining one, this phone's
+    /// books go up to its shelf and the family's come down; leaving it (or
+    /// being removed, or the family dissolved), the phone keeps the books it
+    /// has and the account's own shelf is made to match them.
+    func applyFamily(_ family: Family?) {
+        guard var account else { return }
+        self.family = family
+        if let family, let data = try? JSONEncoder().encode(family) {
+            defaults.set(data, forKey: Self.familyDefaultsKey)
+        } else {
+            defaults.removeObject(forKey: Self.familyDefaultsKey)
+        }
+        guard account.familyID != family?.id else { return }
+        account.familyID = family?.id
+        adopt(account)
+        sync?.switchShelf(to: account.activeShelfID, mirror: family == nil)
+    }
+
+    /// Asks the server which family the account is in now (joined, left or
+    /// removed on another phone). Keeps what it knew if it can't reach it.
+    func refreshFamily(syncAfterSwitch: Bool = true) async {
+        guard let familyAPI, let before = account else { return }
+        do {
+            let family = try await familyAPI.family()
+            guard account?.id == before.id else { return }
+            applyFamily(family)
+            if syncAfterSwitch, account?.activeShelfID != before.activeShelfID { await syncNow() }
+        } catch AccountError.signedOut {
+            forgetAccount()
+        } catch {
+            print("AccountStore: couldn't refresh the family: \(error)")
+        }
     }
 
     // MARK: - Keeping the shelf in sync
@@ -461,7 +581,7 @@ final class AccountStore: ObservableObject {
         guard let account, let sync else { return }
         syncState = .syncing
         do {
-            if try await sync.sync(shelf: account.shelfID) {
+            if try await sync.sync(shelf: account.activeShelfID) {
                 NotificationCenter.default.post(name: .shelfRestored, object: nil)
             }
             if self.account == account { syncState = .synced(Date()) }
@@ -469,7 +589,11 @@ final class AccountStore: ObservableObject {
             // Signed out or deleted from another device.
             forgetAccount()
         } catch is CancellationError {
-            // Signed out meanwhile.
+            // Signed out meanwhile, or switched to another shelf.
+        } catch AccountError.http(404) where account.familyID != nil {
+            // No longer in the family (removed, or it was dissolved)?
+            if self.account == account { syncState = .failed }
+            await refreshFamily()
         } catch {
             print("AccountStore: sync failed: \(error)")
             if self.account == account { syncState = .failed }
@@ -480,6 +604,7 @@ final class AccountStore: ObservableObject {
     func appBecameActive() async {
         guard account != nil else { return }
         await checkAppleCredential()
+        await refreshFamily(syncAfterSwitch: false)
         await syncNow()
     }
 
@@ -507,14 +632,28 @@ final class AccountStore: ObservableObject {
 /// "signed-in"): every call succeeds and the shelf stays empty.
 final class UITestAccountAPI: AccountAPI {
     let startSignedIn: Bool
+    /// The family (Family.swift fakes its endpoints).
+    var fakeFamily: Family?
 
     init(startSignedIn: Bool) {
         self.startSignedIn = startSignedIn
     }
 
+    /// "signed-in-family": signed in, owning a family with one other member.
     static func forLaunch() -> UITestAccountAPI? {
         guard UITestHooks.isActive, let mode = ProcessInfo.processInfo.environment["UITEST_ACCOUNT"] else { return nil }
-        return UITestAccountAPI(startSignedIn: mode == "signed-in")
+        let fake = UITestAccountAPI(startSignedIn: mode.hasPrefix("signed-in"))
+        if mode == "signed-in-family" {
+            fake.fakeFamily = Family(
+                id: "shelf_uitestfamily00000", role: "owner",
+                members: [
+                    Family.Member(id: "mbr_uitest_me_000000", name: "Alex", number: 1, role: "owner", you: true),
+                    Family.Member(id: "mbr_uitest_other_0000", name: nil, number: 2, role: "member", you: false),
+                ],
+                openInvites: 0, limit: 6
+            )
+        }
+        return fake
     }
 
     func challenge() async throws -> String { "uitest-challenge" }

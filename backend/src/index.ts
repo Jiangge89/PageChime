@@ -44,6 +44,7 @@
  */
 import { AttestationError, verifyAssertion, verifyAttestation, type AttestedKey } from "./appAttest";
 import { accountForDevice, handleAccountRequest } from "./accountRoutes";
+import { handleFamilyRequest } from "./familyRoutes";
 import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
 import { APPLE_APP_ATTEST_ROOT_PEM, APPLE_ROOT_CA_G3_PEM } from "./appleRoot";
@@ -338,6 +339,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
   }
   const accountResponse = await handleAccountRequest(request, env, options);
   if (accountResponse) return accountResponse;
+  const familyResponse = await handleFamilyRequest(request, env);
+  if (familyResponse) return familyResponse;
 
   if (request.method === "GET" && (pathname === "/v1/library" || pathname.startsWith("/v1/sounds/"))) {
     const session = await sessionFrom(request, env);
