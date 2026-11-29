@@ -524,7 +524,9 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["撮らずに読む"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
-        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        // Thunder is the sentence's last sound and may still be on its way
+        // from the AI; ending before it leaves one sound in the recap.
+        waitFor(center, label: "Thunder", timeout: 30)
         app.buttons["読み聞かせを終える"].tap()
         XCTAssertTrue(app.staticTexts["おしまい"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
