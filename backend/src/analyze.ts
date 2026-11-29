@@ -186,40 +186,110 @@ export interface OpenAIOptions {
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "low" } };
 
 /**
- * gpt-4o / gpt-4.1 take temperature 0 and max_tokens. The newer models
- * (gpt-5.x, the Luna ones) refuse both: they take max_completion_tokens, only
- * the default temperature, and a reasoning effort, which we keep at "none"
- * so a call costs and takes about what it did before.
+ * gpt-4o / gpt-4.1 go through Chat Completions with temperature 0. The newer
+ * models (gpt-5.x, the Luna ones) go through the Responses API: Chat
+ * Completions never serves their requests that carry a picture from the
+ * prompt cache, not even the same request twice, while the Responses API
+ * caches the system prompt on every page (measured 2026-11-29; design doc
+ * 8.4). They refuse temperature and take a reasoning effort, which we keep at
+ * "none" so a call costs and takes about what it did before.
  */
-export function modelParameters(model: string, maxTokens: number): Record<string, unknown> {
-  if (/^gpt-(4|3)/.test(model)) return { temperature: 0, max_tokens: maxTokens };
-  return { max_completion_tokens: maxTokens, reasoning_effort: "none" };
+export function usesResponsesAPI(model: string): boolean {
+  return !/^gpt-(4|3)/.test(model);
 }
 
-/** One JSON-mode chat completion; returns the message content. */
+/** The endpoint and body for one JSON-mode call. */
+export function openAIRequest(
+  model: string,
+  system: string,
+  user: string | ContentPart[],
+  maxTokens: number,
+): { url: string; body: Record<string, unknown> } {
+  if (!usesResponsesAPI(model)) {
+    return {
+      url: "https://api.openai.com/v1/chat/completions",
+      body: {
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        temperature: 0,
+        max_tokens: maxTokens,
+        response_format: { type: "json_object" },
+      },
+    };
+  }
+  const content =
+    typeof user === "string"
+      ? user
+      : user.map((part) =>
+          part.type === "text"
+            ? { type: "input_text", text: part.text }
+            : { type: "input_image", image_url: part.image_url.url, detail: part.image_url.detail },
+        );
+  return {
+    url: "https://api.openai.com/v1/responses",
+    body: {
+      model,
+      // A system message rather than "instructions": JSON mode needs the
+      // word "json" in the input, and only the system prompt has it.
+      input: [
+        { role: "system", content: system },
+        { role: "user", content },
+      ],
+      max_output_tokens: maxTokens,
+      reasoning: { effort: "none" },
+      text: { format: { type: "json_object" } },
+      // Nothing of the book is kept on OpenAI's side for later retrieval.
+      store: false,
+    },
+  };
+}
+
+interface OpenAIReply {
+  // Chat Completions
+  choices?: { message?: { content?: string } }[];
+  // Responses
+  output?: { type?: string; content?: { type?: string; text?: string }[] }[];
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+  };
+}
+
+function replyText(json: OpenAIReply): string | undefined {
+  const chat = json.choices?.[0]?.message?.content;
+  if (typeof chat === "string") return chat;
+  for (const item of json.output ?? []) {
+    if (item.type !== "message") continue;
+    const text = item.content?.find((part) => part.type === "output_text")?.text;
+    if (typeof text === "string") return text;
+  }
+  return undefined;
+}
+
+/** One JSON-mode completion; returns the message content. */
 export async function completeJSON(
   system: string,
   user: string | ContentPart[],
   options: OpenAIOptions & { maxTokens: number; label: string },
 ): Promise<string> {
   const fetcher = options.fetcher ?? fetch;
+  const request = openAIRequest(options.model, system, user, options.maxTokens);
   let response: Response;
   try {
-    response = await fetcher("https://api.openai.com/v1/chat/completions", {
+    response = await fetcher(request.url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${options.apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model: options.model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        ...modelParameters(options.model, options.maxTokens),
-        response_format: { type: "json_object" },
-      }),
+      body: JSON.stringify(request.body),
       signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
     });
   } catch (error) {
@@ -232,23 +302,18 @@ export async function completeJSON(
     throw new UpstreamError(`model returned ${response.status}`, response.status === 429 ? 429 : 502);
   }
 
-  const json = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
-  };
+  const json = (await response.json()) as OpenAIReply;
   // Token counts only, never text: what each call costs, and whether the
   // system prompt is being served from OpenAI's prompt cache.
   if (json.usage) {
     const u = json.usage;
-    options.onUsage?.(
-      { prompt: u.prompt_tokens ?? 0, cached: u.prompt_tokens_details?.cached_tokens ?? 0, output: u.completion_tokens ?? 0 },
-      options.model,
-    );
-    console.log(
-      `${options.label} tokens: prompt=${u.prompt_tokens} cached=${u.prompt_tokens_details?.cached_tokens ?? 0} output=${u.completion_tokens}`,
-    );
+    const prompt = u.prompt_tokens ?? u.input_tokens ?? 0;
+    const cached = u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? 0;
+    const output = u.completion_tokens ?? u.output_tokens ?? 0;
+    options.onUsage?.({ prompt, cached, output }, options.model);
+    console.log(`${options.label} tokens: prompt=${prompt} cached=${cached} output=${output}`);
   }
-  const content = json.choices?.[0]?.message?.content;
+  const content = replyText(json);
   if (typeof content !== "string") throw new UpstreamError("model returned no content", 502);
   return content;
 }

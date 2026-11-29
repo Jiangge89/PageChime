@@ -3,7 +3,8 @@ import {
   analyzeWithOpenAI,
   buildUserMessage,
   MAX_CONTEXT_LENGTH,
-  modelParameters,
+  completeJSON,
+  openAIRequest,
   parseAnalyzeRequest,
   sanitizeResult,
   BUNDLED_CATALOG,
@@ -152,15 +153,76 @@ describe("analyzeWithOpenAI", () => {
   });
 });
 
-describe("modelParameters", () => {
-  it("keeps temperature 0 and max_tokens for gpt-4o and gpt-4.1", () => {
-    expect(modelParameters("gpt-4o-mini", 500)).toEqual({ temperature: 0, max_tokens: 500 });
-    expect(modelParameters("gpt-4.1-mini", 500)).toEqual({ temperature: 0, max_tokens: 500 });
+describe("openAIRequest", () => {
+  it("keeps gpt-4o and gpt-4.1 on Chat Completions with temperature 0", () => {
+    for (const model of ["gpt-4o-mini", "gpt-4.1-mini"]) {
+      const { url, body } = openAIRequest(model, "sys", "hi", 500);
+      expect(url).toBe("https://api.openai.com/v1/chat/completions");
+      expect(body).toMatchObject({ model, temperature: 0, max_tokens: 500, response_format: { type: "json_object" } });
+    }
   });
 
-  it("uses max_completion_tokens and no reasoning for the newer models", () => {
-    // They reject temperature 0 and max_tokens.
-    expect(modelParameters("gpt-6-luna", 500)).toEqual({ max_completion_tokens: 500, reasoning_effort: "none" });
-    expect(modelParameters("gpt-5.6-luna", 500)).toEqual({ max_completion_tokens: 500, reasoning_effort: "none" });
+  it("sends the newer models to the Responses API, which caches requests with a picture", () => {
+    const { url, body } = openAIRequest(
+      "gpt-5.6-luna",
+      "Return JSON.",
+      [
+        { type: "text", text: "Page 1: hi" },
+        { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/x", detail: "low" } },
+      ],
+      500,
+    );
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect(body).toEqual({
+      model: "gpt-5.6-luna",
+      input: [
+        { role: "system", content: "Return JSON." },
+        {
+          role: "user",
+          content: [
+            { type: "input_text", text: "Page 1: hi" },
+            { type: "input_image", image_url: "data:image/jpeg;base64,/9j/x", detail: "low" },
+          ],
+        },
+      ],
+      max_output_tokens: 500,
+      reasoning: { effort: "none" },
+      text: { format: { type: "json_object" } },
+      store: false,
+    });
+    expect(body).not.toHaveProperty("temperature");
+  });
+
+  it("reads the text and token counts of a Responses reply", async () => {
+    const onUsage = vi.fn();
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            output: [
+              { type: "reasoning", content: [] },
+              { type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] },
+            ],
+            usage: { input_tokens: 1400, input_tokens_details: { cached_tokens: 1139 }, output_tokens: 40 },
+          }),
+        ),
+    );
+    const text = await completeJSON("Return JSON.", "hi", {
+      apiKey: "k",
+      model: "gpt-5.6-luna",
+      fetcher,
+      onUsage,
+      maxTokens: 100,
+      label: "t",
+    });
+    expect(text).toBe('{"ok":true}');
+    expect(onUsage).toHaveBeenCalledWith({ prompt: 1400, cached: 1139, output: 40 }, "gpt-5.6-luna");
+  });
+
+  it("treats a Responses reply without a message as no content", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ output: [{ type: "reasoning" }] })));
+    await expect(
+      completeJSON("s", "u", { apiKey: "k", model: "gpt-5.6-luna", fetcher, maxTokens: 10, label: "t" }),
+    ).rejects.toMatchObject({ status: 502 });
   });
 });
