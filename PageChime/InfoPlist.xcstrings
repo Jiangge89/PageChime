@@ -5,6 +5,42 @@
       "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime fotografiert das Buch, das du gleich liest, damit seine Geräusche genau dann spielen, wenn du dort ankommst. Der Text wird auf deinem Gerät gelesen. Eine kleine Kopie jeder Seite wird zur Analyse gesendet und nicht gespeichert; du kannst das in den Einstellungen ausschalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime fotografía el libro que vas a leer para que sus sonidos suenen justo al llegar a ellos. El texto se lee en tu dispositivo. Una copia pequeña de cada página se envía para analizarla y no se guarda; puedes desactivarlo en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime photographie le livre que vous allez lire pour que ses sons jouent au moment où vous y arrivez. Le texte est lu sur votre appareil. Une petite copie de chaque page est envoyée pour analyse et n’est pas conservée ; vous pouvez désactiver cela dans Réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime はこれから読む本を撮影し、読んだところで効果音を鳴らします。文字は端末上で読み取ります。各ページの縮小画像は分析のために送られますが保存されません。設定でオフにできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime은 읽을 책을 찍어서 그 부분에 이르면 바로 효과음이 나게 해요. 글자는 기기에서 읽어요. 각 페이지의 작은 사본은 분석을 위해 보내지만 저장하지 않으며, 설정에서 끌 수 있어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O PageChime fotografa o livro que você vai ler para que os sons toquem no momento em que você chega a eles. O texto é lido no seu dispositivo. Uma cópia pequena de cada página é enviada para análise e não é guardada; você pode desativar isso em Ajustes."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23,6 +59,42 @@
       "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime hört dir beim Vorlesen zu, um passende Geräusche abzuspielen. Deine Stimme wird während des Lesens verarbeitet und nie gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime escucha tu lectura para reproducir los efectos de sonido correspondientes. Tu voz se procesa durante la lectura y nunca se guarda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime écoute votre lecture pour jouer les effets sonores correspondants. Votre voix est traitée pendant la lecture et n’est jamais enregistrée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime は読み聞かせの声を聞いて、合う効果音を鳴らします。声は読んでいる間だけ処理され、保存されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime은 읽어 주는 소리를 듣고 알맞은 효과음을 재생해요. 목소리는 읽는 동안에만 처리되고 저장되지 않아요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O PageChime ouve sua leitura para tocar os efeitos sonoros correspondentes. Sua voz é processada durante a leitura e nunca é salva."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -41,6 +113,42 @@
       "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime nutzt die Spracherkennung, um deinem Lesen zu folgen und die Geräusche der Geschichte abzuspielen. Die gehörten Wörter bleiben nur auf diesem Telefon, als Leseprotokoll, das du in den Einstellungen löschen kannst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime usa el reconocimiento de voz para seguir tu lectura y reproducir los sonidos del cuento. Las palabras que oye se guardan solo en este teléfono, como registro de la lectura que puedes borrar en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime utilise la reconnaissance vocale pour suivre votre lecture et jouer les sons de l’histoire. Les mots entendus restent uniquement sur ce téléphone, comme historique de lecture que vous pouvez supprimer dans Réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime は音声認識で読み聞かせについていき、物語の効果音を鳴らします。聞き取った言葉はこの端末にだけ読み聞かせの記録として保存され、設定で削除できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PageChime은 음성 인식으로 읽는 것을 따라가며 이야기의 소리를 재생해요. 들은 말은 이 휴대폰에만 읽기 기록으로 저장되고, 설정에서 지울 수 있어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O PageChime usa o reconhecimento de fala para acompanhar sua leitura e tocar os sons da história. As palavras ouvidas ficam só neste telefone, como registro da leitura que você pode apagar em Ajustes."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",

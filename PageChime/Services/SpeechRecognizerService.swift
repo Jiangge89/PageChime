@@ -117,7 +117,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
     }
 
     private func findAvailableRecognizer(for language: ReadingLanguage) -> SFSpeechRecognizer? {
-        for localeID in language.speechLocales {
+        for localeID in language.preferredSpeechLocales() {
             let locale = Locale(identifier: localeID)
             if let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable {
                 return recognizer

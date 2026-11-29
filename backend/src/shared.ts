@@ -25,13 +25,47 @@ const MAX_SHARED_PAGES = 80;
  * share one; Mandarin and Cantonese readers of a Traditional book do, since
  * they photograph the same text.
  */
-export type BookLanguage = "en" | "zh" | "zh-Hant";
+export type BookLanguage = "en" | "zh" | "zh-Hant" | "es" | "fr" | "de" | "ja" | "ko" | "pt";
 
 /** Reading languages the app sends (ReadingLanguage.swift) and the plan each one uses. */
-const PLAN_LANGUAGES: Record<string, BookLanguage> = { en: "en", zh: "zh", "zh-Hant": "zh-Hant", yue: "zh-Hant" };
+const PLAN_LANGUAGES: Record<string, BookLanguage> = {
+  en: "en",
+  zh: "zh",
+  "zh-Hant": "zh-Hant",
+  yue: "zh-Hant",
+  es: "es",
+  fr: "fr",
+  de: "de",
+  ja: "ja",
+  ko: "ko",
+  pt: "pt",
+};
 
 /** Languages written without spaces, read character by character. */
-const CHARACTER_LANGUAGES = new Set<BookLanguage>(["zh", "zh-Hant"]);
+const CHARACTER_LANGUAGES = new Set<BookLanguage>(["zh", "zh-Hant", "ja"]);
+
+/**
+ * Accents are dropped before comparing (canción, cancion): photos and speech
+ * don't always agree on them. English keeps the rule it started with, so
+ * plans already shared keep their hashes.
+ */
+const ACCENT_FOLDING = new Set<BookLanguage>(["es", "fr", "de", "pt"]);
+
+/** Full-width letters and digits, and half-width kana, made ordinary (NFKC). */
+const WIDTH_FOLDING = new Set<BookLanguage>(["ja"]);
+
+/** Text folded the way each language compares it (PlanHash.fold in the app). */
+export function fold(text: string, language: BookLanguage): string {
+  let result = text;
+  if (WIDTH_FOLDING.has(language)) result = result.normalize("NFKC");
+  if (ACCENT_FOLDING.has(language)) result = stripMarks(result);
+  return result;
+}
+
+/** Without combining marks (nonspacing), recomposed. */
+export function stripMarks(text: string): string {
+  return text.normalize("NFD").replace(/\p{Mn}/gu, "").normalize("NFC");
+}
 
 /** The plan language for a reading language from a request, or null if it's unknown. */
 export function planLanguage(value: unknown): BookLanguage | null {
@@ -81,9 +115,9 @@ export interface SharedBook {
 
 // MARK: - Text, the same way the app does it (PlanHash.swift)
 
-/** Words (Chinese: characters), lowercased, letters and digits only. */
+/** Words (Chinese and Japanese: characters), folded, lowercased, letters and digits only. */
 export function tokens(text: string, language: BookLanguage): string[] {
-  const lower = text.toLowerCase();
+  const lower = fold(text, language).toLowerCase();
   if (CHARACTER_LANGUAGES.has(language)) return [...lower].filter((c) => /[\p{L}\p{N}]/u.test(c));
   return lower
     .replace(/’/g, "'")

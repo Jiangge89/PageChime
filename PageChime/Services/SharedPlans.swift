@@ -5,16 +5,30 @@ import Vision
 /// so a page photographed here can be matched with a shared plan that holds
 /// no text, only hashes.
 enum PlanHash {
-    /// Words (Chinese: characters), lowercased, letters and digits only.
+    /// Words (Chinese and Japanese: characters), folded the language's way,
+    /// lowercased, letters and digits only.
     static func tokens(_ text: String, _ language: ReadingLanguage) -> [String] {
+        let text = language.folded(text)
         if language.isCharacterBased {
-            return text.lowercased().filter { $0.isLetter || $0.isNumber }.map(String.init)
+            // By code point, as the server splits them.
+            return text.lowercased().unicodeScalars.filter(isLetterOrDigit).map(String.init)
         }
         return text.lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") })
             .map { $0.replacingOccurrences(of: "'", with: "") }
             .filter { !$0.isEmpty }
+    }
+
+    /// \p{L} or \p{N}, as in the server's regular expressions.
+    private static func isLetterOrDigit(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber:
+            return true
+        default:
+            return false
+        }
     }
 
     /// 32-bit FNV-1a of the UTF-8 bytes.

@@ -26,7 +26,7 @@ struct RecapView: View {
 
                 if let story {
                     HStack(spacing: 10) {
-                        stat("\(story.soundCount)", copy(story.soundCount == 1 ? "sound" : "sounds", "个音效"))
+                        stat("\(story.soundCount)", story.soundCount == 1 ? String(localized: "sound") : String(localized: "sounds"))
                             .accessibilityIdentifier("recapSounds")
                         if let followed = followedPages(story) {
                             stat(followed, String(localized: "pages followed"))
@@ -91,11 +91,11 @@ struct RecapView: View {
                 Text(title).lineLimit(1)
                 Text("·")
             }
-            Text(String(localized: "\(minutes) \(minutes == 1 ? "minute" : "minutes")"))
+            Text(String(localized: "\(minutes) minutes"))
                 .accessibilityIdentifier("recapMinutes")
             if story.pages > 0 {
                 Text("·")
-                Text(String(localized: "\(story.pages) \(story.pages == 1 ? "page" : "pages")"))
+                Text(String(localized: "\(story.pages) pages"))
                     .accessibilityIdentifier("recapPages")
             }
         }
@@ -135,7 +135,7 @@ struct RecapView: View {
                             .frame(width: 44, height: 44)
                             .background(Theme.surface, in: Circle())
                     }
-                    .accessibilityLabel(String(localized: "\(stars) \(stars == 1 ? "star" : "stars")"))
+                    .accessibilityLabel(String(localized: "\(stars) stars"))
                     .accessibilityValue(record?.rating == stars ? String(localized: "Chosen") : "")
                     .accessibilityIdentifier("rate\(stars)")
                 }
@@ -150,7 +150,9 @@ struct RecapView: View {
             Text(String(localized: "Want it better next time?"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text(String(localized: "Just photograph the cover. The book goes on your shelf, and its sounds get ready before you read."))
+            Text(record.map { !$0.language.profile.hasKeywordLibrary } == true
+                ? String(localized: "In \(record?.language.displayName ?? ""), reading without photos has to wait for AI, so sounds come late. Just photograph the cover: the book goes on your shelf, and its sounds get ready before you read.")
+                : String(localized: "Just photograph the cover. The book goes on your shelf, and its sounds get ready before you read."))
             .font(.system(size: 14))
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)

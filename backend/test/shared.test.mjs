@@ -58,7 +58,49 @@ describe("hashing, the same as the app", () => {
     expect(planLanguage("zh")).toBe("zh");
     expect(planLanguage("zh-Hant")).toBe("zh-Hant");
     expect(planLanguage("yue")).toBe("zh-Hant");
-    for (const unknown of ["fr", "zh-Hans", "", null, undefined, 3, "toString", "__proto__"]) expect(planLanguage(unknown)).toBeNull();
+    for (const unknown of ["it", "ar", "zh-Hans", "es-MX", "", null, undefined, 3, "toString", "__proto__"]) expect(planLanguage(unknown)).toBeNull();
+  });
+
+  it("keeps a plan per new reading language", () => {
+    for (const code of ["es", "fr", "de", "ja", "ko", "pt"]) expect(planLanguage(code)).toBe(code);
+  });
+
+  // Original sentences, not from any book. The same vectors are checked in
+  // MoreLanguagesTests.swift, so the app and the server hash alike.
+  it("tokenizes each new language like PlanHash.swift", () => {
+    expect(tokens("¡El lobo aulló bajo la luna! Después, llamaron.", "es")).toEqual(["el", "lobo", "aullo", "bajo", "la", "luna", "despues", "llamaron"]);
+    expect(tokens("Le loup a hurlé ; puis l’oiseau chanta près de la forêt.", "fr")).toEqual([
+      "le", "loup", "a", "hurle", "puis", "loiseau", "chanta", "pres", "de", "la", "foret",
+    ]);
+    expect(tokens("Der Bär brummte. Draußen läuteten die Glocken!", "de")).toEqual(["der", "bar", "brummte", "draußen", "lauteten", "die", "glocken"]);
+    expect(tokens("O cão latiu; a galinha cacarejou no quintal.", "pt")).toEqual(["o", "cao", "latiu", "a", "galinha", "cacarejou", "no", "quintal"]);
+    expect(tokens("犬がワンワン、ＡＢＣのｶﾞｯｺｳ。", "ja")).toEqual(["犬", "が", "ワ", "ン", "ワ", "ン", "a", "b", "c", "の", "ガ", "ッ", "コ", "ウ"]);
+    expect(tokens("강아지가 멍멍 짖었어요. 고양이는 야옹!", "ko")).toEqual(["강아지가", "멍멍", "짖었어요", "고양이는", "야옹"]);
+    // Accents are kept in English, as before, so shared English plans keep their hashes.
+    expect(tokens("Café", "en")).toEqual(["café"]);
+    expect(fnv1a("lobo aullo").toString(16)).toBe("c29d4a64");
+    expect(fnv1a("犬 が ワ").toString(16)).toBe("61375ff");
+    expect(fnv1a("강아지가 멍멍").toString(16)).toBe("a95a9da");
+  });
+
+  it("fingerprints Japanese by characters and Korean by word pairs", () => {
+    expect(fingerprint("犬がほえた", "ja")).toHaveLength(3);
+    expect(fingerprint("강아지가 멍멍 짖었어요", "ko")).toHaveLength(2);
+  });
+
+  it("matches a page whether or not the photo kept its accents", () => {
+    const printed = fingerprint("El lobo aulló bajo la luna. Después llamaron a la puerta, toc toc.", "es");
+    const photographed = fingerprint("El lobo aullo bajo la luna. Despues llamaron a la puerta, toc toc", "es");
+    expect(similarity(printed, photographed)).toBe(1);
+    const full = fingerprint("ＡＢＣのうたをうたった。", "ja");
+    expect(similarity(full, fingerprint("ABCのうたをうたった", "ja"))).toBe(1);
+  });
+
+  it("finds a cue's phrase again in each script", () => {
+    const es = hashCues({ ...analysis, cues: [{ id: "wolf_howl", trigger: "el lobo aulló" }] }, "Por la noche el lobo aullo.", "es");
+    expect(es).toEqual([{ id: "wolf_howl", hash: fnv1a("el lobo aullo"), len: 3, pos: 0.6 }]);
+    const ja = hashCues({ ...analysis, cues: [{ id: "dog_bark", trigger: "ワンワン" }] }, "犬がワンワン。", "ja");
+    expect(ja).toEqual([{ id: "dog_bark", hash: fnv1a("ワ ン ワ ン"), len: 4, pos: 0.4 }]);
   });
 
   it("fingerprints match across small OCR differences", () => {
@@ -165,7 +207,8 @@ describe("routes", () => {
     const book = await (await get("/v1/books/9780306406157?language=zh-Hant")).json();
     expect(book.pages[0].cues).toEqual([{ id: "owl_hoot", hash: fnv1a("貓 頭 鷹 喺 樹 上"), len: 6, pos: 0.18 }]);
     expect((await get("/v1/books/9780306406157?language=zh")).status).toBe(404);
-    expect((await get("/v1/books/9780306406157?language=fr")).status).toBe(400);
+    expect((await get("/v1/books/9780306406157?language=fr")).status).toBe(404); // a language with no plan for it yet
+    expect((await get("/v1/books/9780306406157?language=it")).status).toBe(400);
     expect(JSON.stringify(db.dump())).not.toContain("貓頭鷹");
   });
 });

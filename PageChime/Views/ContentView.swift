@@ -61,7 +61,8 @@ struct ContentView: View {
                 copy: copy,
                 onWholeBook: { pickedMode = .wholeBook },
                 onCoverOnly: { pickedMode = .cover },
-                onReadWithoutScanning: { pickedMode = .noBook }
+                onReadWithoutScanning: { pickedMode = .noBook },
+                language: viewModel.language
             )
         }
         .sheet(isPresented: $showScanner) {
@@ -155,6 +156,7 @@ struct ContentView: View {
                     autoTurnedTo: viewModel.autoTurnedTo,
                     onPickPage: viewModel.showPage,
                     isPrediction: viewModel.isReadingGuessedSounds,
+                    noKeywordsLanguage: viewModel.language.profile.hasKeywordLibrary ? nil : viewModel.language.displayName,
                     lastPlayed: viewModel.lastPlayed,
                     isBook: viewModel.openBookID != nil,
                     alternatives: { viewModel.alternatives(to: $0) },

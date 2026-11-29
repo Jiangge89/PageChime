@@ -81,7 +81,7 @@ Return JSON: {"cues": [{"id": "sound_id", "trigger": "phrase"}], "ambience": ["s
 
 Rules:
 - "cues": in reading order, one per sound event the page text describes happening (not negated, not hypothetical), at most ${MAX_CUES}. An ambience id may be a cue where the setting changes partway down the page. Cues come from the text only, never from the picture.
-- "trigger": 2-5 consecutive words copied exactly from the page text, ending on the word where the sound should start (e.g. "the wolf howled"). Pick words unlikely to appear earlier on the page. Copy them character for character in the page's own script: never turn Traditional Chinese into Simplified or the other way, and keep Cantonese words as printed.
+- "trigger": 2-5 consecutive words copied exactly from the page text, ending on the word where the sound should start (e.g. "the wolf howled"); in Chinese or Japanese, which have no spaces, 3-10 consecutive characters (e.g. "おおかみがほえた"). Pick words unlikely to appear earlier on the page. Copy them character for character in the page's own language and script, never translated: keep accents, kana, kanji and Hangul as printed, never turn Traditional Chinese into Simplified or the other way, and keep Cantonese words as printed.
 - "ambience": 0-${MAX_AMBIENCE} ambience ids for the setting at the top of the page. Judge it from this page's picture first (rain drawn falling is rain even when the text doesn't say so; a moon and stars are night), then its text; the overview's scenes are only a guess from the words of the whole book, so don't carry its weather onto a picture that doesn't show it. null if neither the picture nor the text shows the setting.
 - "elements": 0-${MAX_ELEMENTS} one-shot ids for things drawn in the picture that make a sound and that the cues don't already cover (a duck in the corner, a ringing bell), so a parent pointing at them can hear them. Only clearly drawn things; leave out when there is no picture.
 - "arrival": only when the page has no text: the one one-shot id that best suits turning to this picture (the main animal or event drawn), if any fits. Leave out when the page has text.
@@ -120,9 +120,19 @@ export function parsePageRequest(body: unknown): PageRequest | null {
   };
 }
 
-/** Lowercased letters and digits only, so OCR line breaks and punctuation don't matter. */
+/**
+ * Lowercased letters and digits only, so OCR line breaks and punctuation
+ * don't matter, nor accents (the model may write "canción" for a photo's
+ * "cancion") or full-width letters. Only for checking a trigger is on the
+ * page: both sides are squashed the same way, whatever the script.
+ */
 export function squash(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return text
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 /** Keeps known sounds whose trigger really is on the page. */
