@@ -3,6 +3,7 @@ import {
   analyzeWithOpenAI,
   buildUserMessage,
   MAX_CONTEXT_LENGTH,
+  modelParameters,
   parseAnalyzeRequest,
   sanitizeResult,
   BUNDLED_CATALOG,
@@ -148,5 +149,18 @@ describe("analyzeWithOpenAI", () => {
     await expect(
       analyzeWithOpenAI({ text: "x", context: "" }, { apiKey: "k", model: "m", fetcher }),
     ).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("modelParameters", () => {
+  it("keeps temperature 0 and max_tokens for gpt-4o and gpt-4.1", () => {
+    expect(modelParameters("gpt-4o-mini", 500)).toEqual({ temperature: 0, max_tokens: 500 });
+    expect(modelParameters("gpt-4.1-mini", 500)).toEqual({ temperature: 0, max_tokens: 500 });
+  });
+
+  it("uses max_completion_tokens and no reasoning for the newer models", () => {
+    // They reject temperature 0 and max_tokens.
+    expect(modelParameters("gpt-6-luna", 500)).toEqual({ max_completion_tokens: 500, reasoning_effort: "none" });
+    expect(modelParameters("gpt-5.6-luna", 500)).toEqual({ max_completion_tokens: 500, reasoning_effort: "none" });
   });
 });

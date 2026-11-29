@@ -185,6 +185,17 @@ export interface OpenAIOptions {
 /** Part of a user message: text, or a picture sent at low detail. */
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "low" } };
 
+/**
+ * gpt-4o / gpt-4.1 take temperature 0 and max_tokens. The newer models
+ * (gpt-5.x, the Luna ones) refuse both: they take max_completion_tokens, only
+ * the default temperature, and a reasoning effort, which we keep at "none"
+ * so a call costs and takes about what it did before.
+ */
+export function modelParameters(model: string, maxTokens: number): Record<string, unknown> {
+  if (/^gpt-(4|3)/.test(model)) return { temperature: 0, max_tokens: maxTokens };
+  return { max_completion_tokens: maxTokens, reasoning_effort: "none" };
+}
+
 /** One JSON-mode chat completion; returns the message content. */
 export async function completeJSON(
   system: string,
@@ -206,8 +217,7 @@ export async function completeJSON(
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        temperature: 0,
-        max_tokens: options.maxTokens,
+        ...modelParameters(options.model, options.maxTokens),
         response_format: { type: "json_object" },
       }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 5000),

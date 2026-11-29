@@ -42,6 +42,8 @@ const PRICES: Record<string, { input: number; cached: number; output: number }> 
   "gpt-4.1-nano": { input: 0.1, cached: 0.025, output: 0.4 },
   "gpt-4.1": { input: 2, cached: 0.5, output: 8 },
   "gpt-4o": { input: 2.5, cached: 1.25, output: 10 },
+  "gpt-6-luna": { input: 0.1, cached: 0.01, output: 0.5 },
+  "gpt-5.6-luna": { input: 0.2, cached: 0.02, output: 1.2 },
 };
 
 /** Estimated cost in dollars, or null for a model without a known price. */
