@@ -1581,3 +1581,48 @@ private extension SoundAnalysis {
         SoundAnalysis(sounds: matches, ambience: nil)
     }
 }
+
+// MARK: - Free plan (stage H)
+
+extension ReadingSessionViewModelTests {
+    func testEveryPageOfABookCarriesItsIDAndWordsOnlyBooksSendNoPictures() async throws {
+        recognizer.texts = ["Words on the page.", "More words."]
+        await viewModel.prepareBook([Self.photo(), Self.photo()])
+        let id = try XCTUnwrap(viewModel.openBookID?.uuidString)
+        XCTAssertFalse(pages.requests.isEmpty)
+        XCTAssertTrue(pages.requests.allSatisfy { $0.picture != nil && $0.scanID == id }, "The server counts the book once")
+
+        let before = pages.requests.count
+        recognizer.texts = ["Words on the page.", "More words."]
+        await viewModel.prepareBook([Self.photo(), Self.photo()], wordsOnly: true)
+        let wordsOnly = pages.requests.dropFirst(before)
+        XCTAssertFalse(wordsOnly.isEmpty)
+        XCTAssertTrue(wordsOnly.allSatisfy { $0.picture == nil }, "This month's free scans are used up: words only")
+        XCTAssertTrue(viewModel.wordsOnlyBook)
+        viewModel.closeBook()
+        XCTAssertFalse(viewModel.wordsOnlyBook, "Only for that book")
+    }
+
+    func testAtTheFreeLimitLiveAnalysisStopsForThisReadingOnly() async throws {
+        viewModel.startReading()
+        llm.error = BackendError.freeLimit(perDay: 2)
+        speech.send("Something made a strange noise up in the attic")
+        try await waitUntil { self.viewModel.notice == .freeLimit(perDay: 2) }
+        let asked = llm.calls.count
+        llm.error = nil
+
+        speech.send("Something made a strange noise up in the attic. Then the dog barked and something else happened in the night")
+        try await waitUntil { self.player.playedIDs.contains("dog_bark") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(llm.calls.count, asked, "Keywords only for the rest of this reading")
+        XCTAssertTrue(viewModel.analysisLogs.contains { $0.note == "free plan: no live analysis" })
+
+        // The next reading asks again (the server decides).
+        viewModel.endStory()
+        viewModel.resetStory()
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        speech.send("A brand new story about a cat who sailed across the sea")
+        try await waitUntil { self.llm.calls.count > asked }
+    }
+}

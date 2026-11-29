@@ -19,6 +19,8 @@ struct HomeView: View {
     var onCoverOnly: () -> Void = {}
     /// Opens the comparison of the three ways to read.
     var onCompareModes: () -> Void = {}
+    /// How many free whole-book scans are left this month (nil: not known, or subscribed).
+    var freeScansNote: String?
     @State private var renaming: StoredBook?
     @State private var newTitle = ""
     @State private var deleting: StoredBook?
@@ -102,6 +104,14 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scanBook")
+            if let freeScansNote {
+                Text(freeScansNote)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("freeScansLeft")
+            }
 
             Button(action: onCoverOnly) {
                 modeCard(

@@ -3,8 +3,15 @@ import Foundation
 /// Sends newly read text to the PageChime API, which asks the LLM for
 /// one-shot sounds and the scene's ambience. The OpenAI key stays on the
 /// server.
-final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
+final class BackendSoundMatcher: SoundMatching, PageAnalyzing, ReadingTagging {
     private let backend: Backend?
+    /// The reading in progress, sent with live analysis so the server can
+    /// count free readings without a book.
+    private var reading: [String: String]?
+
+    func tagReading(id: UUID, mode: ReadingMode) {
+        reading = ["id": id.uuidString, "mode": mode.rawValue]
+    }
 
     init(backend: Backend? = .shared) {
         self.backend = backend
@@ -13,7 +20,8 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
     func analyze(text: String, context: String) async throws -> SoundAnalysis {
         guard let backend else { throw BackendError.notConfigured }
 
-        let body: [String: Any] = ["text": text, "context": context]
+        var body: [String: Any] = ["text": text, "context": context]
+        if let reading { body["reading"] = reading }
         let (status, json) = try await backend.authorized { token in
             try await backend.api.post("/v1/analyze", body: body, bearer: token)
         }
@@ -29,6 +37,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
         if !request.overview.isEmpty { body["overview"] = request.overview }
         if let number = request.pageNumber { body["pageNumber"] = number }
         if let picture = request.picture { body["image"] = picture.base64EncodedString() }
+        if let scanID = request.scanID, request.picture != nil { body["scan"] = scanID }
         // With an ISBN the page also goes into the book's shared plan.
         var path = "/v1/analyze-page"
         if let isbn = request.isbn, ISBN.isValid(isbn), request.pageNumber != nil {
@@ -39,7 +48,11 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
             try await backend.pages.post(path, body: body, bearer: token)
         }
         try Self.check(status, json)
-        return Self.parsePage(json)
+        let analysis = Self.parsePage(json)
+        if analysis.pictureSkipped {
+            await MainActor.run { NotificationCenter.default.post(name: .freeScansUsedUp, object: nil) }
+        }
+        return analysis
     }
 
     func overview(of pages: [String]) async throws -> BookOverview {
@@ -93,7 +106,8 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
             ambience: json["ambience"] as? [String],
             upcoming: json["upcoming"] as? [String] ?? [],
             elements: json["elements"] as? [String] ?? [],
-            arrival: json["arrival"] as? String
+            arrival: json["arrival"] as? String,
+            pictureSkipped: json["pictureSkipped"] as? Bool ?? false
         )
     }
 
@@ -104,6 +118,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing {
     static func check(_ status: Int, _ json: [String: Any]) throws {
         guard status != 200 else { return }
         if status == 429, json["code"] as? String == "daily_limit" { throw BackendError.dailyLimit }
+        if status == 429, json["code"] as? String == "free_limit" { throw BackendError.freeLimit(perDay: json["perDay"] as? Int) }
         throw BackendError.http(status)
     }
 

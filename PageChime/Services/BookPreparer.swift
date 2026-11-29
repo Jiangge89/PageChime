@@ -30,6 +30,9 @@ final class BookPreparer {
     var currentTime: () -> Date = { Date() }
     /// Whether page pictures are sent for analysis (a setting).
     var analyzesPictures: () -> Bool = { true }
+    /// The open book's id, sent with its pictures: the free plan counts a
+    /// book once, however many of its pages are analyzed.
+    var scanID: String?
 
     private let textRecognizer: PageTextRecognizing
     private let pageAnalyzer: PageAnalyzing?
@@ -335,7 +338,8 @@ final class BookPreparer {
             pageNumber: number,
             picture: picture,
             isbn: beforeOverview ? nil : isbn,
-            language: language
+            language: language,
+            scanID: scanID
         )
         if !again { update(number, generation) { $0.status = .analyzing } }
 

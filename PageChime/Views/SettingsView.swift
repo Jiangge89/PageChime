@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 /// Language, volume and the developer log, out of the way of reading.
@@ -10,6 +11,10 @@ struct SettingsView: View {
     @AppStorage("showHeardWords") private var showHeardWords = true
     @AppStorage(ReadingSessionViewModel.analyzePicturesKey) private var analyzePictures = true
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var subscriptions = SubscriptionStore.shared
+    @State private var showPaywall = false
+    @State private var managingSubscription = false
+    @State private var restoring = false
     @State private var recordCount = 0
     @State private var confirmingDelete = false
 
@@ -77,6 +82,8 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
+                subscriptionSection
+
                 Section {
                     Button(action: onShowGuide) {
                         Label(copy("How to use PageChime", "PageChime 使用指南"), systemImage: "sparkles")
@@ -134,6 +141,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.night)
             .onAppear { recordCount = viewModel.readingRecords.count }
+            .sheet(isPresented: $showPaywall) { PaywallView(copy: copy, store: subscriptions) }
+            .manageSubscriptionsSheet(isPresented: $managingSubscription)
+            .onChange(of: managingSubscription) { _, open in
+                if !open { Task { await subscriptions.refresh() } }
+            }
             .navigationTitle(copy("Settings", "设置"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -142,6 +154,62 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+extension SettingsView {
+    /// Free or subscribed, what's left this month, upgrade and restore.
+    var subscriptionSection: some View {
+        Section {
+            if subscriptions.isSubscribed {
+                HStack {
+                    Text(subscriptions.isInTrial ? copy("Free trial", "免费试用中") : copy("Subscribed", "已订阅"))
+                    Spacer()
+                    if let date = subscriptions.renewsOrEnds {
+                        Text(copy("until \(date.formatted(date: .abbreviated, time: .omitted))", "到 \(date.formatted(date: .abbreviated, time: .omitted))"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("subscriptionStatus")
+                Button(copy("Manage subscription", "管理订阅")) { managingSubscription = true }
+                    .foregroundStyle(Theme.gold)
+            } else {
+                HStack {
+                    Text(copy("Free plan", "免费版"))
+                    Spacer()
+                    if let left = subscriptions.freeScansLeft {
+                        Text(copy("\(left) of \(subscriptions.freeScansPerMonth) books left", "本月还能拍 \(left) 本"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("subscriptionStatus")
+                Button(subscriptions.isEligibleForTrial ? copy("Try PageChime Plus free for 7 days", "免费试用订阅 7 天") : copy("Upgrade", "升级订阅")) {
+                    showPaywall = true
+                }
+                .foregroundStyle(Theme.gold)
+                .accessibilityIdentifier("upgrade")
+            }
+            Button(restoring ? copy("Restoring…", "正在恢复…") : copy("Restore purchases", "恢复购买")) {
+                restoring = true
+                Task {
+                    await subscriptions.restore()
+                    restoring = false
+                }
+            }
+            .disabled(restoring)
+            .foregroundStyle(Theme.text)
+            .accessibilityIdentifier("restorePurchases")
+        } header: {
+            Text(copy("Subscription", "订阅"))
+        } footer: {
+            Text(subscriptions.tooManyDevices
+                ? copy("This subscription is already used on too many phones. Sign out of it on one you no longer use, or contact us.",
+                       "这个订阅已经在太多台手机上使用。请在不用的手机上停用，或联系我们。")
+                : copy(
+                    "Free: reading is never limited. Each month \(subscriptions.freeScansPerMonth) new books are analyzed with their pictures (then words only), and reading without photos has live analysis \(subscriptions.freeReadingsPerDay) times a day. Plus has no limits.",
+                    "免费版读书不限本数。每月 \(subscriptions.freeScansPerMonth) 本新书带图分析（之后只分析文字），不拍书直接读每天前 \(subscriptions.freeReadingsPerDay) 遍有实时分析。订阅不限。"))
+        }
+        .listRowBackground(Theme.surface)
     }
 }
 
