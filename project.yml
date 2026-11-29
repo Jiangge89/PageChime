@@ -24,6 +24,12 @@ targets:
     resources:
       - path: PageChime/Resources/Sounds
         buildPhase: resources
+    # Sign in with Apple (optional account, docs/book-centered-design.md 4.2).
+    # The App ID needs the capability too (docs/acceptance-stage-e.md).
+    entitlements:
+      path: PageChime/PageChime.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     settings:
       base:
         INFOPLIST_FILE: PageChime/Info.plist

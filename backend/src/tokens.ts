@@ -15,6 +15,8 @@ export interface Session {
   sub: string;
   /** Expiry, seconds since epoch. */
   exp: number;
+  /** The account the device is signed in to (Sign in with Apple), if any. */
+  acct?: string;
 }
 
 async function hmac(secret: string, message: string): Promise<Uint8Array> {
@@ -53,8 +55,10 @@ export async function createSessionToken(
   secret: string,
   sub: string,
   nowSeconds = Math.floor(Date.now() / 1000),
+  account?: string | null,
 ): Promise<{ token: string; expiresIn: number }> {
   const session: Session = { sub, exp: nowSeconds + SESSION_TTL_SECONDS };
+  if (account) session.acct = account;
   const payload = toBase64Url(textEncoder.encode(JSON.stringify(session)));
   const signature = toBase64Url(await hmac(secret, `session:${payload}`));
   return { token: `${payload}.${signature}`, expiresIn: SESSION_TTL_SECONDS };
@@ -72,6 +76,7 @@ export async function verifySessionToken(
     if (!equalBytes(expected, fromBase64(parts[1]))) return null;
     const session = JSON.parse(new TextDecoder().decode(fromBase64(parts[0]))) as Session;
     if (typeof session.sub !== "string" || typeof session.exp !== "number") return null;
+    if (session.acct !== undefined && typeof session.acct !== "string") return null;
     return session.exp > nowSeconds ? session : null;
   } catch {
     return null;

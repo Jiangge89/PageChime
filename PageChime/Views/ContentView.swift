@@ -88,6 +88,8 @@ struct ContentView: View {
                 .ignoresSafeArea()
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photo, matching: .images)
+        // Books from the account's other devices.
+        .onReceive(NotificationCenter.default.publisher(for: .shelfRestored)) { _ in viewModel.reloadShelf() }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task {

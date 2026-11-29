@@ -45,6 +45,7 @@ final class StubServer: URLProtocol {
         let authorization: String?
         let headers: [String: String]
         let body: [String: Any]
+        var method = "GET"
     }
 
     typealias Route = (Recorded) -> (Int, [String: Any])
@@ -84,7 +85,8 @@ final class StubServer: URLProtocol {
             path: request.url?.path ?? "",
             authorization: request.value(forHTTPHeaderField: "Authorization"),
             headers: request.allHTTPHeaderFields ?? [:],
-            body: (try? JSONSerialization.jsonObject(with: Self.bodyData(of: request))) as? [String: Any] ?? [:]
+            body: (try? JSONSerialization.jsonObject(with: Self.bodyData(of: request))) as? [String: Any] ?? [:],
+            method: request.httpMethod ?? "GET"
         )
         let (route, dataRoute) = Self.lock.withLock {
             Self._requests.append(recorded)

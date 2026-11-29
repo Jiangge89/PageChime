@@ -21,6 +21,9 @@
  *
  * The cron trigger (scheduled) deletes expired readings and runs the
  * improvement batches (src/improve.ts).
+ *   4. Optional: Sign in with Apple, the cloud bookshelf and deleting the
+ *      account (src/accountRoutes.ts): /v1/auth/*, /v1/account, /v1/shelves/*.
+ *      Session tokens of a signed-in device carry its account.
  *
  * Every AI call's token counts go to D1 (src/usage.ts), and a device that
  * has used DAILY_TOKEN_CAP tokens today gets 429 {code: "daily_limit"}.
@@ -31,6 +34,8 @@
  * returns a token without App Attest, since the simulator can't attest.
  */
 import { AttestationError, verifyAssertion, verifyAttestation, type AttestedKey } from "./appAttest";
+import { accountForDevice, handleAccountRequest } from "./accountRoutes";
+import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
 import { APPLE_APP_ATTEST_ROOT_PEM } from "./appleRoot";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
@@ -109,6 +114,14 @@ export interface Env extends ImproveEnv {
   ADMIN_TOKEN?: string;
   /** D1 database of post-reading improvement (src/improve.ts). Optional: without it nothing is improved. */
   IMPROVE?: ImproveDatabase;
+  /** D1 database of accounts and their shelves (src/accounts.ts). Optional: without it nobody can sign in. */
+  ACCOUNTS?: AccountDatabase;
+  /** Sign in with Apple private key (.p8 contents), for revoking access when an account is deleted. */
+  APPLE_SIGNIN_KEY?: string;
+  /** Key ID of APPLE_SIGNIN_KEY. */
+  APPLE_SIGNIN_KEY_ID?: string;
+  /** Apple Team ID; defaults to the prefix of APP_ID. */
+  APPLE_TEAM_ID?: string;
 }
 
 export interface RequestOptions {
@@ -292,6 +305,8 @@ export async function handleRequest(request: Request, env: Env, options: Request
   if (pathname.startsWith("/v1/improve/") || pathname === "/v1/admin/improve") {
     return serveImprove(request, env, pathname);
   }
+  const accountResponse = await handleAccountRequest(request, env, options);
+  if (accountResponse) return accountResponse;
 
   if (request.method === "GET" && (pathname === "/v1/library" || pathname.startsWith("/v1/sounds/"))) {
     const session = await sessionFrom(request, env);
@@ -360,7 +375,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
         throw e;
       }
       await env.DEVICE_KEYS.put(keyStoreKey(keyId), JSON.stringify(attested));
-      return json(await createSessionToken(env.TOKEN_SECRET, keyId));
+      return json(await createSessionToken(env.TOKEN_SECRET, keyId, undefined, await accountForDevice(env, keyId)));
     }
 
     case "/v1/assert": {
@@ -390,19 +405,20 @@ export async function handleRequest(request: Request, env: Env, options: Request
         throw e;
       }
       await env.DEVICE_KEYS.put(keyStoreKey(keyId), JSON.stringify({ ...key, counter }));
-      return json(await createSessionToken(env.TOKEN_SECRET, keyId));
+      return json(await createSessionToken(env.TOKEN_SECRET, keyId, undefined, await accountForDevice(env, keyId)));
     }
 
     case "/v1/dev-session": {
       if (env.ALLOW_DEV_SESSIONS !== "true") return error(404, "not found");
       if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
-      // A simulator may name itself, so its improved books stay its own
-      // across sessions, as an attested key does on a phone.
+      // The app may name a stable development device, so signing in
+      // survives a new session.
       const named = (await readJson(request))?.device;
-      const id = typeof named === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(named)
-        ? named
-        : toBase64Url(crypto.getRandomValues(new Uint8Array(9)));
-      return json(await createSessionToken(env.TOKEN_SECRET, `dev:${id}`));
+      const id =
+        typeof named === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(named)
+          ? named
+          : toBase64Url(crypto.getRandomValues(new Uint8Array(9)));
+      return json(await createSessionToken(env.TOKEN_SECRET, `dev:${id}`, undefined, await accountForDevice(env, `dev:${id}`)));
     }
 
     case "/v1/analyze": {

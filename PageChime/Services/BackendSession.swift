@@ -149,7 +149,7 @@ actor AppAttestSessionProvider: SessionProviding {
         if attest.isSupported {
             response = try await attestedSession()
         } else if allowDevSessions {
-            response = try await expect(200, from: http.post("/v1/dev-session", body: ["device": devDevice]))
+            response = try await expect(200, from: http.post("/v1/dev-session", body: ["device": devDevice()]))
         } else {
             throw BackendError.attestationUnsupported
         }
@@ -199,6 +199,17 @@ actor AppAttestSessionProvider: SessionProviding {
         ]))
     }
 
+    /// A stable name for this simulator, so a development server keeps it
+    /// signed in to its account across sessions.
+    private func devDevice() -> String {
+        if let id = defaults.string(forKey: Self.devDeviceDefaultsKey) { return id }
+        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defaults.set(id, forKey: Self.devDeviceDefaultsKey)
+        return id
+    }
+
+    static let devDeviceDefaultsKey = "devSessionDevice"
+
     private func fetchChallenge() async throws -> String {
         let response = try await expect(200, from: http.post("/v1/challenge"))
         guard let challenge = response["challenge"] as? String else { throw BackendError.invalidResponse }
@@ -208,17 +219,6 @@ actor AppAttestSessionProvider: SessionProviding {
     private func expect(_ status: Int, from result: (Int, [String: Any])) throws -> [String: Any] {
         guard result.0 == status else { throw BackendError.http(result.0) }
         return result.1
-    }
-
-    /// A local development server's name for this simulator, the same in
-    /// every session (as an attested key is on a phone), so its improved
-    /// books stay its own.
-    private var devDevice: String {
-        let key = "devSessionDevice"
-        if let id = defaults.string(forKey: key) { return id }
-        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        defaults.set(id, forKey: key)
-        return id
     }
 
     static func hash(_ challenge: String) -> Data {
