@@ -292,17 +292,19 @@ final class FamilyTests: XCTestCase {
 
     func testMembersWithoutANameAreNumbered() throws {
         let family = try XCTUnwrap(Family.decode(familyJSON(others: 2)))
-        let copy = Copy(chinese: true)
-        XCTAssertEqual(family.members.map { familyLabel($0, copy: copy) }, ["Alex", "家人 2", "家人 3"])
+        // The UI language follows the phone (stage J), so expect whichever the tests run in.
+        let copy = Copy()
+        XCTAssertEqual(family.members.map { familyLabel($0, copy: copy) },
+                       ["Alex", copy("Family member 2", "家人 2"), copy("Family member 3", "家人 3")])
         XCTAssertEqual(family.heir?.number, 2)
-        XCTAssertTrue(familyDeletionNote(family, copy: copy).contains("家人 2"))
+        XCTAssertTrue(familyDeletionNote(family, copy: copy).contains(copy("Family member 2", "家人 2")))
 
         let alone = try XCTUnwrap(Family.decode(familyJSON(others: 0)))
         XCTAssertNil(alone.heir)
-        XCTAssertTrue(familyDeletionNote(alone, copy: copy).contains("一起删除"))
+        XCTAssertTrue(familyDeletionNote(alone, copy: copy).contains(copy("deleted too", "一起删除")))
 
         let member = try XCTUnwrap(Family.decode(familyJSON(role: "member")))
-        XCTAssertTrue(familyDeletionNote(member, copy: copy).contains("离开家庭"))
+        XCTAssertTrue(familyDeletionNote(member, copy: copy).contains(copy("You leave the family", "你会离开家庭")))
         XCTAssertNil(try Family.decode(NSNull()))
     }
 
