@@ -243,7 +243,12 @@ struct HomeView: View {
 
     private func shelfLine(_ book: StoredBook) -> (text: String, gold: Bool) {
         if book.isCoverOnly { return (copy("Cover only", "只拍了封面"), true) }
-        return (copy("\(book.pages.count) pages", "\(book.pages.count) 页"), false)
+        let pages = copy("\(book.pages.count) pages", "\(book.pages.count) 页")
+        // Improved from readings (BookImprover).
+        if let version = book.planVersion, version > 1 {
+            return (pages + " · " + copy("v\(version)", "第 \(version) 版"), true)
+        }
+        return (pages, false)
     }
 
     private func shelfBook(_ book: StoredBook) -> some View {

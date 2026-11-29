@@ -247,7 +247,7 @@ export function openAIRequest(
   };
 }
 
-interface OpenAIReply {
+export interface OpenAIReply {
   // Chat Completions
   choices?: { message?: { content?: string } }[];
   // Responses
@@ -262,7 +262,7 @@ interface OpenAIReply {
   };
 }
 
-function replyText(json: OpenAIReply): string | undefined {
+export function replyText(json: OpenAIReply): string | undefined {
   const chat = json.choices?.[0]?.message?.content;
   if (typeof chat === "string") return chat;
   for (const item of json.output ?? []) {
@@ -271,6 +271,17 @@ function replyText(json: OpenAIReply): string | undefined {
     if (typeof text === "string") return text;
   }
   return undefined;
+}
+
+/** Token counts of a reply from either API. */
+export function replyUsage(json: OpenAIReply): TokenUsage | null {
+  const u = json.usage;
+  if (!u) return null;
+  return {
+    prompt: u.prompt_tokens ?? u.input_tokens ?? 0,
+    cached: u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? 0,
+    output: u.completion_tokens ?? u.output_tokens ?? 0,
+  };
 }
 
 /** One JSON-mode completion; returns the message content. */
@@ -305,12 +316,10 @@ export async function completeJSON(
   const json = (await response.json()) as OpenAIReply;
   // Token counts only, never text: what each call costs, and whether the
   // system prompt is being served from OpenAI's prompt cache.
-  if (json.usage) {
-    const u = json.usage;
-    const prompt = u.prompt_tokens ?? u.input_tokens ?? 0;
-    const cached = u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? 0;
-    const output = u.completion_tokens ?? u.output_tokens ?? 0;
-    options.onUsage?.({ prompt, cached, output }, options.model);
+  const usage = replyUsage(json);
+  if (usage) {
+    const { prompt, cached, output } = usage;
+    options.onUsage?.(usage, options.model);
     console.log(`${options.label} tokens: prompt=${prompt} cached=${cached} output=${output}`);
   }
   const content = replyText(json);

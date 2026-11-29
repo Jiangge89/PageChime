@@ -10,6 +10,9 @@ struct BookReadyView: View {
     var understandingBook = false
     var downloads: BookDownloads?
     var isbn: String?
+    /// "Better with every reading": the book's plan version, what the last
+    /// improvement changed, and whether one is on its way (BookImprover).
+    var improvement: StoredBook?
     let onBack: () -> Void
     let onAddPages: () -> Void
     let onRetake: (Int) -> Void
@@ -99,6 +102,12 @@ struct BookReadyView: View {
                     .foregroundStyle(Theme.muted)
                     .accessibilityIdentifier("bookISBN")
             }
+            if let line = improvementLine {
+                Label(line, systemImage: "sparkles")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.gold)
+                    .accessibilityIdentifier("bookVersion")
+            }
             if attentionCount > 0 {
                 Text(copy("\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it.",
                           "有 \(attentionCount) 页需要看一下，见下方。点一页可以重拍。"))
@@ -117,6 +126,20 @@ struct BookReadyView: View {
         guard p.total > 0 else { return 0 }
         let downloaded = p.downloads.map { $0.total == 0 ? 1 : Double($0.ready) / Double($0.total) } ?? 1
         return (Double(p.read) / Double(p.total)) * 0.3 + (Double(p.settled) / Double(p.total)) * 0.5 + downloaded * 0.2
+    }
+
+    private var improvementLine: String? {
+        guard let book = improvement else { return nil }
+        let version = book.planVersion ?? 1
+        if book.awaitingImprovement == true {
+            return copy("Being improved from your last readings: ready next time you open it.", "正在根据最近的朗读改进，下次打开就能用")
+        }
+        guard version > 1 else { return nil }
+        if let c = book.improvementChanges, c.added + c.removed > 0 {
+            return copy("Version \(version): improved from your readings, \(c.added) sounds added, \(c.removed) taken out",
+                        "第 \(version) 版：根据朗读改进，新增 \(c.added) 个音效，去掉 \(c.removed) 个")
+        }
+        return copy("Version \(version): improved from your readings", "第 \(version) 版：根据朗读改进")
     }
 
     private var summaryText: String {

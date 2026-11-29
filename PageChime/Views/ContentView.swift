@@ -4,6 +4,9 @@ import SwiftUI
 /// The reading flow: home → book photographed → reading → the end.
 struct ContentView: View {
     @StateObject private var viewModel = ReadingSessionViewModel.forLaunch()
+    /// Post-reading improvement (sends readings when needed, brings back better plans).
+    @StateObject private var improver = BookImprover.shared
+    @State private var showImprovement = false
     @State private var screen: Screen = .home
     @State private var showSettings = false
     @State private var showScanner = false
@@ -56,6 +59,22 @@ struct ContentView: View {
                 replayingOnboarding = true
             }
         }
+        .sheet(isPresented: $showImprovement) {
+            ImprovementSheet(copy: copy, settings: improver.settings) { enable, retention, share in
+                improver.answer(enable: enable, retention: retention, share: share)
+                showImprovement = false
+            }
+        }
+        .task {
+            // Readings left from before (the app closed on the summary
+            // page, or offline), and plans improved since the last launch.
+            await improver.processPending()
+            if await improver.refreshAll() { viewModel.reloadShelf() }
+        }
+        .onChange(of: screen) { _, now in
+            guard now == .home else { return }
+            Task { if await improver.refreshAll() { viewModel.reloadShelf() } }
+        }
         .sheet(isPresented: $showModes, onDismiss: startPickedMode) {
             ModesView(
                 copy: copy,
@@ -97,7 +116,7 @@ struct ContentView: View {
                     cover: viewModel.coverImage,
                     onOpenBook: openStoredBook,
                     onRenameBook: viewModel.renameBook,
-                    onDeleteBook: viewModel.deleteBook,
+                    onDeleteBook: deleteBook,
                     onCoverOnly: { scan(.cover) },
                     onCompareModes: { showModes = true }
                 )
@@ -110,6 +129,7 @@ struct ContentView: View {
                     understandingBook: viewModel.isUnderstandingBook,
                     downloads: viewModel.bookDownloads,
                     isbn: viewModel.bookISBN,
+                    improvement: viewModel.shelf.first { $0.id == viewModel.openBookID },
                     onBack: backFromBook,
                     onAddPages: { scan(.morePages) },
                     onRetake: { scan(.retake(page: $0)) },
@@ -168,7 +188,10 @@ struct ContentView: View {
                     record: viewModel.lastRecord,
                     onDone: finishStory,
                     onRate: viewModel.rate,
-                    onPhotographCover: viewModel.canScanPages ? photographCoverAfterReading : nil
+                    onPhotographCover: viewModel.canScanPages ? photographCoverAfterReading : nil,
+                    onAskImprovement: improver.shouldAsk(after: viewModel.lastRecord) ? { showImprovement = true } : nil,
+                    improvementOn: improver.settings.enabled && viewModel.lastRecord?.bookID != nil
+                        && viewModel.lastRecord?.mode != .noBook
                 )
                 .transition(.opacity)
             }
@@ -221,6 +244,13 @@ struct ContentView: View {
         viewModel.openStoredBook(id)
         // A book known only by its cover opens on its guessed sounds.
         screen = viewModel.coverState != nil ? .cover : .book
+        // A better plan may be waiting on the server.
+        Task {
+            guard await improver.refresh(id) else { return }
+            viewModel.reloadShelf(reopening: id)
+            // Known only by its cover until now: it has pages.
+            if screen == .cover, viewModel.openBookID == id, viewModel.coverState == nil { screen = .book }
+        }
     }
 
     private func startPickedMode() {
@@ -260,9 +290,21 @@ struct ContentView: View {
         screen = .home
     }
 
+    private func deleteBook(_ id: UUID) {
+        let book = viewModel.shelf.first { $0.id == id }
+        improver.bookDeleted(id, wasSent: book?.awaitingImprovement != nil || book?.planVersion != nil)
+        viewModel.deleteBook(id)
+    }
+
     private func finishStory() {
         viewModel.resetStory()
         screen = .home
+        // The reading is saved with its rating: send it if it calls for it.
+        Task {
+            await improver.processPending()
+            // A book sent off says so on its page.
+            viewModel.reloadShelf()
+        }
     }
 }
 

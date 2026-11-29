@@ -13,6 +13,14 @@
  *      POST /v1/books/<isbn>/pages (Bearer) → analyze a page and add it to the shared plan
  *      GET  /v1/library (Bearer)     → cloud sound library manifest
  *      GET  /v1/sounds/<file> (Bearer) → audio file from the library
+ *      POST /v1/improve/check (Bearer)  → should this book be improved now? (counts only; src/improve.ts)
+ *      POST /v1/improve/upload (Bearer) → readings and the book, kept for the chosen retention
+ *      GET  /v1/improve/books/<id> (Bearer) → the book's improved plan and its version
+ *      DELETE /v1/improve/books/<id> (Bearer) → forget the book
+ *      POST /v1/improve/retention, /v1/improve/forget (Bearer) → change retention, delete uploads
+ *
+ * The cron trigger (scheduled) deletes expired readings and runs the
+ * improvement batches (src/improve.ts).
  *
  * Every AI call's token counts go to D1 (src/usage.ts), and a device that
  * has used DAILY_TOKEN_CAP tokens today gets 429 {code: "daily_limit"}.
@@ -29,6 +37,24 @@ import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encodi
 import { recordGaps, type GapDatabase, type SoundGap } from "./gaps";
 import { overviewWithOpenAI, parseCoverRequest, parseOverviewRequest, predictFromCoverWithOpenAI } from "./book";
 import { analyzePageWithOpenAI, parsePageRequest, type PageRequest } from "./page";
+import {
+  changeRetention,
+  checkBook,
+  deleteBook,
+  forgetUploads,
+  improveConfig,
+  improveReport,
+  loadPlan,
+  MAX_UPLOAD_BYTES,
+  ownerOf,
+  parseCheck,
+  parseRetention,
+  parseUpload,
+  runImprovements,
+  storeUpload,
+  type ImproveDatabase,
+  type ImproveEnv,
+} from "./improve";
 import { isValidISBN, loadSharedBook, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectStore } from "./library";
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
@@ -53,7 +79,7 @@ export interface KeyStore {
   put(key: string, value: string): Promise<void>;
 }
 
-export interface Env {
+export interface Env extends ImproveEnv {
   OPENAI_API_KEY: string;
   TOKEN_SECRET: string;
   /** "<Team ID>.<bundle ID>" — App Attest keys are bound to it. */
@@ -81,6 +107,8 @@ export interface Env {
   DAILY_TOKEN_CAP?: string;
   /** Opens the cost dashboard. Without it the dashboard doesn't exist. */
   ADMIN_TOKEN?: string;
+  /** D1 database of post-reading improvement (src/improve.ts). Optional: without it nothing is improved. */
+  IMPROVE?: ImproveDatabase;
 }
 
 export interface RequestOptions {
@@ -261,6 +289,10 @@ export async function handleRequest(request: Request, env: Env, options: Request
     return serveUsage(request, env, pathname === "/admin/usage");
   }
 
+  if (pathname.startsWith("/v1/improve/") || pathname === "/v1/admin/improve") {
+    return serveImprove(request, env, pathname);
+  }
+
   if (request.method === "GET" && (pathname === "/v1/library" || pathname.startsWith("/v1/sounds/"))) {
     const session = await sessionFrom(request, env);
     if (!session) return error(401, "session invalid or expired");
@@ -364,7 +396,12 @@ export async function handleRequest(request: Request, env: Env, options: Request
     case "/v1/dev-session": {
       if (env.ALLOW_DEV_SESSIONS !== "true") return error(404, "not found");
       if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
-      const id = toBase64Url(crypto.getRandomValues(new Uint8Array(9)));
+      // A simulator may name itself, so its improved books stay its own
+      // across sessions, as an attested key does on a phone.
+      const named = (await readJson(request))?.device;
+      const id = typeof named === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(named)
+        ? named
+        : toBase64Url(crypto.getRandomValues(new Uint8Array(9)));
       return json(await createSessionToken(env.TOKEN_SECRET, `dev:${id}`));
     }
 
@@ -542,6 +579,75 @@ export async function handleRequest(request: Request, env: Env, options: Request
   }
 }
 
+/** Post-reading improvement: /v1/improve/... (src/improve.ts). */
+async function serveImprove(request: Request, env: Env, pathname: string): Promise<Response> {
+  if (pathname === "/v1/admin/improve") {
+    if (request.method !== "GET" || !env.ADMIN_TOKEN) return error(404, "not found");
+    if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
+    if (!isAdmin(request, env)) return error(401, "admin token required");
+    if (!env.IMPROVE) return error(404, "no improvement database");
+    const requested = Number(new URL(request.url).searchParams.get("days") ?? 30);
+    const days = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 90) : 30;
+    return json(await improveReport(env.IMPROVE, improveConfig(env), days));
+  }
+  const session = await sessionFrom(request, env);
+  if (!session) return error(401, "session invalid or expired");
+  if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
+  if (!env.IMPROVE) return error(404, "not found");
+  const db = env.IMPROVE;
+  const owner = await ownerOf(session.sub);
+  const config = improveConfig(env);
+
+  const bookPath = pathname.match(/^\/v1\/improve\/books\/([0-9A-Fa-f-]{36})$/);
+  if (bookPath) {
+    if (request.method === "GET") {
+      const plan = await loadPlan(db, owner, bookPath[1]);
+      return plan ? json(plan) : error(404, "not found");
+    }
+    if (request.method === "DELETE") return json({ deleted: await deleteBook(db, owner, bookPath[1]) });
+    return error(404, "not found");
+  }
+  if (request.method !== "POST") return error(404, "not found");
+
+  switch (pathname) {
+    case "/v1/improve/check": {
+      const check = parseCheck(await readJson(request));
+      if (!check) return error(400, "a book and readings with their counts are required");
+      return json(await checkBook(db, owner, check, config));
+    }
+    case "/v1/improve/upload": {
+      const upload = parseUpload(await readJson(request, MAX_UPLOAD_BYTES));
+      if (!upload) return error(400, "a book, readings and a retention are required");
+      return json(await storeUpload(db, owner, upload, config));
+    }
+    case "/v1/improve/retention": {
+      const retention = parseRetention((await readJson(request))?.retention);
+      if (!retention) return error(400, "retention must be 7d, 30d or forever");
+      return json({ updated: await changeRetention(db, owner, retention) });
+    }
+    case "/v1/improve/forget": {
+      return json({ deleted: await forgetUploads(db, owner) });
+    }
+    default:
+      return error(404, "not found");
+  }
+}
+
+/** The cron trigger: post-reading improvement in the background. */
+export async function handleScheduled(env: Env, now = new Date()) {
+  if (!env.IMPROVE || !env.OPENAI_API_KEY) return null;
+  const result = await runImprovements(env.IMPROVE, {
+    apiKey: env.OPENAI_API_KEY,
+    model: bookModel(env),
+    catalog: await currentCatalog(env),
+    usage: env.USAGE,
+    books: env.BOOKS,
+    now,
+  });
+  console.log(`improve: expired=${result.expired} done=${result.done} failed=${result.failed} submitted=${result.submitted ?? "-"}`);
+  return result;
+}
+
 function bookLanguage(value: unknown): BookLanguage | null {
   return value === "en" || value === "zh" ? value : null;
 }
@@ -565,5 +671,11 @@ export default {
       console.error("unhandled error", e instanceof Error ? e.message : e);
       return error(500, "internal error");
     }
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      handleScheduled(env).catch((e) => console.error("scheduled improvement failed", e instanceof Error ? e.message : e)),
+    );
   },
 };

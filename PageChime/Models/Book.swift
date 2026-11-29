@@ -159,6 +159,13 @@ struct StoredBook: Codable, Identifiable, Equatable {
     var coverGuess: CoverGuess?
     /// Sounds the parent said were wrong in this book, and what plays instead.
     var feedback: [SoundFeedback]?
+    /// The sound plan's version: 1 as photographed, one more after each
+    /// improvement from readings (`BookImprover`). Nil is 1.
+    var planVersion: Int?
+    /// Readings were sent to improve it, and the new plan isn't here yet.
+    var awaitingImprovement: Bool?
+    /// What the last improvement changed.
+    var improvementChanges: PlanChanges?
 
     var lastUsed: Date { lastReadAt ?? createdAt }
 
