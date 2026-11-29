@@ -183,6 +183,10 @@ extension SettingsView {
                 ))
                 .tint(Theme.gold)
                 .accessibilityIdentifier("improveShareSetting")
+                Text(sharingNote)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("improveShareNote")
             }
             Button(copy("Delete uploaded readings", "删除已上传的朗读记录"), role: .destructive) {
                 confirmingForget = true
@@ -213,6 +217,22 @@ extension SettingsView {
             Text(copy("Books waiting to be improved won't be. Improved sound plans stay: they have no words in them.",
                       "还没改进完的书不会再改进。已经改进好的音效方案会保留，里面没有文字。"))
         }
+    }
+}
+
+extension SettingsView {
+    /// What the sharing switch does, and the thanks for what was shared.
+    var sharingNote: String {
+        let shared = viewModel.shelf.filter { ($0.sharedImprovements?.accepted ?? 0) > 0 }.count
+        let thanks = shared > 0
+            ? copy(" Your improvements are in the shared plans of \(shared) \(shared == 1 ? "book" : "books"). Thank you!",
+                   "你的改进已经用进了 \(shared) 本书的共享方案，谢谢！")
+            : ""
+        return improver.settings.share
+            ? copy("A change goes into a book's shared plan once another family makes the same one, or when you marked that sound wrong yourself.",
+                   "其他家庭也做了同样的修改，或者是你自己点了「这个不对」的地方，才会改进这本书的共享方案。") + thanks
+            : copy("Off: from now on your improvements stay yours. Ones already in shared plans stay there; they have no words in them.",
+                   "已关闭：之后的改进只给你自己用。已经用进共享方案的改进会保留，里面没有文字。") + thanks
     }
 }
 

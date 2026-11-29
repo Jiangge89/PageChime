@@ -166,6 +166,9 @@ struct StoredBook: Codable, Identifiable, Equatable {
     var awaitingImprovement: Bool?
     /// What the last improvement changed.
     var improvementChanges: PlanChanges?
+    /// Other families' improvements to the book's shared plan (by ISBN), and
+    /// this family's part in them (SharedImprovements.swift).
+    var sharedImprovements: SharedImprovements?
 
     var lastUsed: Date { lastReadAt ?? createdAt }
 

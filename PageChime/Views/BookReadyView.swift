@@ -13,6 +13,8 @@ struct BookReadyView: View {
     /// "Better with every reading": the book's plan version, what the last
     /// improvement changed, and whether one is on its way (BookImprover).
     var improvement: StoredBook?
+    /// The family shares its improvements (Settings), for the thanks below.
+    var sharingImprovements = true
     let onBack: () -> Void
     let onAddPages: () -> Void
     let onRetake: (Int) -> Void
@@ -108,6 +110,18 @@ struct BookReadyView: View {
                     .foregroundStyle(Theme.gold)
                     .accessibilityIdentifier("bookVersion")
             }
+            if let line = creditsLine {
+                Label(line, systemImage: "person.2.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.gold)
+                    .accessibilityIdentifier("bookCredits")
+            }
+            if let line = mySharingLine {
+                Label(line, systemImage: "heart.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("bookMySharing")
+            }
             if attentionCount > 0 {
                 Text(copy("\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it.",
                           "有 \(attentionCount) 页需要看一下，见下方。点一页可以重拍。"))
@@ -140,6 +154,33 @@ struct BookReadyView: View {
                         "第 \(version) 版：根据朗读改进，新增 \(c.added) 个音效，去掉 \(c.removed) 个")
         }
         return copy("Version \(version): improved from your readings", "第 \(version) 版：根据朗读改进")
+    }
+
+    /// Thanks to the families who improved the shared plan (anonymous).
+    private var creditsLine: String? {
+        guard let shared = improvement?.sharedImprovements, shared.families > 0 else { return nil }
+        let n = shared.families
+        let thanks = copy("\(n) \(n == 1 ? "family" : "families") helped make this book better", "\(n) 个家庭帮这本书变得更好")
+        guard shared.version > 1 else { return thanks }
+        return copy("Shared plan v\(shared.version): ", "共享方案第 \(shared.version) 版：") + thanks
+    }
+
+    /// Whether this family's own improvements were shared.
+    private var mySharingLine: String? {
+        guard let book = improvement, book.isbn != nil else { return nil }
+        let shared = book.sharedImprovements
+        if let accepted = shared?.accepted, accepted > 0 {
+            return copy("Your improvements were shared with other families (\(accepted) \(accepted == 1 ? "change" : "changes")). Thank you!",
+                        "你的改进已分享给其他家庭（采用了 \(accepted) 处），谢谢！")
+        }
+        if sharingImprovements, let pending = shared?.pending, pending > 0 {
+            return copy("Your improvement goes into the shared plan once another family makes the same change.",
+                        "你的改进已提交分享：另一个家庭也这么改时，就会用进共享方案")
+        }
+        if !sharingImprovements, (book.planVersion ?? 1) > 1 {
+            return copy("Sharing is off: this book's improvements stay yours.", "分享已关闭：这本书的改进只给你自己用")
+        }
+        return nil
     }
 
     private var summaryText: String {

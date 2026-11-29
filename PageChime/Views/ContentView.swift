@@ -130,6 +130,7 @@ struct ContentView: View {
                     downloads: viewModel.bookDownloads,
                     isbn: viewModel.bookISBN,
                     improvement: viewModel.shelf.first { $0.id == viewModel.openBookID },
+                    sharingImprovements: improver.settings.enabled && improver.settings.share,
                     onBack: backFromBook,
                     onAddPages: { scan(.morePages) },
                     onRetake: { scan(.retake(page: $0)) },

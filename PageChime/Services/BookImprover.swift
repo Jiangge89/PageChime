@@ -167,6 +167,16 @@ protocol ImprovementClient {
     func deleteBook(_ bookID: UUID) async throws
     func changeRetention(_ retention: ImprovementSettings.Retention) async throws
     func forgetUploads() async throws
+    /// The book's shared plan with other families' edits since `since`, and
+    /// the credits (SharedImprovements.swift). Nil if nobody shared it.
+    func sharedPlan(isbn: String, language: ReadingLanguage, since: Int) async throws -> SharedBookPlan?
+    /// The sharing switch: off withdraws this phone's votes not yet accepted.
+    func setSharing(_ share: Bool) async throws
+}
+
+extension ImprovementClient {
+    func sharedPlan(isbn: String, language: ReadingLanguage, since: Int) async throws -> SharedBookPlan? { nil }
+    func setSharing(_ share: Bool) async throws {}
 }
 
 /// What's uploaded: the book's pages and plan, and each reading as recorded.
@@ -271,6 +281,21 @@ struct BackendImprovementClient: ImprovementClient {
         let (status, _) = try await backend.authorized { try await backend.api.post("/v1/improve/forget", bearer: $0) }
         guard status == 200 || status == 404 else { throw BackendError.http(status) }
     }
+
+    func sharedPlan(isbn: String, language: ReadingLanguage, since: Int) async throws -> SharedBookPlan? {
+        guard ISBN.isValid(isbn) else { return nil }
+        let (status, result) = try await backend.authorized {
+            try await backend.api.get("/v1/books/\(isbn)?language=\(language.rawValue)&since=\(since)", bearer: $0)
+        }
+        if status == 404 { return nil }
+        guard status == 200 else { throw BackendError.http(status) }
+        return try JSONDecoder().decode(SharedBookPlan.self, from: result.data)
+    }
+
+    func setSharing(_ share: Bool) async throws {
+        let (status, _) = try await backend.authorized { try await backend.api.post("/v1/improve/share", body: ["share": share], bearer: $0) }
+        guard status == 200 || status == 404 else { throw BackendError.http(status) }
+    }
 }
 
 extension BackendHTTP {
@@ -332,6 +357,7 @@ final class BookImprover: ObservableObject {
     func answer(enable: Bool, retention: ImprovementSettings.Retention, share: Bool) {
         var changed = settings
         changed.asked = true
+        let sharingChanged = changed.share != share
         changed.share = share
         let retentionChanged = changed.retention != retention
         changed.retention = retention
@@ -340,6 +366,27 @@ final class BookImprover: ObservableObject {
         update(changed)
         if retentionChanged, let client {
             Task { try? await client.changeRetention(retention) }
+        }
+        // Off: improvements still waiting aren't shared, and votes not yet
+        // accepted are withdrawn. On: improvements still waiting are.
+        if sharingChanged {
+            defaults.set(true, forKey: Self.sharingUnsentKey)
+            Task { await sendSharing() }
+        }
+    }
+
+    /// The sharing switch changed and the server doesn't know yet (offline).
+    static let sharingUnsentKey = "improvementSharingUnsent"
+
+    /// Tells the server the sharing switch; tried again after the next
+    /// reading or launch if it can't be reached.
+    func sendSharing() async {
+        guard let client, defaults.bool(forKey: Self.sharingUnsentKey) else { return }
+        do {
+            try await client.setSharing(settings.share)
+            defaults.removeObject(forKey: Self.sharingUnsentKey)
+        } catch {
+            print("BookImprover: sharing switch not sent: \(error)")
         }
     }
 
@@ -365,6 +412,7 @@ final class BookImprover: ObservableObject {
     /// says it needs improving. Nothing else leaves the phone.
     @discardableResult
     func processPending() async -> [UUID: UploadOutcome] {
+        await sendSharing()
         guard let client, settings.enabled, !processing else { return [:] }
         processing = true
         defer { processing = false }
@@ -401,10 +449,32 @@ final class BookImprover: ObservableObject {
         return outcomes
     }
 
-    /// Fetches the book's improved plan if one is due; true when the book
-    /// on the shelf changed.
+    /// When the book opens: its own improved plan if one is due, then other
+    /// families' improvements to its shared plan; true when the book on the
+    /// shelf changed. (The open book is reloaded only if it isn't being read.)
     @discardableResult
     func refresh(_ bookID: UUID) async -> Bool {
+        let own = await refreshOwn(bookID)
+        let shared = await refreshShared(bookID)
+        return own || shared
+    }
+
+    /// Other families' edits to the book's shared plan since this book last
+    /// caught up, and the credits. Only for a book with a barcode.
+    @discardableResult
+    func refreshShared(_ bookID: UUID) async -> Bool {
+        guard let client, let book = books.book(bookID), let isbn = book.isbn else { return false }
+        guard let plan = try? await client.sharedPlan(isbn: isbn, language: book.language, since: book.sharedImprovements?.version ?? 0),
+              let latest = books.book(bookID) else { return false }
+        let updated = plan.applyChanges(to: latest, catalog: catalog)
+        guard updated != latest else { return false }
+        books.save(updated)
+        return true
+    }
+
+    /// The book's own improved plan, if one is due.
+    @discardableResult
+    func refreshOwn(_ bookID: UUID) async -> Bool {
         guard let client, let book = books.book(bookID), book.awaitingImprovement == true else { return false }
         guard let plan = try? await client.plan(of: bookID), plan.version > (book.planVersion ?? 1) else { return false }
         // The book may have changed while waiting (retaken pages).
@@ -418,7 +488,7 @@ final class BookImprover: ObservableObject {
     func refreshAll() async -> Bool {
         var changed = false
         for book in books.all() where book.awaitingImprovement == true {
-            if await refresh(book.id) { changed = true }
+            if await refreshOwn(book.id) { changed = true }
         }
         return changed
     }
