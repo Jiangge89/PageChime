@@ -20,18 +20,42 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(format: format, 3), "第 3 頁")
     }
 
-    /// Chinese has no plural, so it leaves out the English "pages"/"sounds"
-    /// arguments and numbers the ones it keeps.
-    func testChineseCanLeaveOutTheEnglishPluralWords() throws {
-        let format = try bundle("zh-Hans").localizedString(forKey: "%lld %@ ready · %lld %@", value: nil, table: nil)
-        XCTAssertEqual(format, "%1$lld 页已就绪 · 共 %3$lld 个音效")
-        XCTAssertEqual(String(format: format, 12, "pages", 30, "sounds"), "12 页已就绪 · 共 30 个音效")
+    /// Plural words come from the catalog's plural variations, so each
+    /// language says "1 minute" its own way, and Chinese has a single form.
+    func testPluralsInEachLanguage() throws {
+        func say(_ key: String, _ count: Int, in localization: String) throws -> String {
+            let format = try bundle(localization).localizedString(forKey: key, value: nil, table: nil)
+            return String.localizedStringWithFormat(format, count)
+        }
+        XCTAssertEqual(try say("%lld minutes", 1, in: "en"), "1 minute")
+        XCTAssertEqual(try say("%lld minutes", 5, in: "en"), "5 minutes")
+        XCTAssertEqual(try say("%lld minutes", 5, in: "zh-Hans"), "5 分钟")
+        XCTAssertEqual(try say("%lld minutes", 1, in: "es"), "1 minuto")
+        XCTAssertEqual(try say("%lld minutes", 5, in: "de"), "5 Minuten")
+        XCTAssertEqual(try say("%lld books", 3, in: "zh-Hant"), "3 本書")
+        XCTAssertEqual(try say("%lld stars", 1, in: "fr"), "1 étoile")
+        XCTAssertEqual(try say("%lld pages ready", 12, in: "zh-Hans"), "12 页已就绪")
+        XCTAssertEqual(try say("%lld sounds", 30, in: "zh-Hans"), "共 30 个音效")
         let reversed = try bundle("zh-Hant").localizedString(forKey: "%lld of %lld sounds on this page", value: nil, table: nil)
         XCTAssertEqual(String(format: reversed, 2, 5), "這一頁 5 個音效，已響 2 個")
+        let japanese = try bundle("ja").localizedString(forKey: "%lld of %lld sounds on this page", value: nil, table: nil)
+        XCTAssertEqual(String(format: japanese, 2, 5), "このページの効果音 5個中 2個")
+    }
+
+    /// Stage K: machine translations, to be reviewed by native speakers.
+    func testTheAppIsTranslatedIntoTheNewReadingLanguages() throws {
+        let settings = ["es": "Ajustes", "fr": "Réglages", "de": "Einstellungen", "ja": "設定", "ko": "설정", "pt": "Ajustes"]
+        for (localization, expected) in settings {
+            XCTAssertEqual(try bundle(localization).localizedString(forKey: "Settings", value: nil, table: nil), expected, localization)
+        }
+        let format = try bundle("ko").localizedString(forKey: "Least effective in %@: no keyword list yet, so most sounds wait for AI and come late", value: nil, table: nil)
+        XCTAssertEqual(String(format: format, "한국어"), "한국어에서는 효과가 가장 낮아요: 아직 키워드 목록이 없어서 대부분의 소리가 AI를 기다려 늦게 나요")
+        XCTAssertEqual(try bundle("de").localizedString(forKey: "Dog bark", value: nil, table: nil), "Hundebellen")
     }
 
     func testCopyNotYetInTheCatalogFollowsTheAppLanguage() {
         XCTAssertEqual(Copy.language(for: "en"), .english)
+        // Languages with the whole UI in the catalog fall back to English for the rest.
         XCTAssertEqual(Copy.language(for: "de"), .english)
         XCTAssertEqual(Copy.language(for: "zh-Hans"), .simplifiedChinese)
         XCTAssertEqual(Copy.language(for: "zh-Hant"), .traditionalChinese)

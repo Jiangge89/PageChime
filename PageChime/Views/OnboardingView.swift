@@ -301,7 +301,7 @@ struct OnboardingView: View {
                 tip("book.pages", String(localized: "Photograph the book first"),
                     String(localized: "Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light."))
                 tip("globe", String(localized: "Match the book's language"),
-                    String(localized: "English, 简体中文, 繁體中文 or 粵語, switched at the top of the home screen."))
+                    String(localized: "\(ReadingLanguage.allCases.map(\.displayName).formatted(.list(type: .or))), switched at the top of the home screen."))
                 tip("moon", String(localized: "Read the way you always do"),
                     String(localized: "No need to slow down. The screen dims itself so it won't light up the room."))
             }
@@ -341,7 +341,8 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.gold)
                 .frame(width: 24)
             HStack(spacing: 4) {
-                Text(copy(part.name, part.nameChinese))
+                // Keys added to the catalog by hand ("Dog bark", "Thunder", "Rain").
+                Text(String(localized: String.LocalizationValue(part.name)))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.text)
                 if part.isBackground {
@@ -480,6 +481,42 @@ struct DemoSentence {
                 Piece(text: "隻狗仔汪汪聲", soundID: "dog_bark"), Piece(text: "，"),
                 Piece(text: "天上面行雷", soundID: "thunder"), Piece(text: "，跟住"),
                 Piece(text: "落起雨嚟", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .spanish:
+            return DemoSentence(pieces: [
+                Piece(text: "El perro ladró", soundID: "dog_bark"), Piece(text: ", luego "),
+                Piece(text: "sonó un trueno", soundID: "thunder"), Piece(text: " y "),
+                Piece(text: "empezó a llover", soundID: "rain_light"), Piece(text: "."),
+            ], parts: parts)
+        case .french:
+            return DemoSentence(pieces: [
+                Piece(text: "Le chien aboya", soundID: "dog_bark"), Piece(text: ", puis "),
+                Piece(text: "le tonnerre gronda", soundID: "thunder"), Piece(text: " et "),
+                Piece(text: "la pluie se mit à tomber", soundID: "rain_light"), Piece(text: "."),
+            ], parts: parts)
+        case .german:
+            return DemoSentence(pieces: [
+                Piece(text: "Der Hund bellte", soundID: "dog_bark"), Piece(text: ", dann "),
+                Piece(text: "grollte der Donner", soundID: "thunder"), Piece(text: " und "),
+                Piece(text: "es fing an zu regnen", soundID: "rain_light"), Piece(text: "."),
+            ], parts: parts)
+        case .japanese:
+            return DemoSentence(pieces: [
+                Piece(text: "犬がワンワンほえて", soundID: "dog_bark"), Piece(text: "、"),
+                Piece(text: "雷がゴロゴロ鳴って", soundID: "thunder"), Piece(text: "、"),
+                Piece(text: "雨が降ってきました", soundID: "rain_light"), Piece(text: "。"),
+            ], parts: parts)
+        case .korean:
+            return DemoSentence(pieces: [
+                Piece(text: "강아지가 멍멍 짖고", soundID: "dog_bark"), Piece(text: ", "),
+                Piece(text: "천둥이 우르릉 치더니", soundID: "thunder"), Piece(text: ", "),
+                Piece(text: "비가 내리기 시작했어요", soundID: "rain_light"), Piece(text: "."),
+            ], parts: parts)
+        case .portuguese:
+            return DemoSentence(pieces: [
+                Piece(text: "O cachorro latiu", soundID: "dog_bark"), Piece(text: ", depois "),
+                Piece(text: "veio um trovão", soundID: "thunder"), Piece(text: " e "),
+                Piece(text: "começou a chover", soundID: "rain_light"), Piece(text: "."),
             ], parts: parts)
         default:
             return DemoSentence(pieces: [

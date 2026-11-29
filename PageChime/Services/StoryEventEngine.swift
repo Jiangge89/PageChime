@@ -26,9 +26,12 @@ final class StoryEventEngine {
     }
 
     /// Lowercased; Chinese folded to Simplified, so Traditional and
-    /// Simplified text match the same keywords.
+    /// Simplified text match the same keywords; accents dropped where the
+    /// language does that. Positions stay the same: each folding is one
+    /// character for one.
     private static func comparable(_ text: String, _ language: ReadingLanguage) -> String {
-        language.isChinese ? ChineseScript.fold(text.lowercased()) : text.lowercased()
+        if language.isChinese { return ChineseScript.fold(text.lowercased()) }
+        return language.profile.foldsAccents ? Accents.strip(text.lowercased()) : text.lowercased()
     }
 
     func analyze(text: String, language: ReadingLanguage) -> [StoryEvent] {
@@ -159,7 +162,8 @@ final class StoryEventEngine {
             let isExcluded = excludedRanges.contains { excludeRange in
                 range.lowerBound >= excludeRange.lowerBound && range.upperBound <= excludeRange.upperBound
             }
-            if !isExcluded, language.isCharacterBased || (startsWord(range, in: text) && endsWord(range, keyword: keyword, in: text)) {
+            if !isExcluded, language.isCharacterBased
+                || (startsWord(range, in: text) && (language.profile.keywordsTakeAnyEnding || endsWord(range, keyword: keyword, in: text))) {
                 results.append(range)
                 if results.count >= limit { break }
             }
@@ -193,6 +197,16 @@ final class StoryEventEngine {
         let profile = language.profile
         let start = text.index(keyRange.lowerBound, offsetBy: -profile.negationWindow, limitedBy: text.startIndex) ?? text.startIndex
         let prefix = String(text[start..<keyRange.lowerBound])
-        return profile.negations.contains { prefix.contains($0) }
+        guard profile.negationsStartWords else { return profile.negations.contains { prefix.contains($0) } }
+        // What comes before the window counts as a word start only if it isn't a letter.
+        let before = start > text.startIndex && text[text.index(before: start)].isLetter ? "a" : " "
+        let padded = Array(before + prefix)
+        return profile.negations.contains { negation in
+            let word = Array(negation)
+            guard padded.count > word.count else { return false }
+            return (1...(padded.count - word.count)).contains { index in
+                !padded[index - 1].isLetter && Array(padded[index..<index + word.count]) == word
+            }
+        }
     }
 }

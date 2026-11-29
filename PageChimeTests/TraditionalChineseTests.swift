@@ -13,7 +13,7 @@ final class TraditionalChineseTests: XCTestCase {
     // MARK: - Languages
 
     func testRawValuesStayTheSameForSavedBooksAndTheServer() {
-        XCTAssertEqual(ReadingLanguage.allCases.map(\.rawValue), ["en", "zh", "zh-Hant", "yue"])
+        XCTAssertEqual(ReadingLanguage.allCases.map(\.rawValue), ["en", "zh", "zh-Hant", "yue", "es", "fr", "de", "ja", "ko", "pt"])
     }
 
     func testEveryLanguageHasRecognitionSettingsVisionAccepts() throws {

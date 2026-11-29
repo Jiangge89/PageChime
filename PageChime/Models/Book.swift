@@ -188,8 +188,7 @@ struct StoredBook: Codable, Identifiable, Equatable {
         formatter.dateStyle = .medium
         formatter.locale = Locale(identifier: language.profile.localeIdentifier)
         // The book's name, in the book's language rather than the app's.
-        let photographed = language.isChinese ? (language.profile.writesTraditional ? "拍於 " : "拍于 ") : "Photographed "
-        return photographed + formatter.string(from: date)
+        return language.profile.photographedLabel + formatter.string(from: date)
     }
 }
 

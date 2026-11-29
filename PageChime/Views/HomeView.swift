@@ -185,7 +185,9 @@ struct HomeView: View {
                 Button(String(localized: "Read without photographing"), action: onReadWithoutScanning)
                     .buttonStyle(OutlineButtonStyle())
                     .accessibilityIdentifier("readWithoutScanning")
-                Text(String(localized: "Least effective: plays on keywords only, often a beat late"))
+                Text(language.profile.hasKeywordLibrary
+                    ? String(localized: "Least effective: plays on keywords only, often a beat late")
+                    : String(localized: "Least effective in \(language.displayName): no keyword list yet, so most sounds wait for AI and come late"))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
@@ -213,7 +215,7 @@ struct HomeView: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text(String(localized: "\(shelf.count) \(shelf.count == 1 ? "book" : "books")"))
+                Text(String(localized: "\(shelf.count) books"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }

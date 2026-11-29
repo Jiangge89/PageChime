@@ -8,6 +8,8 @@ struct ModesView: View {
     let onWholeBook: () -> Void
     let onCoverOnly: () -> Void
     let onReadWithoutScanning: () -> Void
+    /// The reading language: some have no keyword list yet.
+    var language: ReadingLanguage = .english
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -46,7 +48,9 @@ struct ModesView: View {
                     rows: [
                         (String(localized: "Photos"), String(localized: "The cover and the barcode on the back"), false),
                         (String(localized: "Wait"), String(localized: "A few seconds"), false),
-                        (String(localized: "Sounds"), String(localized: "If another family shared this book, about as good as every page. If not, guessed from the cover, and better each time you read it"), false),
+                        (String(localized: "Sounds"), language.profile.hasKeywordLibrary
+                            ? String(localized: "If another family shared this book, about as good as every page. If not, guessed from the cover, and better each time you read it")
+                            : String(localized: "If another family shared this book, about as good as every page. If not, guessed from the cover; in \(language.displayName) those sounds wait for AI, so they come a little late"), false),
                         (String(localized: "Sent"), String(localized: "The cover's words and a small copy of it"), true),
                     ]
                 ) {
@@ -62,7 +66,9 @@ struct ModesView: View {
                     dim: true,
                     rows: [
                         (String(localized: "Photos"), String(localized: "None"), false),
-                        (String(localized: "Sounds"), String(localized: "Plays on keywords only, often a beat late"), false),
+                        (String(localized: "Sounds"), language.profile.hasKeywordLibrary
+                            ? String(localized: "Plays on keywords only, often a beat late")
+                            : String(localized: "\(language.displayName) has no keyword list yet: most sounds wait for AI and come late, and none play offline"), false),
                         (String(localized: "Sent"), String(localized: "The words heard while you read"), true),
                         (String(localized: "Shelf"), String(localized: "Not kept on your shelf"), true),
                     ]

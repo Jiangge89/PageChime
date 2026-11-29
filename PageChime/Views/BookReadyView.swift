@@ -121,7 +121,7 @@ struct BookReadyView: View {
                     .accessibilityIdentifier("bookMySharing")
             }
             if attentionCount > 0 {
-                Text(String(localized: "\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it."))
+                Text(String(localized: "\(attentionCount) pages need a look, see below. Tap a page to retake it."))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }
@@ -194,7 +194,7 @@ struct BookReadyView: View {
         if let d = p.downloads, d.ready < d.total {
             return String(localized: "Downloading sounds… \(d.ready) of \(d.total)")
         }
-        return String(localized: "\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")")
+        return String(localized: "\(p.total) pages ready") + " · " + String(localized: "\(p.soundCount) sounds")
     }
 
     private var sharedCount: Int { pages.filter(\.isShared).count }
@@ -284,7 +284,7 @@ struct BookReadyView: View {
             }
             return count == 0
                 ? String(localized: "No sounds on this page")
-                : String(localized: "\(count) \(count == 1 ? "sound" : "sounds") ready")
+                : String(localized: "\(count) sounds ready")
         case .noText:
             return String(localized: "No words found. Keyword sounds still play here; retake it if the photo is blurry.")
         case .failed(let message):

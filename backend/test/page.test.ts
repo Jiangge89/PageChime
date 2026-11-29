@@ -62,6 +62,41 @@ describe("sanitizePage", () => {
   });
 });
 
+describe("triggers in the new reading languages", () => {
+  // Original sentences, not from any book.
+  const cases = [
+    { name: "Spanish, accents the photo lost", page: "El lobo aullo bajo la luna.\nDespues llamaron a la puerta.", trigger: "El lobo aulló" },
+    { name: "French, curly apostrophe", page: "Puis l'oiseau chanta pres de la foret.", trigger: "l’oiseau chanta" },
+    { name: "German, umlaut and ß", page: "Der Bär brummte laut.\nDraußen läuteten die Glocken.", trigger: "Draußen läuteten" },
+    { name: "Portuguese, tilde", page: "O cão latiu para a lua.", trigger: "o cao latiu" },
+    { name: "Japanese, full-width and no spaces", page: "犬が　ワンワン\nほえました。", trigger: "犬がワンワンほえました" },
+    { name: "Korean, Hangul with spaces", page: "강아지가 멍멍\n짖었어요.", trigger: "강아지가 멍멍 짖었어요" },
+  ];
+  for (const { name, page, trigger } of cases) {
+    it(`keeps a trigger that is on the page: ${name}`, () => {
+      const result = sanitizePage(JSON.stringify({ cues: [{ id: "dog_bark", trigger }] }), page, BUNDLED_CATALOG);
+      expect(result.cues).toEqual([{ id: "dog_bark", trigger }]);
+    });
+  }
+
+  it("still drops a trigger that isn't on the page", () => {
+    const answers = [
+      ["El gato maulló.", "el perro ladró"],
+      ["猫がニャーとないた。", "犬がほえた"],
+      ["고양이가 야옹 울었어요.", "강아지가 멍멍"],
+    ];
+    for (const [page, trigger] of answers) {
+      expect(sanitizePage(JSON.stringify({ cues: [{ id: "dog_bark", trigger }] }), page, BUNDLED_CATALOG).cues).toEqual([]);
+    }
+  });
+
+  it("keeps Japanese voiced kana apart from unvoiced ones only where it matters", () => {
+    // が and か squash the same; the trigger still has to be the page's words.
+    const result = sanitizePage(JSON.stringify({ cues: [{ id: "door_knock", trigger: "ドアをトントン" }] }), "だれかがドアをトントンとたたいた。", BUNDLED_CATALOG);
+    expect(result.cues).toHaveLength(1);
+  });
+});
+
 describe("parsePageRequest", () => {
   it("requires text and trims long pages", () => {
     expect(parsePageRequest({ text: " " })).toBeNull();

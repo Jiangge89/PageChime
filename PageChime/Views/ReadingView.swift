@@ -29,6 +29,9 @@ struct ReadingView: View {
     var onPickPage: (Int) -> Void = { _ in }
     /// Reading a book known only by its cover, with guessed sounds.
     var isPrediction = false
+    /// The reading language's name, when it has no keyword list yet: its
+    /// sounds come from the photographed book or AI, never from keywords.
+    var noKeywordsLanguage: String?
     /// The latest one-shot and what set it off, for "that's wrong".
     var lastPlayed: PlayedSound?
     /// Reading a book (a "wrong" is kept with it) or not.
@@ -165,6 +168,12 @@ struct ReadingView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.gold)
                             .accessibilityIdentifier("predictionNote")
+                    } else if let noKeywordsLanguage {
+                        Text(String(localized: "No keyword list for \(noKeywordsLanguage) yet: sounds come from AI, a little late"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.faint)
+                            .lineLimit(2)
+                            .accessibilityIdentifier("noKeywordsNote")
                     }
                 }
             }
@@ -312,10 +321,19 @@ struct ReadingView: View {
     private func noticeContent(_ notice: ReadingNotice) -> (icon: String, text: String) {
         switch notice {
         case .offline:
+            if page == nil, let noKeywordsLanguage {
+                return ("wifi.slash", String(localized: "No internet: in \(noKeywordsLanguage) sounds come from AI, so they return once you're online."))
+            }
             return ("wifi.slash", String(localized: "No internet: sounds on this phone still play, the rest return once you're online."))
         case .serviceTrouble:
+            if noKeywordsLanguage != nil {
+                return ("exclamationmark.icloud", String(localized: "The sound service isn't answering. Photographed pages still play; retrying."))
+            }
             return ("exclamationmark.icloud", String(localized: "The sound service isn't answering. Keyword sounds still play; retrying."))
         case .dailyLimit:
+            if noKeywordsLanguage != nil {
+                return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Photographed books still play; it's back tomorrow."))
+            }
             return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow."))
         case .freeLimit(let perDay):
             let count = perDay.map { " (\($0) a day)" } ?? ""

@@ -112,7 +112,8 @@ final class SoundCache {
             // Traditional and Simplified compare the same.
             result = ChineseScript.fold(result)
         } else {
-            result = result.lowercased()
+            // Accents and widths too, where the language drops them.
+            result = language.folded(result).lowercased()
         }
         return result
     }

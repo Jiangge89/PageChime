@@ -6,8 +6,9 @@ enum TriggerLibrary {
 
     /// Everything the keyword path listens for: bundled sounds and the
     /// cloud sounds below.
-    /// Regional Chinese words (Taiwan, Cantonese) are added from `RegionalKeywords`.
-    static let keywordTriggers: [TriggerEntry] = (defaultTriggers + cloudTriggers).map(RegionalKeywords.adding)
+    /// Regional Chinese words (Taiwan, Cantonese) are added from `RegionalKeywords`,
+    /// and the demo's words in languages without a keyword list from `StarterKeywords`.
+    static let keywordTriggers: [TriggerEntry] = (defaultTriggers + cloudTriggers).map(RegionalKeywords.adding).map(StarterKeywords.adding)
 
     /// The keywords as speech recognition hints, written the way the
     /// language's recognizer writes (Traditional for Traditional readers).

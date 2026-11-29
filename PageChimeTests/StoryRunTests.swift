@@ -56,6 +56,16 @@ final class StoryRunTests: XCTestCase {
         try await run(StoryScript.cantonese, language: .cantonese, tokensPerSecond: 2)
     }
 
+    /// Languages without a keyword list (book-centered-design 8.3): only
+    /// the demo's starter words play at once; everything else is up to AI.
+    func testSpanishStory() async throws {
+        try await run(StoryScript.spanish, language: .spanish, tokensPerSecond: 2.6)
+    }
+
+    func testJapaneseStory() async throws {
+        try await run(StoryScript.japanese, language: .japanese, tokensPerSecond: 2)
+    }
+
     // MARK: - Real speech recognition
 
     /// The same stories spoken (macOS `say`) and fed to Apple's speech
@@ -248,6 +258,42 @@ extension StoryScript {
             })
         }, scene: page.scene)
     }
+
+    /// Original stories in the new languages. Keyword cues are the starter
+    /// words only (dog, thunder, rain); the rest is the LLM's.
+    static let spanish: [Page] = [
+        Page(lines: [
+            Line(text: "Una mañana en la granja, el gallo cantó muy fuerte.", cues: [llm("gallo", "rooster_crow")]),
+            Line(text: "Luna, la perrita, ladró para saludar.", cues: [kw("ladró", "dog_bark")]),
+            Line(text: "Las vacas mugieron en el establo.", cues: [llm("mugieron", "cow_moo")]),
+        ], scene: ["farm_ambience"]),
+        Page(lines: [
+            Line(text: "Después, el cielo se puso oscuro y retumbó un trueno.", cues: [kw("trueno", "thunder")]),
+            Line(text: "Empezó la lluvia y el viento soplaba entre los árboles.", cues: [kw("lluvia", "rain_light", "storm")]),
+            Line(text: "Corrieron a casa y llamaron a la puerta, toc toc.", cues: [llm("puerta", "door_knock")]),
+        ], scene: ["storm", "rain_light", "wind"]),
+        Page(lines: [
+            Line(text: "Por la noche, un búho ululaba en el bosque.", cues: [llm("búho", "owl_hoot")]),
+            Line(text: "Fin.", cues: []),
+        ], scene: ["night_ambience", "forest_ambience", "campfire"]),
+    ]
+
+    static let japanese: [Page] = [
+        Page(lines: [
+            Line(text: "あさ、まきばでニワトリがコケコッコーとないた。", cues: [llm("ニワトリ", "rooster_crow")]),
+            Line(text: "子犬のポチがげんきにほえた。", cues: [kw("子犬", "dog_bark")]),
+            Line(text: "牛たちがモーモーとないた。", cues: [llm("モーモー", "cow_moo")]),
+        ], scene: ["farm_ambience"]),
+        Page(lines: [
+            Line(text: "そのとき、空がくらくなって雷が鳴った。", cues: [kw("雷", "thunder")]),
+            Line(text: "雨がザーザーふってきた。", cues: [kw("雨", "rain_light", "storm")]),
+            Line(text: "みんなは小屋のドアをトントンとたたいた。", cues: [llm("トントン", "door_knock")]),
+        ], scene: ["storm", "rain_light", "wind"]),
+        Page(lines: [
+            Line(text: "よる、森でフクロウがホーホーとないた。", cues: [llm("フクロウ", "owl_hoot")]),
+            Line(text: "おしまい。", cues: []),
+        ], scene: ["night_ambience", "forest_ambience"]),
+    ]
 
     /// Keyword cues end on the keyword itself (狗, not 狗仔: the dog barks
     /// at 狗). A keyword that could start an excluded word (牛 of 牛奶, 雨
