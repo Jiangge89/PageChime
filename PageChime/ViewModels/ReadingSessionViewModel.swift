@@ -371,6 +371,12 @@ final class ReadingSessionViewModel: ObservableObject {
         if var record {
             record.endedAt = currentTime()
             record.pageCount = bookPages.count
+            // A new book goes on the shelf once its pages are prepared, often
+            // while it's read for the first time: the reading is still its.
+            if record.bookID == nil, let id = openBookID, let book = bookStore?.book(id) {
+                record.bookID = id
+                record.bookTitle = record.bookTitle ?? book.title
+            }
             recordStore?.save(record, now: currentTime())
             lastRecord = record
             self.record = nil
@@ -686,6 +692,13 @@ final class ReadingSessionViewModel: ObservableObject {
         tracker = PageTracker(book: bookPages, language: language)
         showPage(1)
         prefetcher?.prefetch((book.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs))
+    }
+
+    /// The shelf again, after a book changed elsewhere (an improved plan).
+    /// The open book is reopened with it unless it's being read.
+    func reloadShelf(reopening id: UUID? = nil) {
+        shelf = bookStore?.all() ?? []
+        if let id, openBookID == id, record == nil, !isStartingOrListening { openStoredBook(id) }
     }
 
     func renameBook(_ id: UUID, to title: String) {

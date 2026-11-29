@@ -5,6 +5,9 @@ struct SettingsView: View {
     @ObservedObject var viewModel: ReadingSessionViewModel
     /// Opens the first-launch guide again.
     var onShowGuide: () -> Void = {}
+    @ObservedObject var improver: BookImprover = .shared
+    @State private var confirmingForget = false
+    @State private var forgetResult: String?
     @AppStorage("dimWhileReading") private var dimWhileReading = true
     @AppStorage("onDeviceRecognition") private var onDeviceRecognition = true
     @AppStorage("showHeardWords") private var showHeardWords = true
@@ -77,6 +80,10 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
+                if improver.isAvailable {
+                    improvementSection
+                }
+
                 Section {
                     Button(action: onShowGuide) {
                         Label(copy("How to use PageChime", "PageChime 使用指南"), systemImage: "sparkles")
@@ -102,8 +109,12 @@ struct SettingsView: View {
                     Text(copy("Privacy", "隐私"))
                 } footer: {
                     Text(copy(
-                        "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
-                        "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方，只保存在这台手机上，最多 30 天，用来让这本书在这台手机上越读越好，不会上传。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
+                        improver.settings.enabled
+                            ? "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone for up to 30 days; with \u{201C}Improve books after reading\u{201D} on, a book's readings are uploaded when they need it (see above). Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}."
+                            : "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
+                        improver.settings.enabled
+                            ? "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方保存在这台手机上，最多 30 天；开启了「读后改进」时，需要改进的书的朗读记录会上传（见上方）。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
+                            : "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方，只保存在这台手机上，最多 30 天，用来让这本书在这台手机上越读越好，不会上传。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
                     ))
                 }
                 .listRowBackground(Theme.surface)
@@ -141,6 +152,66 @@ struct SettingsView: View {
                     Button(copy("Done", "完成")) { dismiss() }
                 }
             }
+        }
+    }
+}
+
+extension SettingsView {
+    /// Post-reading improvement: on or off, how long uploads are kept,
+    /// sharing, and deleting what was uploaded.
+    var improvementSection: some View {
+        Section {
+            Toggle(copy("Improve books after reading", "读后改进"), isOn: Binding(
+                get: { improver.settings.enabled },
+                set: { improver.setEnabled($0) }
+            ))
+            .tint(Theme.gold)
+            .accessibilityIdentifier("improveToggle")
+            if improver.settings.enabled {
+                Picker(copy("Keep uploaded words", "上传的文字保存"), selection: Binding(
+                    get: { improver.settings.retention },
+                    set: { improver.setRetention($0) }
+                )) {
+                    ForEach(ImprovementSettings.Retention.allCases) { option in
+                        Text(option.label(copy)).tag(option)
+                    }
+                }
+                .accessibilityIdentifier("improveRetentionSetting")
+                Toggle(copy("Share improvements with other families", "把改进分享给其他家庭"), isOn: Binding(
+                    get: { improver.settings.share },
+                    set: { improver.setShare($0) }
+                ))
+                .tint(Theme.gold)
+                .accessibilityIdentifier("improveShareSetting")
+            }
+            Button(copy("Delete uploaded readings", "删除已上传的朗读记录"), role: .destructive) {
+                confirmingForget = true
+            }
+            .accessibilityIdentifier("forgetUploads")
+            if let forgetResult {
+                Text(forgetResult).font(.system(size: 13)).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(copy("Improve books after reading", "读后改进"))
+        } footer: {
+            Text(copy(
+                "Sends a book's readings (the words heard, which sounds played, what you marked wrong, your rating) and its pages' words through the PageChime server to OpenAI, only when they need it: after you mark a sound wrong, give 1–3 stars, or when several sounds went wrong. The book comes back with better sounds and a new version. The uploaded words are deleted after the time you choose; the improved plan has no words and stays. Sharing sends only which sounds go where, as hashes, for books with a photographed barcode. Free: each book is improved a limited number of times.",
+                "只在需要时（你点过「这个不对」、打了 1–3 星，或者问题比较多）把这本书的朗读记录（听到的文字、响了哪些音效、你说不对的地方、打分）和每页的文字经 PageChime 服务器发给 OpenAI 分析，书会换成更好的音效方案并升一个版本。上传的文字到期删除，改进后的方案不含文字，会一直保留。分享只发送拍了条码的书的音效选择和哈希。免费版每本书改进的次数有上限。"
+            ))
+        }
+        .listRowBackground(Theme.surface)
+        .confirmationDialog(copy("Delete uploaded readings?", "删除已上传的朗读记录？"), isPresented: $confirmingForget, titleVisibility: .visible) {
+            Button(copy("Delete", "删除"), role: .destructive) {
+                Task {
+                    let done = await improver.forgetUploads()
+                    forgetResult = done
+                        ? copy("Deleted from the server.", "已从服务器删除。")
+                        : copy("Couldn't reach the server. Try again later.", "连不上服务器，请稍后再试。")
+                }
+            }
+        } message: {
+            Text(copy("Books waiting to be improved won't be. Improved sound plans stay: they have no words in them.",
+                      "还没改进完的书不会再改进。已经改进好的音效方案会保留，里面没有文字。"))
         }
     }
 }

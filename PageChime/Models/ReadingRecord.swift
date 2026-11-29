@@ -78,6 +78,8 @@ struct ReadingRecord: Codable, Identifiable, Equatable {
     var offBook: [Heard] = []
     /// The parent's rating of this reading, 1–5.
     var rating: Int?
+    /// Uploaded to improve the book (`BookImprover`); nil while it's only on this phone.
+    var sentForImprovement: Date?
 
     /// Pages reached by following the reading, and by hand.
     var followedTurns: Int { pageEvents.filter { $0.kind == .followed }.count }

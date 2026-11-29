@@ -12,6 +12,11 @@ struct RecapView: View {
     var onRate: (Int) -> Void = { _ in }
     /// After reading without photos: photograph the cover for next time.
     var onPhotographCover: (() -> Void)?
+    /// After reading a book on the shelf, until the family answers: ask
+    /// whether to turn on improvement (opens the sheet).
+    var onAskImprovement: (() -> Void)?
+    /// Improvement is on: this reading goes if it needs to.
+    var improvementOn = false
 
     var body: some View {
         ScrollView {
@@ -48,6 +53,19 @@ struct RecapView: View {
 
                     if story.mode == .noBook, let onPhotographCover {
                         coverPrompt(onPhotographCover)
+                    }
+
+                    if let onAskImprovement {
+                        improvePrompt(onAskImprovement)
+                    } else if improvementOn {
+                        Label(
+                            copy("Improving this book is on: if tonight's reading needs it, it's sent when you leave.",
+                                 "读后改进已开启：如果这次需要改进，离开这一页时会自动上传。"),
+                            systemImage: "sparkles"
+                        )
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
+                        .accessibilityIdentifier("recapImprovementOn")
                     }
 
                     if !story.soundIDs.isEmpty {
@@ -163,6 +181,32 @@ struct RecapView: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.gold, lineWidth: 1))
                 .accessibilityIdentifier("recapPhotographCover")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
+    }
+
+    /// "Make this book better next time", until the family answers.
+    private func improvePrompt(_ action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(copy("Make this book better next time", "让这本书下次更好"))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(copy(
+                "When a reading goes wrong, PageChime can send it to be analyzed and fix the book's sounds for next time.",
+                "读得不顺的时候，PageChime 可以把这次的记录送去分析，下次读时音效更准。"
+            ))
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(copy("See what it does", "看看会做什么"), action: action)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.gold)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.gold, lineWidth: 1))
+                .accessibilityIdentifier("recapImprove")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
