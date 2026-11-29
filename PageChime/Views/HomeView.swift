@@ -29,7 +29,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 24) {
                 header
 
-                Text(copy("Which book tonight?", "今晚读哪本？"))
+                Text(String(localized: "Which book tonight?"))
                     .font(Theme.serif(32, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -61,7 +61,7 @@ struct HomeView: View {
             }
             Spacer()
             Menu {
-                Picker(copy("Reading language", "朗读语言"), selection: Binding(get: { language }, set: onLanguage)) {
+                Picker(String(localized: "Reading language"), selection: Binding(get: { language }, set: onLanguage)) {
                     ForEach(ReadingLanguage.allCases) { option in
                         Text(option.displayName).tag(option)
                     }
@@ -74,8 +74,8 @@ struct HomeView: View {
                     .frame(height: 44)
                     .background(Theme.surface, in: Capsule())
             }
-            .accessibilityLabel(copy("Reading language: \(language.displayName)", "朗读语言：\(language.displayName)"))
-            CircleIconButton(systemName: "gearshape", label: copy("Settings", "设置"), action: onSettings)
+            .accessibilityLabel(String(localized: "Reading language: \(language.displayName)"))
+            CircleIconButton(systemName: "gearshape", label: String(localized: "Settings"), action: onSettings)
         }
     }
 
@@ -83,19 +83,18 @@ struct HomeView: View {
 
     private var newBook: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(copy("Add a new book", "加一本新书"))
+            Text(String(localized: "Add a new book"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
 
             Button(action: onScan) {
                 modeCard(
                     symbol: "book.pages",
-                    title: copy("Photograph every page", "拍整本"),
-                    badge: copy("Best", "效果最好"),
-                    detail: copy("One photo per page. A sound for every line, and pages follow your reading.", "每页拍一张。每句都有音效，自动跟页。"),
+                    title: String(localized: "Photograph every page"),
+                    badge: String(localized: "Best"),
+                    detail: String(localized: "One photo per page. A sound for every line, and pages follow your reading."),
                     note: analyzePictures
-                        ? copy("Small copies of the pages go to AI for analysis and aren't kept (Settings can turn this off).",
-                               "页面缩小图会发给 AI 分析，不保存（可在设置里关掉）。")
+                        ? String(localized: "Small copies of the pages go to AI for analysis and aren't kept (Settings can turn this off).")
                         : nil,
                     gold: true
                 )
@@ -106,12 +105,9 @@ struct HomeView: View {
             Button(action: onCoverOnly) {
                 modeCard(
                     symbol: "rectangle.portrait",
-                    title: copy("Just the cover", "只拍封面"),
-                    badge: copy("Fastest", "最快"),
-                    detail: copy(
-                        "The cover and the barcode on the back, in seconds. If another family shared this book, it's as good as every page.",
-                        "拍封面和封底条码，几秒钟。有人分享过这本书，就和拍整本一样好。"
-                    ),
+                    title: String(localized: "Just the cover"),
+                    badge: String(localized: "Fastest"),
+                    detail: String(localized: "The cover and the barcode on the back, in seconds. If another family shared this book, it's as good as every page."),
                     note: nil,
                     gold: false
                 )
@@ -119,7 +115,7 @@ struct HomeView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("coverOnly")
 
-            Button(copy("How are the three ways different?", "三种读法有什么区别？"), action: onCompareModes)
+            Button(String(localized: "How are the three ways different?"), action: onCompareModes)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.gold)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -176,16 +172,16 @@ struct HomeView: View {
     private var withoutPhotos: some View {
         VStack(spacing: 6) {
             if canScan {
-                Button(copy("Read without photographing", "不拍书，直接读"), action: onReadWithoutScanning)
+                Button(String(localized: "Read without photographing"), action: onReadWithoutScanning)
                     .buttonStyle(OutlineButtonStyle())
                     .accessibilityIdentifier("readWithoutScanning")
-                Text(copy("Least effective: plays on keywords only, often a beat late", "效果最差：只按关键词响，常常慢半拍"))
+                Text(String(localized: "Least effective: plays on keywords only, often a beat late"))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
             } else {
                 Button(action: onReadWithoutScanning) {
-                    Label(copy("Start reading", "开始阅读"), systemImage: "book")
+                    Label(String(localized: "Start reading"), systemImage: "book")
                 }
                 .buttonStyle(GoldButtonStyle(height: 62))
                 .accessibilityIdentifier("readWithoutScanning")
@@ -203,11 +199,11 @@ struct HomeView: View {
     private var bookshelf: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(copy("Your bookshelf", "我的书架"))
+                Text(String(localized: "Your bookshelf"))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text(copy("\(shelf.count) \(shelf.count == 1 ? "book" : "books")", "\(shelf.count) 本"))
+                Text(String(localized: "\(shelf.count) \(shelf.count == 1 ? "book" : "books")"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }
@@ -219,31 +215,31 @@ struct HomeView: View {
                 }
             }
         }
-        .alert(copy("Rename book", "给书改名"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField(copy("Title", "书名"), text: $newTitle)
-            Button(copy("Save", "保存")) {
+        .alert(String(localized: "Rename book"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(String(localized: "Title"), text: $newTitle)
+            Button(String(localized: "Save")) {
                 if let book = renaming { onRenameBook(book.id, newTitle) }
                 renaming = nil
             }
-            Button(copy("Cancel", "取消"), role: .cancel) { renaming = nil }
+            Button(String(localized: "Cancel"), role: .cancel) { renaming = nil }
         }
         .confirmationDialog(
-            copy("Remove this book from the shelf?", "从书架上删掉这本书？"),
+            String(localized: "Remove this book from the shelf?"),
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible
         ) {
-            Button(copy("Remove", "删除"), role: .destructive) {
+            Button(String(localized: "Remove"), role: .destructive) {
                 if let book = deleting { onDeleteBook(book.id) }
                 deleting = nil
             }
         } message: {
-            Text(copy("To read it with sounds again you'd photograph it again.", "删掉后要再拍一遍才能带音效读。"))
+            Text(String(localized: "To read it with sounds again you'd photograph it again."))
         }
     }
 
     private func shelfLine(_ book: StoredBook) -> (text: String, gold: Bool) {
-        if book.isCoverOnly { return (copy("Cover only", "只拍了封面"), true) }
-        return (copy("\(book.pages.count) pages", "\(book.pages.count) 页"), false)
+        if book.isCoverOnly { return (String(localized: "Cover only"), true) }
+        return (String(localized: "\(book.pages.count) pages"), false)
     }
 
     private func shelfBook(_ book: StoredBook) -> some View {
@@ -282,10 +278,10 @@ struct HomeView: View {
             Button {
                 newTitle = book.title
                 renaming = book
-            } label: { Label(copy("Rename", "改名"), systemImage: "pencil") }
+            } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
             Button(role: .destructive) {
                 deleting = book
-            } label: { Label(copy("Remove", "删除"), systemImage: "trash") }
+            } label: { Label(String(localized: "Remove"), systemImage: "trash") }
         }
     }
 }

@@ -295,7 +295,7 @@ final class BookPreparer {
         } catch {
             _ = await picture
             update(number, generation) {
-                $0.status = .failed(language.isChinese ? "照片没能识别，请重拍这一页" : "The photo couldn't be read. Retake this page.")
+                $0.status = .failed(String(localized: "The photo couldn't be read. Retake this page."))
             }
         }
     }
@@ -357,8 +357,8 @@ final class BookPreparer {
             let limit: Bool = { if case .dailyLimit = error as? BackendError { return true } else { return false } }()
             update(number, generation) {
                 $0.status = .failed(limit
-                    ? (language.isChinese ? "这台手机今天的分析次数用完了，明天点「重试」" : "Today's analysis on this phone is used up. Tap Try again tomorrow.")
-                    : (language.isChinese ? "这一页的音效没能准备好" : "Couldn't find this page's sounds"))
+                    ? String(localized: "Today's analysis on this phone is used up. Tap Try again tomorrow.")
+                    : String(localized: "Couldn't find this page's sounds"))
             }
             onPageFailed?(pages[number - 1], error)
         }

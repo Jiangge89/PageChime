@@ -14,63 +14,60 @@ struct ModesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(copy("Three ways to read", "三种读法"))
+                    Text(String(localized: "Three ways to read"))
                         .font(Theme.serif(24, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    CircleIconButton(systemName: "xmark", label: copy("Close", "关闭")) { dismiss() }
+                    CircleIconButton(systemName: "xmark", label: String(localized: "Close")) { dismiss() }
                 }
                 .padding(.bottom, 4)
 
                 card(
-                    title: copy("Every page", "拍整本"),
-                    badge: copy("Best", "效果最好"),
+                    title: String(localized: "Every page"),
+                    badge: String(localized: "Best"),
                     highlighted: true,
                     rows: [
-                        (copy("Photos", "要拍"), copy("The cover, every page, the barcode on the back", "封面、每一页、封底条码"), false),
-                        (copy("Wait", "准备"), copy("A few seconds a page; start reading once page 1 is ready", "每页几秒；第 1 页好了就能开始读"), false),
-                        (copy("Sounds", "效果"), copy("A sound for every line, and pages follow your reading", "每句都有对应音效，自动跟页"), false),
-                        (copy("Sent", "上传"), copy("Each page's words and a small copy of it (pictures can be turned off in Settings)", "每页文字和缩小图（图可以在设置里关掉）"), true),
+                        (String(localized: "Photos"), String(localized: "The cover, every page, the barcode on the back"), false),
+                        (String(localized: "Wait"), String(localized: "A few seconds a page; start reading once page 1 is ready"), false),
+                        (String(localized: "Sounds"), String(localized: "A sound for every line, and pages follow your reading"), false),
+                        (String(localized: "Sent"), String(localized: "Each page's words and a small copy of it (pictures can be turned off in Settings)"), true),
                     ]
                 ) {
-                    Button(copy("Photograph every page", "拍整本")) { choose(onWholeBook) }
+                    Button(String(localized: "Photograph every page")) { choose(onWholeBook) }
                         .buttonStyle(GoldButtonStyle(height: 48))
                         .accessibilityIdentifier("modesWholeBook")
                 }
 
                 card(
-                    title: copy("Just the cover", "只拍封面"),
-                    badge: copy("Fastest", "最快"),
+                    title: String(localized: "Just the cover"),
+                    badge: String(localized: "Fastest"),
                     highlighted: false,
                     rows: [
-                        (copy("Photos", "要拍"), copy("The cover and the barcode on the back", "封面和封底条码"), false),
-                        (copy("Wait", "准备"), copy("A few seconds", "几秒"), false),
-                        (copy("Sounds", "效果"), copy(
-                            "If another family shared this book, about as good as every page. If not, guessed from the cover, and better each time you read it",
-                            "有人分享过：和拍整本差不多。没人分享过：按封面推测，读过几遍会越来越准"
-                        ), false),
-                        (copy("Sent", "上传"), copy("The cover's words and a small copy of it", "封面文字和缩小图"), true),
+                        (String(localized: "Photos"), String(localized: "The cover and the barcode on the back"), false),
+                        (String(localized: "Wait"), String(localized: "A few seconds"), false),
+                        (String(localized: "Sounds"), String(localized: "If another family shared this book, about as good as every page. If not, guessed from the cover, and better each time you read it"), false),
+                        (String(localized: "Sent"), String(localized: "The cover's words and a small copy of it"), true),
                     ]
                 ) {
-                    Button(copy("Photograph the cover", "只拍封面")) { choose(onCoverOnly) }
+                    Button(String(localized: "Photograph the cover")) { choose(onCoverOnly) }
                         .buttonStyle(OutlineButtonStyle())
                         .accessibilityIdentifier("modesCover")
                 }
 
                 card(
-                    title: copy("Without photos", "直接读"),
-                    badge: copy("Least effective", "效果最差"),
+                    title: String(localized: "Without photos"),
+                    badge: String(localized: "Least effective"),
                     highlighted: false,
                     dim: true,
                     rows: [
-                        (copy("Photos", "要拍"), copy("None", "什么都不用拍"), false),
-                        (copy("Sounds", "效果"), copy("Plays on keywords only, often a beat late", "只按关键词响，常常慢半拍"), false),
-                        (copy("Sent", "上传"), copy("The words heard while you read", "读的时候听到的文字"), true),
-                        (copy("Shelf", "书架"), copy("Not kept on your shelf", "不会留在书架上"), true),
+                        (String(localized: "Photos"), String(localized: "None"), false),
+                        (String(localized: "Sounds"), String(localized: "Plays on keywords only, often a beat late"), false),
+                        (String(localized: "Sent"), String(localized: "The words heard while you read"), true),
+                        (String(localized: "Shelf"), String(localized: "Not kept on your shelf"), true),
                     ]
                 ) {
-                    Button(copy("Read without photos anyway", "还是直接读")) { choose(onReadWithoutScanning) }
+                    Button(String(localized: "Read without photos anyway")) { choose(onReadWithoutScanning) }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.gold)
                         .frame(maxWidth: .infinity, minHeight: 44)

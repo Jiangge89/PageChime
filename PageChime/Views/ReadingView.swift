@@ -131,7 +131,7 @@ struct ReadingView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             if page != nil {
-                CircleIconButton(systemName: "chevron.left", label: copy("Previous page", "上一页"), action: onPreviousPage)
+                CircleIconButton(systemName: "chevron.left", label: String(localized: "Previous page"), action: onPreviousPage)
                     .opacity(canGoBack ? 1 : 0.3)
                     .disabled(!canGoBack)
             }
@@ -139,11 +139,11 @@ struct ReadingView: View {
                 // Tap to say which page you're on, when following goes wrong.
                 Menu {
                     ForEach(1...max(pageCount, 1), id: \.self) { number in
-                        Button(copy("Page \(number)", "第 \(number) 页")) { onPickPage(number) }
+                        Button(String(localized: "Page \(number)")) { onPickPage(number) }
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(copy("Page \(page.number) of \(pageCount)", "第 \(page.number) / \(pageCount) 页"))
+                        Text(String(localized: "Page \(page.number) of \(pageCount)"))
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.muted)
                             .accessibilityIdentifier("pageNumber")
@@ -156,12 +156,12 @@ struct ReadingView: View {
                 .accessibilityIdentifier("pagePicker")
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(copy("Reading", "朗读中"))
+                    Text(String(localized: "Reading"))
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.muted)
                         .accessibilityIdentifier("pageNumber")
                     if isPrediction {
-                        Text(copy("Sounds guessed from the cover", "按封面推测的音效"))
+                        Text(String(localized: "Sounds guessed from the cover"))
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.gold)
                             .accessibilityIdentifier("predictionNote")
@@ -173,7 +173,7 @@ struct ReadingView: View {
         .frame(height: 44)
         .overlay(alignment: .bottom) {
             if let autoTurnedTo {
-                Text(copy("Turned to page \(autoTurnedTo)", "翻到第 \(autoTurnedTo) 页了"))
+                Text(String(localized: "Turned to page \(autoTurnedTo)"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 12)
@@ -189,8 +189,8 @@ struct ReadingView: View {
 
     private var followLine: String {
         isPageLost
-            ? copy("Lost the page · tap to pick it", "没跟上页码 · 点这里选")
-            : copy("Following your reading", "自动跟页")
+            ? String(localized: "Lost the page · tap to pick it")
+            : String(localized: "Following your reading")
     }
 
     @ViewBuilder
@@ -199,9 +199,8 @@ struct ReadingView: View {
         case .permissionRequired:
             message(
                 icon: "mic.slash",
-                text: copy("PageChime needs the microphone and speech recognition to follow your reading.",
-                           "PageChime 需要麦克风和语音识别权限，才能跟上你的朗读。"),
-                action: (copy("Open Settings", "打开设置"), {
+                text: String(localized: "PageChime needs the microphone and speech recognition to follow your reading."),
+                action: (String(localized: "Open Settings"), {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 })
             )
@@ -248,7 +247,7 @@ struct ReadingView: View {
     /// kept when there are none, so the rings don't jump.
     private var sceneLine: some View {
         let names = sceneIDs.prefix(3).map { id in
-            soundStatus[id] == .downloading ? SoundName.scene(id) + copy(" (downloading)", "（下载中）") : SoundName.scene(id)
+            soundStatus[id] == .downloading ? SoundName.scene(id) + String(localized: " (downloading)") : SoundName.scene(id)
         }.joined(separator: " · ")
         return HStack(spacing: 8) {
             Circle().fill(mood.dot).frame(width: 7, height: 7)
@@ -261,7 +260,7 @@ struct ReadingView: View {
         .opacity(names.isEmpty || isPaused ? 0 : 1)
         .animation(.easeInOut(duration: 0.6), value: names)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(copy("Background", "背景声") + ": " + names)
+        .accessibilityLabel(String(localized: "Background") + ": " + names)
         .accessibilityHidden(names.isEmpty || isPaused)
         .accessibilityIdentifier("sceneLine")
     }
@@ -278,7 +277,7 @@ struct ReadingView: View {
             .truncationMode(.head)
             .frame(maxWidth: 300, minHeight: 18)
             .opacity(isPaused || state != .listening ? 0 : 1)
-            .accessibilityLabel(copy("Heard", "听到") + ": " + tail)
+            .accessibilityLabel(String(localized: "Heard") + ": " + tail)
             .accessibilityHidden(tail.isEmpty || isPaused)
             .accessibilityIdentifier("heardLine")
     }
@@ -313,39 +312,23 @@ struct ReadingView: View {
     private func noticeContent(_ notice: ReadingNotice) -> (icon: String, text: String) {
         switch notice {
         case .offline:
-            return ("wifi.slash", copy(
-                "No internet: sounds on this phone still play, the rest return once you're online.",
-                "没有网络。手机里已有的音效照常播放，其他的联网后自动恢复。"))
+            return ("wifi.slash", String(localized: "No internet: sounds on this phone still play, the rest return once you're online."))
         case .serviceTrouble:
-            return ("exclamationmark.icloud", copy(
-                "The sound service isn't answering. Keyword sounds still play; retrying.",
-                "音效服务暂时没有响应。关键词音效照常播放，会自动重试。"))
+            return ("exclamationmark.icloud", String(localized: "The sound service isn't answering. Keyword sounds still play; retrying."))
         case .dailyLimit:
-            return ("hourglass", copy(
-                "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow.",
-                "这台手机今天的实时分析已经用完了。关键词音效和拍过的书照常响，明天恢复。"))
+            return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow."))
         case .listeningAgain:
-            return ("arrow.clockwise", copy(
-                "Recognition got stuck, restarting it. Just keep reading.",
-                "语音识别卡住了，正在重新开始，继续读就好。"))
+            return ("arrow.clockwise", String(localized: "Recognition got stuck, restarting it. Just keep reading."))
         case .noSoundYet(let phrase):
             return ("sparkles", phrase.isEmpty
-                ? copy("No sound for this part yet. Noted for a future update.",
-                       "这一段还没有合适的音效，已经记下，以后会补上。")
-                : copy("No sound for “\(phrase)” yet. Noted for a future update.",
-                       "“\(phrase)”还没有音效，已经记下，以后会补上。"))
+                ? String(localized: "No sound for this part yet. Noted for a future update.")
+                : String(localized: "No sound for “\(phrase)” yet. Noted for a future update."))
         case .downloading(let soundID):
-            return ("arrow.down.circle", copy(
-                "First time for “\(SoundName.display(soundID))”: downloading, it plays as soon as it's here.",
-                "第一次用到“\(SoundName.display(soundID))”，正在下载，下好马上播放。"))
+            return ("arrow.down.circle", String(localized: "First time for “\(SoundName.display(soundID))”: downloading, it plays as soon as it's here."))
         case .downloadedLate(let soundID):
-            return ("checkmark.circle", copy(
-                "“\(SoundName.display(soundID))” arrived a moment late. Saved, it plays right away next time.",
-                "“\(SoundName.display(soundID))”下载慢了一步没赶上，已经存好，下次马上就能听到。"))
+            return ("checkmark.circle", String(localized: "“\(SoundName.display(soundID))” arrived a moment late. Saved, it plays right away next time."))
         case .downloadFailed(let soundID):
-            return ("exclamationmark.triangle", copy(
-                "Couldn't download “\(SoundName.display(soundID))”. Check the internet; it retries next time.",
-                "“\(SoundName.display(soundID))”下载失败，请检查网络，下次会自动重试。"))
+            return ("exclamationmark.triangle", String(localized: "Couldn't download “\(SoundName.display(soundID))”. Check the internet; it retries next time."))
         }
     }
 
@@ -363,23 +346,23 @@ struct ReadingView: View {
     }
 
     private var centerTitle: String {
-        if isPaused { return copy("Paused", "已暂停") }
-        if state == .starting { return copy("Starting…", "正在启动…") }
+        if isPaused { return String(localized: "Paused") }
+        if state == .starting { return String(localized: "Starting…") }
         if let lastSound { return SoundName.display(lastSound.soundID) }
-        return copy("Listening…", "正在聆听…")
+        return String(localized: "Listening…")
     }
 
     private var centerCaption: String {
-        if isPaused { return copy("Tap play to keep reading", "点播放继续朗读") }
+        if isPaused { return String(localized: "Tap play to keep reading") }
         if lastSound != nil, state == .listening {
             switch lastSoundStatus {
-            case .playing: return copy("Last sound", "刚刚的音效")
-            case .downloading: return copy("Downloading…", "下载中…")
-            case .nextTime: return copy("Plays next time", "下次播放")
-            case .failed: return copy("Not downloaded", "没下载成功")
+            case .playing: return String(localized: "Last sound")
+            case .downloading: return String(localized: "Downloading…")
+            case .nextTime: return String(localized: "Plays next time")
+            case .failed: return String(localized: "Not downloaded")
             }
         }
-        return copy("Start reading aloud", "开始大声朗读吧")
+        return String(localized: "Start reading aloud")
     }
 
     /// The sound that just played, what set it off, and "wrong". Space is
@@ -391,20 +374,19 @@ struct ReadingView: View {
                 .foregroundStyle(Theme.gold)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(copy("Just played: \(lastPlayed.map { SoundName.display($0.soundID) } ?? "")",
-                          "刚响：\(lastPlayed.map { SoundName.display($0.soundID) } ?? "")"))
+                Text(String(localized: "Just played: \(lastPlayed.map { SoundName.display($0.soundID) } ?? "")"))
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 if let trigger = lastPlayed?.trigger, !trigger.isEmpty {
-                    Text(copy("At “\(trigger)”", "读到「\(trigger)」"))
+                    Text(String(localized: "At “\(trigger)”"))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            Button(copy("Wrong", "不对")) {
+            Button(String(localized: "Wrong")) {
                 if let lastPlayed { wrongSound = lastPlayed }
             }
             .font(.system(size: 14, weight: .medium))
@@ -413,7 +395,7 @@ struct ReadingView: View {
             .frame(minHeight: 36)
             .overlay(Capsule().stroke(Theme.gold, lineWidth: 1))
             .contentShape(Capsule())
-            .accessibilityLabel(copy("That sound is wrong", "这个音效不对"))
+            .accessibilityLabel(String(localized: "That sound is wrong"))
             .accessibilityIdentifier("wrongButton")
         }
         .padding(.horizontal, 14)
@@ -431,7 +413,7 @@ struct ReadingView: View {
         if let page, !page.isSettled {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).tint(Theme.gold)
-                Text(copy("This page's sounds are still getting ready…", "这一页的音效还在准备中…"))
+                Text(String(localized: "This page's sounds are still getting ready…"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.faint)
             }
@@ -447,8 +429,7 @@ struct ReadingView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.3), value: firedCueCount)
-                Text(copy("\(firedCueCount) of \(page.cues.count) sounds on this page",
-                          "这一页 \(page.cues.count) 个音效，已响 \(firedCueCount) 个"))
+                Text(String(localized: "\(firedCueCount) of \(page.cues.count) sounds on this page"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.faint)
             }
@@ -459,7 +440,7 @@ struct ReadingView: View {
 
     private var controls: some View {
         HStack(alignment: .bottom) {
-            labeledButton(copy("Stop", "结束"), width: 80) {
+            labeledButton(String(localized: "Stop"), width: 80) {
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
                         .font(.system(size: 17))
@@ -467,10 +448,10 @@ struct ReadingView: View {
                         .frame(width: 52, height: 52)
                         .background(.white.opacity(0.08), in: Circle())
                 }
-                .accessibilityLabel(copy("Stop reading", "结束朗读"))
+                .accessibilityLabel(String(localized: "Stop reading"))
             }
             Spacer()
-            labeledButton(isPaused ? copy("Resume", "继续") : copy("Pause", "暂停"), width: 90) {
+            labeledButton(isPaused ? String(localized: "Resume") : String(localized: "Pause"), width: 90) {
                 Button(action: onPauseToggle) {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .font(.system(size: 26))
@@ -480,10 +461,10 @@ struct ReadingView: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .disabled(state == .starting)
-                .accessibilityLabel(isPaused ? copy("Resume", "继续") : copy("Pause", "暂停"))
+                .accessibilityLabel(isPaused ? String(localized: "Resume") : String(localized: "Pause"))
             }
             Spacer()
-            labeledButton(copy("Next page", "下一页"), width: 80) {
+            labeledButton(String(localized: "Next page"), width: 80) {
                 Button(action: onNextPage) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 19, weight: .semibold))
@@ -491,7 +472,7 @@ struct ReadingView: View {
                         .frame(width: 52, height: 52)
                         .background(Theme.gold.opacity(0.18), in: Circle())
                 }
-                .accessibilityLabel(copy("Next page", "下一页"))
+                .accessibilityLabel(String(localized: "Next page"))
             }
             .opacity(canGoForward ? 1 : 0)
             .disabled(!canGoForward)

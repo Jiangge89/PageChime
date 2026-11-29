@@ -17,7 +17,7 @@ struct RecapView: View {
         ScrollView {
             VStack(spacing: 22) {
                 VStack(spacing: 8) {
-                    Text(copy("The end.", "读完了"))
+                    Text(String(localized: "The end."))
                         .font(Theme.serif(40, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     if let story { subtitle(story) }
@@ -29,10 +29,10 @@ struct RecapView: View {
                         stat("\(story.soundCount)", copy(story.soundCount == 1 ? "sound" : "sounds", "个音效"))
                             .accessibilityIdentifier("recapSounds")
                         if let followed = followedPages(story) {
-                            stat(followed, copy("pages followed", "页自动跟上"))
+                            stat(followed, String(localized: "pages followed"))
                                 .accessibilityIdentifier("recapFollowed")
                         }
-                        stat("\(wrong.count)", copy("marked wrong", "次「不对」"))
+                        stat("\(wrong.count)", String(localized: "marked wrong"))
                             .accessibilityIdentifier("recapWrong")
                     }
 
@@ -52,7 +52,7 @@ struct RecapView: View {
 
                     if !story.soundIDs.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(copy("Tonight's sounds", "今晚的声音"))
+                            Text(String(localized: "Tonight's sounds"))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.muted)
                             FlowLayout(spacing: 8) {
@@ -60,7 +60,7 @@ struct RecapView: View {
                                     chip(SoundName.scene(id), dim: false)
                                 }
                                 if story.soundIDs.count > 12 {
-                                    chip(copy("+ \(story.soundIDs.count - 12) more", "还有 \(story.soundIDs.count - 12) 个"), dim: true)
+                                    chip(String(localized: "+ \(story.soundIDs.count - 12) more"), dim: true)
                                 }
                             }
                         }
@@ -73,7 +73,7 @@ struct RecapView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            Button(copy("Back to your shelf", "回到书架"), action: onDone)
+            Button(String(localized: "Back to your shelf"), action: onDone)
                 .buttonStyle(GoldButtonStyle(height: 58))
                 .accessibilityIdentifier("recapDone")
                 .padding(.horizontal, 20)
@@ -91,11 +91,11 @@ struct RecapView: View {
                 Text(title).lineLimit(1)
                 Text("·")
             }
-            Text(copy("\(minutes) \(minutes == 1 ? "minute" : "minutes")", "\(minutes) 分钟"))
+            Text(String(localized: "\(minutes) \(minutes == 1 ? "minute" : "minutes")"))
                 .accessibilityIdentifier("recapMinutes")
             if story.pages > 0 {
                 Text("·")
-                Text(copy("\(story.pages) \(story.pages == 1 ? "page" : "pages")", "\(story.pages) 页"))
+                Text(String(localized: "\(story.pages) \(story.pages == 1 ? "page" : "pages")"))
                     .accessibilityIdentifier("recapPages")
             }
         }
@@ -113,15 +113,15 @@ struct RecapView: View {
         guard story.mode != .noBook, let last = wrong.last else { return nil }
         let name = SoundName.display(last.soundID)
         if wrong.count > 1 {
-            return copy("The \(wrong.count) sounds you marked wrong won't play there next time.", "你说不对的 \(wrong.count) 个音效，下次这些地方不会再响")
+            return String(localized: "The \(wrong.count) sounds you marked wrong won't play there next time.")
         }
-        return last.replacement.map { copy("Next time “\(SoundName.display($0))” plays there instead of “\(name)”.", "下次那里会响「\(SoundName.display($0))」，不再是「\(name)」") }
-            ?? copy("“\(name)”, which you marked wrong, won't play there next time.", "你说不对的「\(name)」，下次这里不会再响")
+        return last.replacement.map { String(localized: "Next time “\(SoundName.display($0))” plays there instead of “\(name)”.") }
+            ?? String(localized: "“\(name)”, which you marked wrong, won't play there next time.")
     }
 
     private var rating: some View {
         VStack(spacing: 10) {
-            Text(copy("How was it tonight?", "这次效果怎么样？"))
+            Text(String(localized: "How was it tonight?"))
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.text)
             HStack(spacing: 8) {
@@ -135,8 +135,8 @@ struct RecapView: View {
                             .frame(width: 44, height: 44)
                             .background(Theme.surface, in: Circle())
                     }
-                    .accessibilityLabel(copy("\(stars) \(stars == 1 ? "star" : "stars")", "\(stars) 星"))
-                    .accessibilityValue(record?.rating == stars ? copy("Chosen", "已选") : "")
+                    .accessibilityLabel(String(localized: "\(stars) \(stars == 1 ? "star" : "stars")"))
+                    .accessibilityValue(record?.rating == stars ? String(localized: "Chosen") : "")
                     .accessibilityIdentifier("rate\(stars)")
                 }
             }
@@ -147,17 +147,14 @@ struct RecapView: View {
     /// Reading without photos works least well; the cover is enough to do better.
     private func coverPrompt(_ action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(copy("Want it better next time?", "想下次效果更好？"))
+            Text(String(localized: "Want it better next time?"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text(copy(
-                "Just photograph the cover. The book goes on your shelf, and its sounds get ready before you read.",
-                "拍一下封面就行。这本书会留在书架上，音效会提前准备好。"
-            ))
+            Text(String(localized: "Just photograph the cover. The book goes on your shelf, and its sounds get ready before you read."))
             .font(.system(size: 14))
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
-            Button(copy("Photograph the cover", "拍一下封面"), action: action)
+            Button(String(localized: "Photograph the cover"), action: action)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.gold)
                 .frame(maxWidth: .infinity, minHeight: 46)

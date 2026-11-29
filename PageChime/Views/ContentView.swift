@@ -29,7 +29,7 @@ struct ContentView: View {
         case cover
     }
 
-    private var copy: Copy { Copy(chinese: viewModel.language.isChinese) }
+    private var copy: Copy { Copy() }
 
     var body: some View {
         ZStack {

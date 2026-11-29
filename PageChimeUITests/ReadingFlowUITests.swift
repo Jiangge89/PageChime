@@ -22,10 +22,12 @@ final class ReadingFlowUITests: XCTestCase {
 
     private func launch(
         onboarding: Bool = false, speech: String? = nil, pages: [String] = [], backendURL: String? = nil, isbn: String? = nil,
-        cover: String? = nil
+        cover: String? = nil, appLanguage: String? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
+        // The UI follows the app's language (as set in iOS), not the reading language.
+        if let appLanguage { app.launchArguments += ["-AppleLanguages", "(\(appLanguage))"] }
         if !onboarding { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         if let speech { app.launchEnvironment["UITEST_SPEECH"] = speech }
         // PAGECHIME_LIVE_BACKEND=http://localhost:8787 points the app there
@@ -453,8 +455,8 @@ final class ReadingFlowUITests: XCTestCase {
     }
 
     func testChineseReading() {
-        let app = launch(speech: Self.demoChinese)
-        app.buttons["Reading language: English"].tap()
+        let app = launch(speech: Self.demoChinese, appLanguage: "zh-Hans")
+        app.buttons["朗读语言：English"].tap()
         app.buttons["简体中文"].tap()
         XCTAssertTrue(app.buttons["不拍书，直接读"].waitForExistence(timeout: 5))
         app.buttons["不拍书，直接读"].tap()
@@ -463,6 +465,21 @@ final class ReadingFlowUITests: XCTestCase {
         waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
         app.buttons["结束朗读"].tap()
         XCTAssertTrue(app.staticTexts["读完了"].waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
+    }
+
+    /// Traditional Chinese UI, reading in Cantonese.
+    func testCantoneseReadingInTraditionalChinese() {
+        let app = launch(speech: "隻狗仔汪汪聲，天上面行雷，跟住落起雨嚟。", appLanguage: "zh-Hant")
+        app.buttons["朗讀語言：English"].tap()
+        app.buttons["粵語（廣東話）"].tap()
+        XCTAssertTrue(app.buttons["不拍書，直接讀"].waitForExistence(timeout: 5))
+        app.buttons["不拍書，直接讀"].tap()
+
+        let center = app.descendants(matching: .any)["readingCenter"]
+        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        app.buttons["結束朗讀"].tap()
+        XCTAssertTrue(app.staticTexts["讀完了"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
     }
 

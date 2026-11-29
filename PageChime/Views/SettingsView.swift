@@ -13,13 +13,13 @@ struct SettingsView: View {
     @State private var recordCount = 0
     @State private var confirmingDelete = false
 
-    private var copy: Copy { Copy(chinese: viewModel.language.isChinese) }
+    private var copy: Copy { Copy() }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker(copy("Reading language", "朗读语言"), selection: Binding(
+                    Picker(String(localized: "Reading language"), selection: Binding(
                         get: { viewModel.language },
                         set: { viewModel.changeLanguage($0) }
                     )) {
@@ -28,13 +28,13 @@ struct SettingsView: View {
                         }
                     }
                 } footer: {
-                    Text(copy("Pick the language the book is written in.", "选择这本书所用的语言。"))
+                    Text(String(localized: "Pick the language the book is written in."))
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(copy("Sound effect volume", "音效音量"))
+                        Text(String(localized: "Sound effect volume"))
                         HStack(spacing: 12) {
                             Image(systemName: "speaker.fill").foregroundStyle(.secondary)
                             Slider(value: Binding(
@@ -42,44 +42,38 @@ struct SettingsView: View {
                                 set: { viewModel.updateVolume($0) }
                             ), in: 0...1)
                             .tint(Theme.gold)
-                            .accessibilityLabel(copy("Volume", "音量"))
+                            .accessibilityLabel(String(localized: "Volume"))
                             Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
-                    Toggle(copy("Dim the screen", "调暗屏幕"), isOn: $dimWhileReading)
+                    Toggle(String(localized: "Dim the screen"), isOn: $dimWhileReading)
                         .tint(Theme.gold)
-                    Toggle(copy("Show the words it hears", "显示听到的文字"), isOn: $showHeardWords)
+                    Toggle(String(localized: "Show the words it hears"), isOn: $showHeardWords)
                         .tint(Theme.gold)
-                    Toggle(copy("Recognize speech on this phone", "在手机上识别语音"), isOn: $onDeviceRecognition)
+                    Toggle(String(localized: "Recognize speech on this phone"), isOn: $onDeviceRecognition)
                         .tint(Theme.gold)
                 } header: {
-                    Text(copy("While reading", "朗读时"))
+                    Text(String(localized: "While reading"))
                 } footer: {
-                    Text(copy(
-                        "If your words keep appearing but a sound doesn't play, PageChime heard you but found no sound for it. If they stop appearing while you read, recognition is stuck and restarts by itself. Anything else that keeps a sound from playing (downloading, no internet, no sound for it yet) is explained under the words.\n\nSpeech on this phone is faster and steadier, and works without internet. Turn it off if words are often misheard. Applies from the next reading.",
-                        "如果文字一直在出现但没有音效，说明听到了但没找到对应的音效；如果读的时候文字不再出现，说明识别卡住了，会自动重启。其他让音效没响的原因（正在下载、没有网络、还没有这个音效）会显示在文字下方。\n\n在手机上识别更快、更稳定，不联网也能用。如果经常听错，可以关闭。下次开始朗读时生效。"
-                    ))
+                    Text(String(localized: "If your words keep appearing but a sound doesn't play, PageChime heard you but found no sound for it. If they stop appearing while you read, recognition is stuck and restarts by itself. Anything else that keeps a sound from playing (downloading, no internet, no sound for it yet) is explained under the words.\n\nSpeech on this phone is faster and steadier, and works without internet. Turn it off if words are often misheard. Applies from the next reading."))
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Toggle(copy("Use the pictures too", "也分析图画"), isOn: $analyzePictures)
+                    Toggle(String(localized: "Use the pictures too"), isOn: $analyzePictures)
                         .tint(Theme.gold)
                         .accessibilityIdentifier("analyzePicturesToggle")
                 } header: {
-                    Text(copy("Photographing the book", "拍书"))
+                    Text(String(localized: "Photographing the book"))
                 } footer: {
-                    Text(copy(
-                        "A small copy of each page photo is sent through the PageChime server to OpenAI, so sounds can come from the pictures too (rain that's drawn but not written). Neither keeps it. Turn this off to send only the words read on this phone.\n\nIf you photograph the barcode on the back, the book's sound plan is shared by its ISBN so the next family gets it ready-made: only which sounds go where, with the words as unreadable hashes. Never the text or the photos.",
-                        "每页照片的缩小版会经 PageChime 服务器发给 OpenAI 分析，这样图里画了但字里没写的声音（比如下雨）也能配上。两边都不保存。关掉后只发送手机上识别出的文字。\n\n如果拍了封底条码，这本书的音效方案会按 ISBN 分享，下一个拍这本书的家庭可以直接用：只有哪里配什么音效，触发词只存不可读的哈希，不存文字和照片。"
-                    ))
+                    Text(String(localized: "A small copy of each page photo is sent through the PageChime server to OpenAI, so sounds can come from the pictures too (rain that's drawn but not written). Neither keeps it. Turn this off to send only the words read on this phone.\n\nIf you photograph the barcode on the back, the book's sound plan is shared by its ISBN so the next family gets it ready-made: only which sounds go where, with the words as unreadable hashes. Never the text or the photos."))
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
                     Button(action: onShowGuide) {
-                        Label(copy("How to use PageChime", "PageChime 使用指南"), systemImage: "sparkles")
+                        Label(String(localized: "How to use PageChime"), systemImage: "sparkles")
                             .foregroundStyle(Theme.text)
                     }
                 }
@@ -87,33 +81,30 @@ struct SettingsView: View {
 
                 Section {
                     HStack {
-                        Text(copy("Reading records", "朗读记录"))
+                        Text(String(localized: "Reading records"))
                         Spacer()
-                        Text(copy("\(recordCount) on this phone", "本机 \(recordCount) 次"))
+                        Text(String(localized: "\(recordCount) on this phone"))
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("recordCount")
                     }
-                    Button(copy("Delete all reading records", "删除全部朗读记录"), role: .destructive) {
+                    Button(String(localized: "Delete all reading records"), role: .destructive) {
                         confirmingDelete = true
                     }
                     .disabled(recordCount == 0)
                     .accessibilityIdentifier("deleteRecords")
                 } header: {
-                    Text(copy("Privacy", "隐私"))
+                    Text(String(localized: "Privacy"))
                 } footer: {
-                    Text(copy(
-                        "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
-                        "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方，只保存在这台手机上，最多 30 天，用来让这本书在这台手机上越读越好，不会上传。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
-                    ))
+                    Text(String(localized: "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}."))
                 }
                 .listRowBackground(Theme.surface)
-                .confirmationDialog(copy("Delete all reading records?", "删除全部朗读记录？"), isPresented: $confirmingDelete, titleVisibility: .visible) {
-                    Button(copy("Delete", "删除"), role: .destructive) {
+                .confirmationDialog(String(localized: "Delete all reading records?"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+                    Button(String(localized: "Delete"), role: .destructive) {
                         viewModel.deleteReadingRecords()
                         recordCount = 0
                     }
                 } message: {
-                    Text(copy("Books and what you marked wrong in them stay.", "书和你在书里标的「不对」会保留。"))
+                    Text(String(localized: "Books and what you marked wrong in them stay."))
                 }
 
                 Section {
@@ -121,7 +112,7 @@ struct SettingsView: View {
                         DebugLogView(viewModel: viewModel)
                     } label: {
                         HStack {
-                            Label(copy("Debug log", "调试日志"), systemImage: "ant")
+                            Label(String(localized: "Debug log"), systemImage: "ant")
                             Spacer()
                             if !viewModel.analysisLogs.isEmpty {
                                 Text("\(viewModel.analysisLogs.count)").foregroundStyle(.secondary)
@@ -134,11 +125,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.night)
             .onAppear { recordCount = viewModel.readingRecords.count }
-            .navigationTitle(copy("Settings", "设置"))
+            .navigationTitle(String(localized: "Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(copy("Done", "完成")) { dismiss() }
+                    Button(String(localized: "Done")) { dismiss() }
                 }
             }
         }

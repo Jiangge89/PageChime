@@ -37,11 +37,35 @@ extension Color {
     }
 }
 
-/// Picks the English or Chinese string for the reading language.
+/// Two-language UI text not yet in `Localizable.xcstrings`, shown in the
+/// app's language (the system's, or the one picked for PageChime in iOS
+/// Settings), not the reading language: Simplified Chinese as written,
+/// Traditional converted from it, otherwise English.
+/// `scripts/copy-to-catalog.py` moves the calls whose two arguments are
+/// string literals into the catalog; run it again after adding some.
 struct Copy {
-    let chinese: Bool
+    enum Language { case english, simplifiedChinese, traditionalChinese }
+
+    /// Kept so existing call sites compile; the reading language no longer
+    /// decides the UI language.
+    init(chinese _: Bool = false) {}
+
     func callAsFunction(_ english: String, _ chineseText: String) -> String {
-        chinese ? chineseText : english
+        switch Self.language {
+        case .english: return english
+        case .simplifiedChinese: return chineseText
+        case .traditionalChinese: return ChineseScript.traditional(chineseText)
+        }
+    }
+
+    /// The localization the app is running in.
+    static var language: Language { language(for: Bundle.main.preferredLocalizations.first ?? "en") }
+
+    static func language(for localization: String) -> Language {
+        let id = localization.replacingOccurrences(of: "_", with: "-")
+        guard id.hasPrefix("zh") else { return .english }
+        let traditional = id.hasPrefix("zh-Hant") || id == "zh-TW" || id == "zh-HK" || id == "zh-MO"
+        return traditional ? .traditionalChinese : .simplifiedChinese
     }
 }
 

@@ -56,13 +56,13 @@ struct BookReadyView: View {
 
     private var topBar: some View {
         HStack {
-            CircleIconButton(systemName: "chevron.left", label: copy("Back", "返回"), action: onBack)
+            CircleIconButton(systemName: "chevron.left", label: String(localized: "Back"), action: onBack)
             Spacer()
-            Text(copy("Your book", "这本书"))
+            Text(String(localized: "Your book"))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.text)
             Spacer()
-            CircleIconButton(systemName: "plus", label: copy("Photograph more pages", "继续拍"), action: onAddPages)
+            CircleIconButton(systemName: "plus", label: String(localized: "Photograph more pages"), action: onAddPages)
         }
     }
 
@@ -83,7 +83,7 @@ struct BookReadyView: View {
                 ProgressView(value: progressValue, total: 1)
                     .tint(Theme.gold)
                 if canStart {
-                    Text(copy("The first pages are ready: you can start reading now.", "前面的页已经好了，现在就可以开始读"))
+                    Text(String(localized: "The first pages are ready: you can start reading now."))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.success)
                         .accessibilityIdentifier("readyToStart")
@@ -91,17 +91,14 @@ struct BookReadyView: View {
             }
             if let isbn {
                 Text(sharedCount > 0
-                    ? copy("ISBN \(isbn) · \(sharedCount) of \(pages.count) pages ready-made from families who photographed this book",
-                           "ISBN \(isbn) · 有 \(sharedCount)/\(pages.count) 页直接用了其他家庭拍这本书时准备好的音效")
-                    : copy("ISBN \(isbn) · this book's sounds will be ready-made for the next family (sound choices only, never its words)",
-                           "ISBN \(isbn) · 这本书的音效方案会分享给下一个拍它的家庭（只有音效选择，不含书里的文字）"))
+                    ? String(localized: "ISBN \(isbn) · \(sharedCount) of \(pages.count) pages ready-made from families who photographed this book")
+                    : String(localized: "ISBN \(isbn) · this book's sounds will be ready-made for the next family (sound choices only, never its words)"))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                     .accessibilityIdentifier("bookISBN")
             }
             if attentionCount > 0 {
-                Text(copy("\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it.",
-                          "有 \(attentionCount) 页需要看一下，见下方。点一页可以重拍。"))
+                Text(String(localized: "\(attentionCount) \(attentionCount == 1 ? "page needs" : "pages need") a look, see below. Tap a page to retake it."))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }
@@ -122,19 +119,18 @@ struct BookReadyView: View {
     private var summaryText: String {
         let p = progress
         if p.read < p.total {
-            return copy("Reading the text… \(p.read) of \(p.total) pages", "正在识别文字 \(p.read)/\(p.total) 页")
+            return String(localized: "Reading the text… \(p.read) of \(p.total) pages")
         }
         if p.understandingBook {
-            return copy("Getting to know the whole book…", "正在了解整本书…")
+            return String(localized: "Getting to know the whole book…")
         }
         if p.settled < p.total {
-            return copy("Finding the sounds… \(p.settled) of \(p.total) pages", "正在准备音效 \(p.settled)/\(p.total) 页")
+            return String(localized: "Finding the sounds… \(p.settled) of \(p.total) pages")
         }
         if let d = p.downloads, d.ready < d.total {
-            return copy("Downloading sounds… \(d.ready) of \(d.total)", "正在下载音效 \(d.ready)/\(d.total)")
+            return String(localized: "Downloading sounds… \(d.ready) of \(d.total)")
         }
-        return copy("\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")",
-                    "\(p.total) 页已就绪 · 共 \(p.soundCount) 个音效")
+        return String(localized: "\(p.total) \(p.total == 1 ? "page" : "pages") ready · \(p.soundCount) \(p.soundCount == 1 ? "sound" : "sounds")")
     }
 
     private var sharedCount: Int { pages.filter(\.isShared).count }
@@ -175,7 +171,7 @@ struct BookReadyView: View {
                             .multilineTextAlignment(.leading)
                     }
                     if page.canRetry {
-                        Button(copy("Try again", "重试")) { onRetry(page.number) }
+                        Button(String(localized: "Try again")) { onRetry(page.number) }
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.gold)
                             .padding(.top, 2)
@@ -192,7 +188,7 @@ struct BookReadyView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pageRow\(page.number)")
-        .accessibilityLabel(copy("Page \(page.number): ", "第 \(page.number) 页：") + statusText(page))
+        .accessibilityLabel(String(localized: "Page \(page.number): ") + statusText(page))
     }
 
     @ViewBuilder
@@ -211,23 +207,22 @@ struct BookReadyView: View {
 
     private func statusText(_ page: BookPage) -> String {
         switch page.status {
-        case .waiting: return copy("Waiting its turn", "排队中")
-        case .reading: return copy("Reading the text…", "正在识别文字…")
-        case .analyzing: return copy("Finding the sounds…", "正在准备音效…")
+        case .waiting: return String(localized: "Waiting its turn")
+        case .reading: return String(localized: "Reading the text…")
+        case .analyzing: return String(localized: "Finding the sounds…")
         case .ready:
             let count = page.cues.count
             if !page.hasWords {
                 let scene = !(page.ambience ?? []).isEmpty || page.arrival != nil || !page.elements.isEmpty
                 return scene
-                    ? copy("No words; sounds chosen from the picture", "这一页没有字，按图配了声音")
-                    : copy("No words, and nothing in the picture to hear", "这一页没有字，图里也没找到声音")
+                    ? String(localized: "No words; sounds chosen from the picture")
+                    : String(localized: "No words, and nothing in the picture to hear")
             }
             return count == 0
-                ? copy("No sounds on this page", "这一页没有找到音效")
-                : copy("\(count) \(count == 1 ? "sound" : "sounds") ready", "\(count) 个音效已就绪")
+                ? String(localized: "No sounds on this page")
+                : String(localized: "\(count) \(count == 1 ? "sound" : "sounds") ready")
         case .noText:
-            return copy("No words found. Keyword sounds still play here; retake it if the photo is blurry.",
-                        "没找到文字。读到这页时关键词音效照常响；如果照片糊了可以重拍。")
+            return String(localized: "No words found. Keyword sounds still play here; retake it if the photo is blurry.")
         case .failed(let message):
             return message
         }
@@ -242,16 +237,16 @@ struct BookReadyView: View {
     private var startBar: some View {
         VStack(spacing: 10) {
             Button(action: onStart) {
-                Label(copy("Start reading", "开始朗读"), systemImage: "play.fill")
+                Label(String(localized: "Start reading"), systemImage: "play.fill")
             }
             .buttonStyle(GoldButtonStyle(height: 62))
             .disabled(!canStart)
             .opacity(canStart ? 1 : 0.5)
             Text(canStart && !progress.isDone
-                ? copy("You can start now; later pages get ready while you read.", "可以先开始读，后面的页会边读边准备。")
+                ? String(localized: "You can start now; later pages get ready while you read.")
                 : canStart
-                ? copy("Swipe or tap the arrows to turn pages as you read.", "读的时候左右滑动或点箭头翻页。")
-                : copy("Page 1 is almost ready…", "第 1 页马上就好…"))
+                ? String(localized: "Swipe or tap the arrows to turn pages as you read.")
+                : String(localized: "Page 1 is almost ready…"))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.faint)
                 .multilineTextAlignment(.center)
@@ -279,9 +274,8 @@ struct PageDetailView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     if page.text.isEmpty {
                         Text(page.fingerprint?.isEmpty == false
-                            ? copy("This page comes from a plan other families shared. Its words aren't on this phone, but PageChime still knows which words start each sound.",
-                                   "这一页来自其他家庭分享的方案。手机上没有它的文字，但仍然知道读到哪句该响哪个音效。")
-                            : copy("No words were found on this page.", "这一页没有找到文字。"))
+                            ? String(localized: "This page comes from a plan other families shared. Its words aren't on this phone, but PageChime still knows which words start each sound.")
+                            : String(localized: "No words were found on this page."))
                             .font(.system(size: 15))
                             .foregroundStyle(Theme.muted)
                     } else {
@@ -296,7 +290,7 @@ struct PageDetailView: View {
 
                     if !pictureSounds.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(copy("From the picture", "从图里找到的"))
+                            Text(String(localized: "From the picture"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                             Text(pictureSounds.map { SoundName.display($0) }.joined(separator: " · "))
@@ -307,7 +301,7 @@ struct PageDetailView: View {
 
                     if !page.cues.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(copy("Highlighted words start each sound", "高亮的词会触发对应音效"))
+                            Text(String(localized: "Highlighted words start each sound"))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -320,11 +314,11 @@ struct PageDetailView: View {
 
                     VStack(spacing: 12) {
                         if page.canRetry {
-                            Button(copy("Try again", "重试"), action: onRetry)
+                            Button(String(localized: "Try again"), action: onRetry)
                                 .buttonStyle(OutlineButtonStyle())
                         }
                         Button(action: onRetake) {
-                            Label(copy("Retake this page", "重拍这一页"), systemImage: "camera")
+                            Label(String(localized: "Retake this page"), systemImage: "camera")
                         }
                         .buttonStyle(OutlineButtonStyle())
                     }
@@ -332,11 +326,11 @@ struct PageDetailView: View {
                 .padding(24)
             }
             .background(Theme.night)
-            .navigationTitle(copy("Page \(page.number)", "第 \(page.number) 页"))
+            .navigationTitle(String(localized: "Page \(page.number)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(copy("Done", "完成")) { dismiss() }
+                    Button(String(localized: "Done")) { dismiss() }
                 }
             }
         }
@@ -367,7 +361,7 @@ struct PageDetailView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
-                Text(cue.isAmbience ? copy("Background", "背景声") : copy("Sound", "音效"))
+                Text(cue.isAmbience ? String(localized: "Background") : String(localized: "Sound"))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
             }
