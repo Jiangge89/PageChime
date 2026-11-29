@@ -254,6 +254,8 @@ export async function savePage(
   text: string,
   analysis: PageAnalysis,
   now = new Date(),
+  /** False for the same family's improved plan (improve.ts): it isn't one more family. */
+  countMatch = true,
 ): Promise<"added" | "matched"> {
   await ensureSchema(db);
   const print = fingerprint(text, language);
@@ -271,7 +273,7 @@ export async function savePage(
     .bind(isbn, language, timestamp)
     .run();
   if (same) {
-    await db.prepare("UPDATE book_pages SET matches = matches + 1 WHERE id = ?1").bind(same.id).run();
+    if (countMatch) await db.prepare("UPDATE book_pages SET matches = matches + 1 WHERE id = ?1").bind(same.id).run();
     return "matched";
   }
   if (rows.length >= MAX_SHARED_PAGES) return "matched";

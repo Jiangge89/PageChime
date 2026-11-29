@@ -47,11 +47,20 @@ const PRICES: Record<string, { input: number; cached: number; output: number }> 
 };
 
 /** Estimated cost in dollars, or null for a model without a known price. */
-export function estimateCost(model: string, usage: TokenUsage): number | null {
+export function estimateCost(model: string, usage: TokenUsage, batch = false): number | null {
   const price = PRICES[model] ?? PRICES[model.replace(/-\d{4}-\d{2}-\d{2}$/, "")];
   if (!price) return null;
   const uncached = Math.max(0, usage.prompt - usage.cached);
-  return (uncached * price.input + usage.cached * price.cached + usage.output * price.output) / 1_000_000;
+  const cost = (uncached * price.input + usage.cached * price.cached + usage.output * price.output) / 1_000_000;
+  return batch ? cost * BATCH_DISCOUNT : cost;
+}
+
+/** OpenAI's Batch API costs half the list price. */
+export const BATCH_DISCOUNT = 0.5;
+
+/** Endpoints whose calls went through the Batch API end in "-batch". */
+export function isBatchEndpoint(endpoint: string): boolean {
+  return endpoint.endsWith("-batch");
 }
 
 const SCHEMA = [
@@ -107,6 +116,15 @@ export interface UsageEntry {
 /** Adds one request's calls to the day's totals and to the device's. */
 export async function recordUsage(db: UsageDatabase, entries: UsageEntry[], subject: string, now = new Date()): Promise<void> {
   if (entries.length === 0) return;
+  await recordUsageForDevice(db, entries, await deviceHash(subject), now);
+}
+
+/**
+ * The same, for a device known only by its hash (work done later, without
+ * the device's session: the batch jobs of improve.ts).
+ */
+export async function recordUsageForDevice(db: UsageDatabase, entries: UsageEntry[], device: string, now = new Date()): Promise<void> {
+  if (entries.length === 0) return;
   await ensureSchema(db);
   const day = dayOf(now);
   let tokens = 0;
@@ -127,7 +145,7 @@ export async function recordUsage(db: UsageDatabase, entries: UsageEntry[], subj
       `INSERT INTO usage_devices (day, device, calls, tokens) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT (day, device) DO UPDATE SET calls = calls + ?3, tokens = tokens + ?4`,
     )
-    .bind(day, await deviceHash(subject), entries.length, tokens)
+    .bind(day, device, entries.length, tokens)
     .run();
 }
 
@@ -194,7 +212,7 @@ export async function usageReport(db: UsageDatabase, days: number, cap: number, 
   ).results.map((r) => ({ device: r.device, days: Number(r.days), calls: Number(r.calls), tokens: Number(r.tokens) }));
 
   const cost = (r: (typeof rows)[number]) =>
-    estimateCost(r.model, { prompt: r.prompt_tokens, cached: r.cached_tokens, output: r.output_tokens }) ?? 0;
+    estimateCost(r.model, { prompt: r.prompt_tokens, cached: r.cached_tokens, output: r.output_tokens }, isBatchEndpoint(r.endpoint)) ?? 0;
 
   const byDayMap = new Map<string, UsageReport["byDay"][number]>();
   const byEndpointMap = new Map<string, UsageReport["byEndpoint"][number]>();
@@ -271,7 +289,7 @@ th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white
 th{color:var(--muted);font-weight:600}
 </style></head><body><main>
 <h1>PageChime AI costs</h1>
-<p>Last ${report.days} days (UTC). Estimated from token counts at list prices; the OpenAI bill is the real number. Daily cap per device: ${count(report.cap)} tokens.</p>
+<p>Last ${report.days} days (UTC). Estimated from token counts at list prices (half price for "-batch" endpoints, which use the Batch API); the OpenAI bill is the real number. Daily cap per device: ${count(report.cap)} tokens.</p>
 <div class="tiles">
 <div class="tile"><b>${dollars(t.cost)}</b>estimated cost</div>
 <div class="tile"><b>${count(t.calls)}</b>AI calls</div>

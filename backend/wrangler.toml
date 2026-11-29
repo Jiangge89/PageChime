@@ -27,6 +27,15 @@ ALLOW_DEV_SESSIONS = "false"
 # Tokens a device may use per UTC day before AI calls get 429 "daily_limit"
 # (src/usage.ts). Far above normal use; it stops runaway or abused devices.
 DAILY_TOKEN_CAP = "1500000"
+# When a book is sent for improvement (docs/book-centered-design.md 5.4):
+# problems above this share of the sounds that should have played, or at
+# least IMPROVE_MIN_PROBLEMS; a rating of IMPROVE_LOW_RATING stars or fewer
+# always counts, as does "that's wrong". Only the automatic check is capped,
+# at IMPROVE_MONTHLY_CAP improvements per book per month.
+IMPROVE_PROBLEM_SHARE = "0.15"
+IMPROVE_MIN_PROBLEMS = "3"
+IMPROVE_LOW_RATING = "3"
+IMPROVE_MONTHLY_CAP = "2"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"
@@ -75,3 +84,17 @@ database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
 binding = "USAGE"
 database_name = "pagechime-gaps"
 database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
+
+# Post-reading improvement (src/improve.ts): books waiting to be improved,
+# their uploaded readings (deleted after the retention the family chose) and
+# each book's improved plan (fingerprints and hashes, no text). Same database
+# again; tables are created on first use.
+[[d1_databases]]
+binding = "IMPROVE"
+database_name = "pagechime-gaps"
+database_id = "a6f3e60c-b9d1-4ae1-a701-ac83465132cf"
+
+# Every 10 minutes: delete expired readings, collect finished OpenAI batches,
+# send waiting books in a new batch.
+[triggers]
+crons = ["*/10 * * * *"]
