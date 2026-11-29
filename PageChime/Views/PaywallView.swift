@@ -68,7 +68,6 @@ struct PlanComparison: View {
         let free = store.plan?.free
         let scans = store.freeScansPerMonth
         let readings = store.freeReadingsPerDay
-        let improvements = free?.improvementsPerBookPerWeek ?? 1
         let members = free?.familyMembers ?? 2
         return [
             (copy("Books and bookshelf", "读多少本、书架"), copy("Unlimited", "不限"), copy("Unlimited", "不限")),
@@ -77,8 +76,6 @@ struct PlanComparison: View {
              copy("\(scans) a month, then words only", "每月 \(scans) 本，之后只分析文字"), copy("Unlimited", "不限")),
             (copy("Reading without photos", "不拍书直接读"),
              copy("Live analysis for \(readings) readings a day, then keywords", "每天前 \(readings) 遍有实时分析，之后只按关键词"), copy("Unlimited", "不限")),
-            (copy("Better after each reading", "读后改进"),
-             copy("Each book up to \(improvements)× a week", "每本书每周最多 \(improvements) 次"), copy("After every reading", "每读一遍都改进")),
             (copy("Family sharing", "家庭共享"), copy("\(members) people", "\(members) 个人"), copy("The whole family", "整个家庭")),
         ]
     }

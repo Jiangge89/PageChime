@@ -18,7 +18,6 @@ struct PlanStatus: Codable, Equatable {
         var enforced: Bool?
         let bookScans: Allowance
         let liveReadings: Allowance
-        var improvementsPerBookPerWeek: Int?
         var familyMembers: Int?
     }
 

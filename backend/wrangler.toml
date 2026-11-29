@@ -51,7 +51,6 @@ IMPROVE_MONTHLY_CAP = "2"
 # turns the limits off for everyone.
 FREE_BOOK_SCANS_PER_MONTH = "3"
 FREE_LIVE_READINGS_PER_DAY = "2"
-FREE_IMPROVEMENTS_PER_BOOK_PER_WEEK = "1"
 FREE_FAMILY_MEMBERS = "2"
 SUBSCRIPTION_DEVICES = "10"
 SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plus.yearly"

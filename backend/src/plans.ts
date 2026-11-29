@@ -27,8 +27,6 @@ export const DEFAULT_FREE_TIER = {
   bookScansPerMonth: 3,
   /** Readings without photographing a book that get live AI analysis, per UTC day. */
   liveReadingsPerDay: 2,
-  /** Post-reading improvements per book per week (stage F applies this). */
-  improvementsPerBookPerWeek: 1,
   /** People in a family on the free plan (stage G applies this). */
   familyMembers: 2,
   /** Devices that may use one subscription at a time (seen in the last 30 days). */
@@ -42,7 +40,6 @@ export const DEFAULT_PRODUCT_IDS = ["com.pagechime.app.plus.monthly", "com.pagec
 export interface PlanEnv {
   FREE_BOOK_SCANS_PER_MONTH?: string;
   FREE_LIVE_READINGS_PER_DAY?: string;
-  FREE_IMPROVEMENTS_PER_BOOK_PER_WEEK?: string;
   FREE_FAMILY_MEMBERS?: string;
   SUBSCRIPTION_DEVICES?: string;
   /** Comma-separated App Store product ids that count as a subscription. */
@@ -60,7 +57,6 @@ export function freeTier(env: PlanEnv): FreeTier {
   return {
     bookScansPerMonth: count(env.FREE_BOOK_SCANS_PER_MONTH, DEFAULT_FREE_TIER.bookScansPerMonth),
     liveReadingsPerDay: count(env.FREE_LIVE_READINGS_PER_DAY, DEFAULT_FREE_TIER.liveReadingsPerDay),
-    improvementsPerBookPerWeek: count(env.FREE_IMPROVEMENTS_PER_BOOK_PER_WEEK, DEFAULT_FREE_TIER.improvementsPerBookPerWeek),
     familyMembers: count(env.FREE_FAMILY_MEMBERS, DEFAULT_FREE_TIER.familyMembers),
     devicesPerSubscription: count(env.SUBSCRIPTION_DEVICES, DEFAULT_FREE_TIER.devicesPerSubscription),
   };
@@ -322,7 +318,6 @@ export interface Plan {
     enforced: boolean;
     bookScans: { limit: number; used: number; remaining: number; resetsAt: string };
     liveReadings: { limit: number; used: number; remaining: number };
-    improvementsPerBookPerWeek: number;
     familyMembers: number;
   };
   /** Whether a reinstall keeps "used up": "on", "off" (no key configured) or "unavailable" (no token, or Apple failed). */
@@ -406,7 +401,6 @@ export async function currentPlan(
         used: readings,
         remaining: !enforced ? tier.liveReadingsPerDay : Math.max(0, tier.liveReadingsPerDay - readings),
       },
-      improvementsPerBookPerWeek: tier.improvementsPerBookPerWeek,
       familyMembers: tier.familyMembers,
     },
     deviceCheck: check,

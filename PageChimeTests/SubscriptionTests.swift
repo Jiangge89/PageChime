@@ -47,7 +47,7 @@ final class SubscriptionTests: XCTestCase {
                 provisional: true, enforced: enforced,
                 bookScans: .init(limit: 3, used: 3 - remaining, remaining: remaining),
                 liveReadings: .init(limit: 2, used: 0, remaining: 2),
-                improvementsPerBookPerWeek: 1, familyMembers: 2
+                familyMembers: 2
             )
         )
     }
@@ -218,7 +218,6 @@ final class PlanServiceTests: XCTestCase {
             "enforced": true,
             "bookScans": ["limit": 3, "used": 1, "remaining": 2, "resetsAt": "2026-12-01T00:00:00.000Z"],
             "liveReadings": ["limit": 2, "used": 0, "remaining": 2],
-            "improvementsPerBookPerWeek": 1,
             "familyMembers": 2,
         ],
         "deviceCheck": "off",
