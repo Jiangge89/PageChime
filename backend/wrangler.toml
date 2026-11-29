@@ -11,6 +11,9 @@ preview_urls = false
 #   OPENAI_API_KEY  — OpenAI key used for analysis
 #   TOKEN_SECRET    — random string that signs challenges and session tokens
 #   ADMIN_TOKEN     — opens the cost dashboard at /admin/usage (optional)
+#   DEVICECHECK_KEY_ID, DEVICECHECK_PRIVATE_KEY — a DeviceCheck key's id and .p8
+#                     contents, so a reinstall keeps "this month's free scans are
+#                     used up" (optional; without them a warning is logged)
 
 [vars]
 # "<Apple Team ID>.<bundle ID>". App Attest keys are bound to this app.
@@ -27,6 +30,18 @@ ALLOW_DEV_SESSIONS = "false"
 # Tokens a device may use per UTC day before AI calls get 429 "daily_limit"
 # (src/usage.ts). Far above normal use; it stops runaway or abused devices.
 DAILY_TOKEN_CAP = "1500000"
+# Free tier and subscription (src/plans.ts; design doc section 10).
+# PROVISIONAL numbers (section 15, item 1): the doc's suggestions, to be set
+# once the cost dashboard shows real users. Changing them needs a deploy,
+# not an app update: the app shows what POST /v1/plan reports. Kept in the
+# USAGE database; tables are created on first use. FREE_LIMITS = "false"
+# turns the limits off for everyone.
+FREE_BOOK_SCANS_PER_MONTH = "3"
+FREE_LIVE_READINGS_PER_DAY = "2"
+FREE_IMPROVEMENTS_PER_BOOK_PER_WEEK = "1"
+FREE_FAMILY_MEMBERS = "2"
+SUBSCRIPTION_DEVICES = "10"
+SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plus.yearly"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"
