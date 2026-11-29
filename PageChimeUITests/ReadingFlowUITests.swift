@@ -80,7 +80,8 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.switches["analyzePicturesToggle"].waitForExistence(timeout: 5), "The picture setting is there")
         let guide = app.buttons["How to use PageChime"]
-        if !guide.waitForExistence(timeout: 2) { app.swipeUp() }
+        // Subscription, improvement and account sections sit above it now.
+        for _ in 0..<4 where !(guide.waitForExistence(timeout: 1) && guide.isHittable) { app.swipeUp() }
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         guide.tap()
         XCTAssertTrue(app.staticTexts["welcomeTitle"].waitForExistence(timeout: 5))
