@@ -989,7 +989,11 @@ async function openAI(options: BatchOptions, path: string, init: RequestInit = {
     headers: { Authorization: `Bearer ${options.apiKey}`, ...(init.headers ?? {}) },
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new UpstreamError(`OpenAI ${path.split("/")[1]} returned ${response.status}`, 502);
+  if (!response.ok) {
+    // A restricted key needs the Files and Batch scopes (write) for this.
+    const hint = response.status === 401 || response.status === 403 ? " (does the API key have the Files and Batch scopes?)" : "";
+    throw new UpstreamError(`OpenAI ${path.split("/")[1]} returned ${response.status}${hint}`, 502);
+  }
   return response;
 }
 
