@@ -2,8 +2,18 @@ import UIKit
 
 /// The bookshelf: each photographed book as a JSON file (its pages' text and
 /// sound plan) and a small cover picture, in Application Support. Nothing
-/// here leaves the phone.
+/// here leaves the phone, unless the parent signs in: then `ShelfSync` keeps
+/// a copy on the PageChime server (`onChange` tells it what changed).
 final class BookStore {
+    enum Change: Equatable {
+        case saved(UUID)
+        case deleted(UUID)
+    }
+
+    /// Told about every book saved or deleted on this phone (not about books
+    /// restored from the cloud shelf).
+    var onChange: ((Change) -> Void)?
+
     static let shared = BookStore(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Books", isDirectory: true))
 
@@ -40,6 +50,7 @@ final class BookStore {
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try encoder.encode(book).write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+            onChange?(.saved(book.id))
         } catch {
             print("BookStore: couldn't save \(book.id): \(error)")
         }
@@ -48,6 +59,7 @@ final class BookStore {
     func saveCover(_ jpeg: Data, for id: UUID) {
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         try? jpeg.write(to: url(id, "jpg"), options: [.atomic, .completeFileProtection])
+        onChange?(.saved(id))
     }
 
     func cover(for id: UUID) -> UIImage? {
@@ -55,6 +67,43 @@ final class BookStore {
     }
 
     func delete(_ id: UUID) {
+        remove(id)
+        onChange?(.deleted(id))
+    }
+
+    // MARK: - For the cloud shelf
+
+    /// The book as stored, to upload.
+    func data(of id: UUID) -> Data? {
+        try? Data(contentsOf: url(id, "json"))
+    }
+
+    func coverData(for id: UUID) -> Data? {
+        try? Data(contentsOf: url(id, "jpg"))
+    }
+
+    /// When the book was last saved on this phone.
+    func modifiedAt(_ id: UUID) -> Date? {
+        (try? fileManager.attributesOfItem(atPath: url(id, "json").path))?[.modificationDate] as? Date
+    }
+
+    /// Puts a book from the cloud shelf on this phone. False if it can't be read.
+    @discardableResult
+    func restore(json: Data, cover: Data?) -> Bool {
+        guard let book = try? decoder.decode(StoredBook.self, from: json) else { return false }
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try json.write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+            if let cover { try cover.write(to: url(book.id, "jpg"), options: [.atomic, .completeFileProtection]) }
+            return true
+        } catch {
+            print("BookStore: couldn't restore \(book.id): \(error)")
+            return false
+        }
+    }
+
+    /// Removes a book deleted on another device.
+    func remove(_ id: UUID) {
         try? fileManager.removeItem(at: url(id, "json"))
         try? fileManager.removeItem(at: url(id, "jpg"))
     }

@@ -85,6 +85,8 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Theme.surface)
 
+                AccountSection(copy: copy)
+
                 Section {
                     HStack {
                         Text(copy("Reading records", "朗读记录"))

@@ -708,6 +708,11 @@ final class ReadingSessionViewModel: ObservableObject {
         bookStore?.cover(for: id)
     }
 
+    /// Books changed outside the reading flow (restored from the cloud shelf).
+    func reloadShelf() {
+        shelf = bookStore?.all() ?? []
+    }
+
     /// Puts the open book on the shelf once every page is prepared, and
     /// again after a page is retaken or added.
     private func saveBookIfPrepared() {

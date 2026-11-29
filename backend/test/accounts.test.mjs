@@ -30,6 +30,7 @@ class SqliteDatabase {
 
 const BUNDLE = "com.pagechime.app";
 let appleKeys;
+let forgerKeys;
 let p8;
 
 beforeAll(async () => {
@@ -37,6 +38,12 @@ beforeAll(async () => {
     { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true,
     ["sign", "verify"],
+  );
+  // Key generation is slow; done once, outside the tests' time limit.
+  forgerKeys = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign"],
   );
   const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", ec.privateKey));
@@ -148,12 +155,7 @@ describe("identity tokens", () => {
     await reject(identityToken({ nonce, exp: Math.floor(Date.now() / 1000) - 3600 }));
     await reject(identityToken({ nonce: await nonceFor("another challenge") }));
     await reject(identityToken({ nonce }, { kid: "unknown-kid" }));
-    const forger = await crypto.subtle.generateKey(
-      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
-      true,
-      ["sign"],
-    );
-    await reject(identityToken({ nonce }, { keys: forger }));
+    await reject(identityToken({ nonce }, { keys: forgerKeys }));
     await reject(Promise.resolve("not.a.token"));
   });
 

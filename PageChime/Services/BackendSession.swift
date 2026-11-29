@@ -149,7 +149,7 @@ actor AppAttestSessionProvider: SessionProviding {
         if attest.isSupported {
             response = try await attestedSession()
         } else if allowDevSessions {
-            response = try await expect(200, from: http.post("/v1/dev-session"))
+            response = try await expect(200, from: http.post("/v1/dev-session", body: ["device": devDevice()]))
         } else {
             throw BackendError.attestationUnsupported
         }
@@ -198,6 +198,17 @@ actor AppAttestSessionProvider: SessionProviding {
             "challenge": challenge,
         ]))
     }
+
+    /// A stable name for this simulator, so a development server keeps it
+    /// signed in to its account across sessions.
+    private func devDevice() -> String {
+        if let id = defaults.string(forKey: Self.devDeviceDefaultsKey) { return id }
+        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defaults.set(id, forKey: Self.devDeviceDefaultsKey)
+        return id
+    }
+
+    static let devDeviceDefaultsKey = "devSessionDevice"
 
     private func fetchChallenge() async throws -> String {
         let response = try await expect(200, from: http.post("/v1/challenge"))
