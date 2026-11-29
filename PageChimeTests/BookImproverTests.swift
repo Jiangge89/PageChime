@@ -27,6 +27,18 @@ final class FakeImprovementClient: ImprovementClient {
     func deleteBook(_ bookID: UUID) async throws { deleted.append(bookID) }
     func changeRetention(_ retention: ImprovementSettings.Retention) async throws { retentions.append(retention) }
     func forgetUploads() async throws {}
+
+    var shared: [String: SharedBookPlan] = [:]
+    private(set) var sharedAsked: [(isbn: String, since: Int)] = []
+    private(set) var sharing: [Bool] = []
+    func sharedPlan(isbn: String, language: ReadingLanguage, since: Int) async throws -> SharedBookPlan? {
+        sharedAsked.append((isbn, since))
+        return shared[isbn]
+    }
+    func setSharing(_ share: Bool) async throws {
+        if failing { throw BackendError.http(503) }
+        sharing.append(share)
+    }
 }
 
 @MainActor

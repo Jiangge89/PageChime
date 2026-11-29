@@ -55,6 +55,14 @@ FREE_IMPROVEMENTS_PER_BOOK_PER_WEEK = "1"
 FREE_FAMILY_MEMBERS = "2"
 SUBSCRIPTION_DEVICES = "10"
 SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plus.yearly"
+# When other families' improvements change a book's shared plan
+# (src/sharing.ts): an edit needs support minus opposition of at least
+# SHARE_MIN_SUPPORT, each family counting 1, or SHARE_FEEDBACK_WEIGHT when the
+# parent marked that sound wrong themselves. One family alone can get at most
+# SHARE_SOLO_CAP edits accepted per book.
+SHARE_MIN_SUPPORT = "2"
+SHARE_FEEDBACK_WEIGHT = "2"
+SHARE_SOLO_CAP = "3"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"

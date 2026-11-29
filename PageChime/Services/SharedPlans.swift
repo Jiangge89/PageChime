@@ -75,30 +75,43 @@ struct SharedBookPlan: Decodable, Equatable {
     let isbn: String
     let overview: Overview?
     let pages: [Page]
+    /// Other families' improvements (SharedImprovements.swift): the plan's
+    /// version, how many families improved it, this family's part, and the
+    /// edits since the version asked about.
+    var version: Int? = nil
+    var families: Int? = nil
+    var mine: Mine? = nil
+    var changes: [Change]? = nil
 
     /// Which shared page each local page is, by page number. Pages with words
     /// match by fingerprint; a page of pictures only matches the shared
     /// picture page right after the one the page before it matched.
     func match(_ local: [BookPage], language: ReadingLanguage) -> [Int: Page] {
-        var result: [Int: Page] = [:]
+        matchIndices(local, language: language).mapValues { pages[$0] }
+    }
+
+    /// `match`, as indices into `pages`. A page this phone knows only by a
+    /// shared fingerprint matches by that fingerprint.
+    func matchIndices(_ local: [BookPage], language: ReadingLanguage) -> [Int: Int] {
+        var result: [Int: Int] = [:]
         var lastMatched: Int?
         for page in local {
             if page.hasWords {
-                let print = PlanHash.fingerprint(page.text, language)
+                let print = page.text.count >= 3 ? PlanHash.fingerprint(page.text, language) : Set(page.fingerprint ?? [])
                 let best = pages.indices.filter { pages[$0].hasText }
                     .map { ($0, PlanHash.similarity(print, Set(pages[$0].fingerprint))) }
                     .max { $0.1 < $1.1 }
                 if let best, best.1 >= PlanHash.samePage {
-                    result[page.number] = pages[best.0]
+                    result[page.number] = best.0
                     lastMatched = best.0
                 } else {
                     lastMatched = nil
                 }
             } else if let previous = lastMatched, pages.indices.contains(previous + 1), !pages[previous + 1].hasText {
-                result[page.number] = pages[previous + 1]
+                result[page.number] = previous + 1
                 lastMatched = previous + 1
             } else if lastMatched == nil, page.number == 1, let first = pages.first, !first.hasText {
-                result[page.number] = first
+                result[page.number] = 0
                 lastMatched = 0
             } else {
                 lastMatched = nil
