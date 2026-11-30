@@ -8,7 +8,8 @@
  *                            → {token, expiresIn, account, created}
  *   POST   /v1/auth/signout → {token, expiresIn} (a session without the account)
  *   GET    /v1/account      → {account: {id, createdAt, shelves}}
- *   DELETE /v1/account      → deletes the account and all its data; revokes
+ *   DELETE /v1/account      → deletes the account and all its data (and this
+ *                             phone's readings waiting for improvement); revokes
  *                             Sign in with Apple; leaves its family (src/families.ts)
  *                             → {deleted, appleAccess, family, token, expiresIn}
  *   GET    /v1/shelves/<shelf>/books          → {books: [{id, modifiedAt, deleted}]}
@@ -44,6 +45,7 @@ import {
   type AppleClientConfig,
 } from "./appleAuth";
 import { textEncoder } from "./encoding";
+import { forgetUploads, ownerOf as improveOwnerOf } from "./improve";
 import type { Env, RequestOptions } from "./index";
 import { createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 
@@ -234,6 +236,10 @@ export async function handleAccountRequest(
     if (request.method === "DELETE") {
       const removed = await deleteAccount(db, accountId);
       if (!removed) return signedOut();
+      // Readings this phone uploaded for improvement and not yet used go too
+      // (design doc 4.2). They belong to the device, not the account, so the
+      // account's other phones keep theirs until they're used or expire.
+      if (env.IMPROVE) await forgetUploads(env.IMPROVE, await improveOwnerOf(session.sub));
       const appleAccess = await revokeAppleAccess(env, removed.appleRefresh);
       console.log(`account deleted; apple access ${appleAccess}`);
       // family: what happened to the account's family ("left", "handedOver", "dissolved") or null.

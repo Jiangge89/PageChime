@@ -5,6 +5,7 @@ import { handleRequest } from "../src/index";
 import { clientSecret, nonceFor, openToken, resetAppleKeyCache, sealToken, verifyIdentityToken } from "../src/appleAuth";
 import { fromBase64, sha256, textEncoder, toBase64, toBase64Url } from "../src/encoding";
 import { verifySessionToken } from "../src/tokens";
+import { forgetUploads, ownerOf as improveOwnerOf } from "../src/improve";
 import { createAssertion, createAttestation, createAuthority, createDeviceKey, testEnv } from "./helpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
@@ -106,6 +107,7 @@ function device(env, name) {
     return { status: response.status, body: await response.json() };
   };
   return {
+    env,
     request,
     get token() {
       return token;
@@ -452,6 +454,30 @@ describe("deleting the account", () => {
     expect(env.ACCOUNTS.rows("shelf_books")).toEqual([]);
     expect(warn.mock.calls.some(([message]) => String(message).includes("revoke skipped"))).toBe(true);
     warn.mockRestore();
+  });
+
+  it("deletes the phone's readings still waiting for improvement, and keeps improved plans and others' readings", async () => {
+    const improve = new SqliteDatabase();
+    const { phone } = await signedInWithBook({ IMPROVE: improve });
+    const phoneOwner = await improveOwnerOf((await verifySessionToken(phone.env.TOKEN_SECRET, phone.token)).sub);
+    await forgetUploads(improve, phoneOwner); // creates the tables
+    const add = (id, owner, status, upload) => {
+      improve.db.prepare("INSERT INTO improve_books (id, owner, book_id, language, created_at) VALUES (?, ?, ?, 'en', '2026-11-30')").run(id, owner, `BOOK-${id}`);
+      improve.db
+        .prepare("INSERT INTO improve_jobs (book, reason, status, upload, share, month, created_at) VALUES (?, 'feedback', ?, ?, 0, '2026-11', '2026-11-30')")
+        .run(id, status, upload);
+    };
+    add(1, phoneOwner, "queued", "{\"readings\":[]}");
+    add(2, phoneOwner, "done", null);
+    add(3, "someone-else", "queued", "{\"readings\":[]}");
+
+    expect((await phone.request("DELETE", "/v1/account")).body).toMatchObject({ deleted: true });
+    const jobs = improve.rows("improve_jobs").map(({ book, status, upload }) => ({ book, status, upload }));
+    expect(jobs).toEqual([
+      { book: 1, status: "deleted", upload: null },
+      { book: 2, status: "done", upload: null },
+      { book: 3, status: "queued", upload: "{\"readings\":[]}" },
+    ]);
   });
 
   it("deletes the data even if Apple's revoke fails", async () => {
