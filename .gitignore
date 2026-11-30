@@ -27,3 +27,6 @@ PageChime/Config/Secrets.swift
 .idea/
 *.xcworkspace
 !*.xcodeproj
+
+# Wrangler cache (Pages deploys from the repo root)
+.wrangler/

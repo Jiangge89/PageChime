@@ -35,13 +35,17 @@ backend/node_modules/.bin/wrangler pages deploy site --project-name pagechime-si
 
 ## 联系邮箱
 
-页面上现在写的是 `privacy@pagechime.cliffdao.com`（隐私）和 `support@pagechime.cliffdao.com`（帮助）。
+隐私和帮助都用 `pagechime@cliffdao.com`（2026-11-30 定）。
 
-**问题**：DNS 规定一个名字有了 CNAME 就不能再有其他记录，所以 `pagechime.cliffdao.com` 用 CNAME 接网站后，就不能再加收邮件用的 MX 记录，这两个地址收不到信。可以：
+没有用 `privacy@pagechime.cliffdao.com`：DNS 规定一个名字有了 CNAME 就不能再有其他记录，`pagechime.cliffdao.com` 用 CNAME 接了网站，就不能再加收邮件用的 MX 记录。主域名 `cliffdao.com` 上加 MX 不和网站冲突。
 
-- **改用主域名的地址**，比如 `pagechime@cliffdao.com`（推荐，一个地址管隐私和帮助），MX 加在 `cliffdao.com` 上，和网站不冲突；
-- 或者网站换个名字（比如 `www.pagechime.cliffdao.com`），把 `pagechime.cliffdao.com` 留给邮件。网址会变长，不推荐。
+**收信转发（要你操作）**：现在 `cliffdao.com` 还没有 MX 记录，这个地址收不到信。
 
-**收信转发**到你的邮箱需要一个转发服务（比如 ImprovMX 或 Forward Email，免费版就够），由你注册，然后在 Route 53 加它给的 MX 和 SPF（TXT）记录。Cinnabar 的 `privacy@cinnabar.cliffdao.com` 现在也没有 MX 记录，很可能收不到信，可以一起配。
+1. 注册一个邮件转发服务，比如 ImprovMX 或 Forward Email，免费版就够。
+2. 添加域名 `cliffdao.com`，设置别名 `pagechime` 转发到你的邮箱。
+3. 在 Route 53 的 `cliffdao.com` 托管区域里，加上它给的 MX 记录和 SPF（TXT）记录。
+4. 给 `pagechime@cliffdao.com` 发一封测试邮件确认能收到。
 
-地址定下来后，替换 `site/` 里的邮箱，重新部署即可。
+Cinnabar 的 `privacy@cinnabar.cliffdao.com` 现在也没有 MX 记录，很可能收不到信。可以在同一个服务里再加 `cinnabar.cliffdao.com`，或者把 Cinnabar 也改成主域名的地址。
+
+换地址时，替换 `site/` 里的邮箱，重新部署即可。

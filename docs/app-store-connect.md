@@ -62,6 +62,7 @@
 | 隐私政策网址 | `https://pagechime.cliffdao.com/privacy/`（内容在 `site/privacy/index.html`，见 `docs/website.md`）。订阅页和设置里已经链接 |
 | 技术支持网址 | `https://pagechime.cliffdao.com/support/` |
 | 版权 | `2026 duftee` |
+| 联系邮箱 | `pagechime@cliffdao.com`（网站上用的也是它；收信转发还要配，见 `docs/website.md`） |
 | 使用条款 | 订阅页现在链接到苹果的标准 EULA，可以先这样用 |
 | 年龄分级 | 4+；不放进"儿童"分类（设计文档第 11 节） |
 | 审核备注 | 不需要测试账号：不登录也能完整使用。可以写"通过 Apple 登录是可选的，只用于家庭共享书库" |
