@@ -1,6 +1,6 @@
 # App Store Connect 填写清单
 
-上线前在 App Store Connect 里要填的内容，按代码实际收集的数据整理（2026-11-30）。改了服务器存的东西，要同步改这里和 `PageChime/PrivacyInfo.xcprivacy`。这不是法律意见，正式提交前请人确认。
+上线前在 App Store Connect 里要填的内容（以 duftee 的开发者账号发布，团队 ID GY7SG2DH82），按代码实际收集的数据整理（2026-11-30）。改了服务器存的东西，要同步改这里、`PageChime/PrivacyInfo.xcprivacy` 和 `site/privacy/index.html`。这不是法律意见，正式提交前请人确认。
 
 ## 1. App 隐私（隐私标签）
 
@@ -59,7 +59,9 @@
 
 | 项 | 状态 |
 |---|---|
-| 隐私政策网址 | **还没有**，必须有才能提交，订阅页里也要放链接（审核规则 3.1.2）。草稿见 `docs/privacy-policy.md`，需要你给一个联系邮箱，然后决定放在哪里（比如服务器的 `/privacy`） |
+| 隐私政策网址 | `https://pagechime.cliffdao.com/privacy/`（内容在 `site/privacy/index.html`，见 `docs/website.md`）。订阅页和设置里已经链接 |
+| 技术支持网址 | `https://pagechime.cliffdao.com/support/` |
+| 版权 | `2026 duftee` |
 | 使用条款 | 订阅页现在链接到苹果的标准 EULA，可以先这样用 |
 | 年龄分级 | 4+；不放进"儿童"分类（设计文档第 11 节） |
 | 审核备注 | 不需要测试账号：不登录也能完整使用。可以写"通过 Apple 登录是可选的，只用于家庭共享书库" |

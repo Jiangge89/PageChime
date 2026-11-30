@@ -13,6 +13,9 @@ struct PaywallView: View {
 
     /// Apple's standard licence agreement, until PageChime has its own terms.
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    /// The site in site/ (docs/website.md).
+    static let privacyURL = URL(string: "https://pagechime.cliffdao.com/privacy/")!
+    static let supportURL = URL(string: "https://pagechime.cliffdao.com/support/")!
 
     var body: some View {
         SubscriptionStoreView(productIDs: SubscriptionStore.productIDs) {
@@ -23,6 +26,7 @@ struct PaywallView: View {
         .storeButton(.visible, for: .restorePurchases)
         .storeButton(.visible, for: .cancellation)
         .subscriptionStorePolicyDestination(url: Self.termsURL, for: .termsOfService)
+        .subscriptionStorePolicyDestination(url: Self.privacyURL, for: .privacyPolicy)
         .onInAppPurchaseCompletion { _, result in
             if case .success(.success) = result {
                 await store.refresh()

@@ -1,0 +1,42 @@
+:root {
+  --night: #0f1430;
+  --surface: #1a2148;
+  --text: #f4efe4;
+  --muted: #a7aec8;
+  --gold: #f2b45a;
+  --line: rgba(244, 239, 228, 0.12);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--night);
+  color: var(--text);
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+}
+a { color: var(--gold); }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+header.site { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+header.site img { width: 44px; height: 44px; border-radius: 10px; }
+header.site a { color: var(--text); text-decoration: none; font-weight: 600; font-size: 18px; }
+nav { margin-left: auto; display: flex; gap: 16px; font-size: 15px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a[aria-current="page"] { color: var(--gold); }
+h1 { font-size: 30px; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 21px; margin: 36px 0 8px; }
+h3 { font-size: 17px; margin: 24px 0 6px; }
+p, li { color: var(--text); }
+.muted { color: var(--muted); }
+.lang { display: flex; gap: 12px; margin: 0 0 24px; font-size: 15px; }
+.table { overflow-x: auto; margin: 12px 0; }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+section.card { background: var(--surface); border-radius: 14px; padding: 20px; margin: 16px 0; }
+section.card h3 { margin-top: 0; }
+section.card p { margin-bottom: 0; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 48px 0; }
+footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
+.hero { text-align: center; padding: 40px 0 8px; }
+.hero img { width: 112px; height: 112px; border-radius: 24px; }
+.hero p { color: var(--muted); font-size: 18px; max-width: 520px; margin: 12px auto 0; }

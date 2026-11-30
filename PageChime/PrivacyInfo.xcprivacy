@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Privacy manifest (required for App Store uploads). Keep in step with
-  docs/app-store-privacy.md, which explains each entry.
+  docs/app-store-connect.md (section 1) and site/privacy/index.html.
 -->
 <plist version="1.0">
 <dict>

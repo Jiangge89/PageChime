@@ -108,6 +108,10 @@ struct SettingsView: View {
                     }
                     .disabled(recordCount == 0)
                     .accessibilityIdentifier("deleteRecords")
+                    Link(String(localized: "Privacy Policy"), destination: PaywallView.privacyURL)
+                        .accessibilityIdentifier("privacyPolicy")
+                    Link(String(localized: "Help and Support"), destination: PaywallView.supportURL)
+                        .accessibilityIdentifier("support")
                 } header: {
                     Text(String(localized: "Privacy"))
                 } footer: {
