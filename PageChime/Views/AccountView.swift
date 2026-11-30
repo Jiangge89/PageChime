@@ -128,8 +128,8 @@ struct SignInView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
                     Text(copy(
-                        "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you, and your family if you make one, can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone.",
-                        "书架上的每本书：书名、ISBN、每页的文字、音效方案、封面小图和你标的「不对」。只有你（建了家庭的话还有家人）能看到，删除这本书或删除账号时一起删掉。读书时听到的文字仍只留在这台手机上。"
+                        "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you, and your family if you make one, can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone, unless you turn on \u{201C}Improve books after reading\u{201D}; then they're deleted from the server once the book is improved.",
+                        "书架上的每本书：书名、ISBN、每页的文字、音效方案、封面小图和你标的「不对」。只有你（建了家庭的话还有家人）能看到，删除这本书或删除账号时一起删掉。读书时听到的文字只留在这台手机上；开启「读后改进」时会上传，改进完立即从服务器删除。"
                     ))
                     .font(.footnote)
                     .foregroundStyle(.secondary)

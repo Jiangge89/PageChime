@@ -2,12 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSCameraUsageDescription</key>
-	<string>PageChime can scan the page you're about to read so its sounds play the moment you reach them. The text is read on your device; the photo is never uploaded or saved.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>PageChime listens to your storytelling to play matching sound effects. Your voice is processed during the reading session and is never saved.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>PageChime uses speech recognition to follow your reading and play the story&apos;s sounds. The words it hears are kept on this phone only, as a record of the reading that you can delete in Settings.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -19,12 +13,12 @@
 			</array>
 		</dict>
 	</array>
-	<key>PageChimeBackendURL</key>
-	<string>$(PAGECHIME_BACKEND_URL)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>PageChimeBackendURL</key>
+	<string>$(PAGECHIME_BACKEND_URL)</string>
 </dict>
 </plist>
