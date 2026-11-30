@@ -158,7 +158,7 @@ async function members(db: AccountDatabase, shelfId: string) {
     .prepare(
       `SELECT m.account_id, m.role, m.joined_at, n.name FROM shelf_members m
        LEFT JOIN family_names n ON n.shelf_id = m.shelf_id AND n.account_id = m.account_id
-       WHERE m.shelf_id = ?1 ORDER BY m.joined_at, m.account_id`,
+       WHERE m.shelf_id = ?1 ORDER BY m.role = 'owner' DESC, m.joined_at, m.rowid`,
     )
     .bind(shelfId)
     .all<{ account_id: string; role: string; joined_at: string; name: string | null }>();
