@@ -10,6 +10,8 @@ struct ImprovementSheet: View {
 
     @State private var retention: ImprovementSettings.Retention = .sevenDays
     @State private var share = true
+    private var perBook: Int { SubscriptionStore.shared.freeImprovementsPerBook }
+    private var perMonth: Int { SubscriptionStore.shared.freeImprovementsPerMonth }
 
     var body: some View {
         ScrollView {
@@ -41,7 +43,7 @@ struct ImprovementSheet: View {
                 ))
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(copy("Keep the uploaded words for", "上传的文字保存多久"))
+                    Text(copy("Keep the uploaded words at most", "上传的文字最多保存多久"))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     Picker(copy("Keep for", "保存期限"), selection: $retention) {
@@ -52,8 +54,8 @@ struct ImprovementSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("improveRetention")
                     Text(copy(
-                        "Deleted from the server after that. The improved sound plan has no words in it and stays.",
-                        "到期后从服务器删除。改进后的音效方案不含文字，会一直保留。"
+                        "Deleted from the server as soon as the book is improved, usually within a day; if it hasn't been by then, after this long. The improved sound plan has no words in it and stays.",
+                        "改进一做完就从服务器删除，通常一天之内；如果到期还没改进，也会删除。改进后的音效方案不含文字，会一直保留。"
                     ))
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
@@ -78,8 +80,8 @@ struct ImprovementSheet: View {
                 .accessibilityIdentifier("improveShare")
 
                 Text(copy(
-                    "Free: improvement is included, with a limit on how often each book is improved. You can change all of this in Settings.",
-                    "免费版也能用读后改进，但每本书改进的次数有上限。以上都可以之后在设置里改。"
+                    "Free: improvements you share aren't limited. Without sharing (or for a book without a barcode), each book is improved up to \(perBook) times a month, \(perMonth) in all. You can change all of this in Settings.",
+                    "免费版：分享的改进不限次数；不分享（或者书没有条码）时，每本书每月最多改进 \(perBook) 次，每月一共 \(perMonth) 次。以上都可以之后在设置里改。"
                 ))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.faint)

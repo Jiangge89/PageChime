@@ -52,6 +52,10 @@ IMPROVE_MONTHLY_CAP = "2"
 FREE_BOOK_SCANS_PER_MONTH = "3"
 FREE_LIVE_READINGS_PER_DAY = "2"
 FREE_FAMILY_MEMBERS = "2"
+# Improvements that aren't shared (sharing off, or no barcode), on the free
+# plan: per book and in all, per month. Shared ones aren't limited.
+FREE_PRIVATE_IMPROVEMENTS_PER_BOOK = "2"
+FREE_PRIVATE_IMPROVEMENTS_PER_MONTH = "5"
 SUBSCRIPTION_DEVICES = "10"
 SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plus.yearly"
 # When other families' improvements change a book's shared plan

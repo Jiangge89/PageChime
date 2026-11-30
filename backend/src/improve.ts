@@ -10,13 +10,19 @@
  *   3. the problems (missed, wrong, late sounds, lost page following) of the
  *      readings since the last improvement are more than 15% of the sounds
  *      that should have played, or 3 or more.
- * Only rule 3 is capped: 2 improvements per book per month. Thresholds and
- * the cap are server config (IMPROVE_* in wrangler.toml).
+ * Only rule 3 is capped for everyone: 2 improvements per book per month.
+ * Thresholds and the cap are server config (IMPROVE_* in wrangler.toml).
+ * On the free plan, an improvement that isn't shared (sharing off, or a book
+ * without a barcode, which no other family can use) counts against the free
+ * tier's private allowance, whatever the reason: 2 per book and 5 in all per
+ * month (FREE_PRIVATE_IMPROVEMENTS_* in wrangler.toml, src/plans.ts). Past
+ * that the readings stay on the phone and the app offers the subscription.
  *
  * When it says yes, the app uploads the readings with the book's pages and
- * current plan (POST /v1/improve/upload). They are kept for the retention
- * the family chose (7 days, 30 days or forever) and then deleted by the
- * cron trigger, which also sends waiting books to OpenAI's Batch API (half
+ * current plan (POST /v1/improve/upload). The book's words and what was
+ * heard are deleted as soon as the improvement is done (or has failed for
+ * good); one still waiting is deleted after the retention the family chose
+ * (7 or 30 days) by the cron trigger, which also sends waiting books to OpenAI's Batch API (half
  * price, results within 24 hours) with the whole-book model and collects
  * the results. Each result becomes the book's plan with the next version
  * number, which the app downloads the next time the book opens
@@ -43,7 +49,7 @@ import {
   type OpenAIReply,
 } from "./analyze";
 import { sanitizePage, squash, type PageAnalysis } from "./page";
-import { fingerprint, fnv1a, hashCues, isValidISBN, savePage, tokens, type BookDatabase, type BookLanguage, type SharedCue, type SharedPage } from "./shared";
+import { fingerprint, fnv1a, hashCues, isValidISBN, planLanguage, savePage, tokens, type BookDatabase, type BookLanguage, type SharedCue, type SharedPage } from "./shared";
 import { recordUsageForDevice, type TokenUsage, type UsageDatabase } from "./usage";
 import {
   contributorOf,
@@ -112,11 +118,23 @@ export interface ReadingSignals {
 
 export type ImproveReason = "feedback" | "rating" | "problems";
 
+/** The free plan's allowance for improvements that aren't shared, this month. */
+export interface PrivateAllowance {
+  perBook: number;
+  perMonth: number;
+  /** This book's private improvements this month. */
+  bookUsed: number;
+  /** All of this owner's private improvements this month. */
+  monthUsed: number;
+}
+
 export interface ImproveDecision {
   improve: boolean;
   reason: ImproveReason | null;
   /** Rule 3 held, but the book had its improvements for the month. */
   capped: boolean;
+  /** It would be improved, but the free plan's private improvements are used up. */
+  freeLimit?: { perBook: number; perMonth: number; bookUsed: number; monthUsed: number };
   problems: number;
   expected: number;
 }
@@ -130,7 +148,19 @@ export function problemCount(s: ReadingSignals): number {
  * up): `autoThisMonth` is how many improvements rule 3 has already caused
  * for this book this month.
  */
-export function decideImprovement(readings: ReadingSignals[], autoThisMonth: number, config = DEFAULT_IMPROVE_CONFIG): ImproveDecision {
+export function decideImprovement(
+  readings: ReadingSignals[],
+  autoThisMonth: number,
+  config = DEFAULT_IMPROVE_CONFIG,
+  allowance: PrivateAllowance | null = null,
+): ImproveDecision {
+  const decision = ruleDecision(readings, autoThisMonth, config);
+  if (!decision.improve || !allowance) return decision;
+  if (allowance.bookUsed < allowance.perBook && allowance.monthUsed < allowance.perMonth) return decision;
+  return { ...decision, improve: false, reason: null, freeLimit: { ...allowance } };
+}
+
+function ruleDecision(readings: ReadingSignals[], autoThisMonth: number, config: ImproveConfig): ImproveDecision {
   const problems = readings.reduce((sum, r) => sum + problemCount(r), 0);
   const expected = readings.reduce((sum, r) => sum + r.expected, 0);
   const base = { problems, expected, capped: false };
@@ -148,12 +178,15 @@ export function decideImprovement(readings: ReadingSignals[], autoThisMonth: num
 
 // MARK: - Requests
 
-export type Retention = "7d" | "30d" | "forever";
-const RETENTION_DAYS: Record<Retention, number | null> = { "7d": 7, "30d": 30, forever: null };
+/**
+ * How long an upload waits at most. No "forever": the words are the book's
+ * and the family's, so they never stay on the server once used (or unused).
+ */
+export type Retention = "7d" | "30d";
+const RETENTION_DAYS: Record<Retention, number> = { "7d": 7, "30d": 30 };
 
-export function expiresAt(retention: Retention, from: Date): string | null {
-  const days = RETENTION_DAYS[retention];
-  return days === null ? null : new Date(from.getTime() + days * 86_400_000).toISOString();
+export function expiresAt(retention: Retention, from: Date): string {
+  return new Date(from.getTime() + RETENTION_DAYS[retention] * 86_400_000).toISOString();
 }
 
 const BOOK_ID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
@@ -248,24 +281,25 @@ export function parseSignals(value: unknown): ReadingSignals | null {
 }
 
 export function parseRetention(value: unknown): Retention | null {
-  return value === "7d" || value === "30d" || value === "forever" ? value : null;
+  // "forever" came from builds before it was removed: the longest left.
+  if (value === "forever") return "30d";
+  return value === "7d" || value === "30d" ? value : null;
 }
 
-function parseLanguage(value: unknown): BookLanguage | null {
-  return value === "en" || value === "zh" ? value : null;
-}
 
 /** The book named by a check or an upload: id, language and barcode. */
 export function parseBookRef(value: unknown): Pick<UploadBook, "id" | "language" | "isbn"> | null {
   if (!isObject(value) || typeof value.id !== "string" || !BOOK_ID.test(value.id)) return null;
-  const language = parseLanguage(value.language);
+  const language = planLanguage(value.language);
   if (!language) return null;
   const isbn = typeof value.isbn === "string" && isValidISBN(value.isbn) ? value.isbn : null;
   return { id: value.id.toUpperCase(), language, isbn };
 }
 
-/** POST /v1/improve/check: {book, readings: [{id, signals}]}. */
-export function parseCheck(body: unknown): { book: Pick<UploadBook, "id" | "language" | "isbn">; readings: { id: string; signals: ReadingSignals }[] } | null {
+/** POST /v1/improve/check: {book, readings: [{id, signals}], share?}. */
+export function parseCheck(
+  body: unknown,
+): { book: Pick<UploadBook, "id" | "language" | "isbn">; readings: { id: string; signals: ReadingSignals }[]; share: boolean } | null {
   if (!isObject(body)) return null;
   const book = parseBookRef(body.book);
   if (!book || !Array.isArray(body.readings) || body.readings.length === 0) return null;
@@ -276,7 +310,7 @@ export function parseCheck(body: unknown): { book: Pick<UploadBook, "id" | "lang
     if (!signals) return null;
     readings.push({ id: item.id.toUpperCase(), signals });
   }
-  return { book, readings };
+  return { book, readings, share: body.share === true };
 }
 
 function parseCues(value: unknown): UploadCue[] {
@@ -517,6 +551,37 @@ async function autoImprovementsThisMonth(db: ImproveDatabase, book: number, now:
   return Number(results[0]?.n ?? 0);
 }
 
+/** The free plan's limits on improvements that aren't shared; null when they don't apply (subscribed). */
+export interface PrivateLimits {
+  perBook: number;
+  perMonth: number;
+}
+
+/**
+ * Private improvements this month (not shared, or of a book without a
+ * barcode): this book's and all of the owner's. Null when the free limits
+ * don't apply, or this improvement is shared.
+ */
+async function privateAllowance(
+  db: ImproveDatabase,
+  owner: string,
+  book: BookRow,
+  shared: boolean,
+  limits: PrivateLimits | null,
+  now: Date,
+): Promise<PrivateAllowance | null> {
+  if (!limits || (shared && book.isbn)) return null;
+  const { results } = await db
+    .prepare(
+      `SELECT COUNT(*) AS month, COALESCE(SUM(CASE WHEN j.book = ?2 THEN 1 ELSE 0 END), 0) AS book
+       FROM improve_jobs j JOIN improve_books b ON b.id = j.book
+       WHERE b.owner = ?1 AND j.month = ?3 AND j.status != 'deleted' AND (j.share = 0 OR b.isbn IS NULL)`,
+    )
+    .bind(owner, book.id, monthOf(now))
+    .all<{ month: number; book: number }>();
+  return { ...limits, bookUsed: Number(results[0]?.book ?? 0), monthUsed: Number(results[0]?.month ?? 0) };
+}
+
 /** Decides for the book (and notes each reading's counts for the dashboard). */
 export async function checkBook(
   db: ImproveDatabase,
@@ -524,6 +589,7 @@ export async function checkBook(
   check: NonNullable<ReturnType<typeof parseCheck>>,
   config: ImproveConfig,
   now = new Date(),
+  limits: PrivateLimits | null = null,
 ): Promise<ImproveDecision & { version: number }> {
   await ensureSchema(db);
   const book = await upsertBook(db, owner, check.book, now);
@@ -536,31 +602,48 @@ export async function checkBook(
       .bind(book.id, id, book.plan_version, problemCount(signals), signals.expected, signals.rating, now.toISOString().slice(0, 10))
       .run();
   }
-  const decision = decideImprovement(check.readings.map((r) => r.signals), await autoImprovementsThisMonth(db, book.id, now), config);
+  // A book already waiting for the next batch takes more readings without
+  // another improvement, so the free allowance doesn't stop it.
+  const allowance = (await waitingJob(db, book.id)) ? null : await privateAllowance(db, owner, book, check.share, limits, now);
+  const decision = decideImprovement(check.readings.map((r) => r.signals), await autoImprovementsThisMonth(db, book.id, now), config, allowance);
   return { ...decision, version: book.plan_version };
 }
 
 export type UploadOutcome =
   | { status: "queued"; reason: ImproveReason; job: number }
-  | { status: "kept"; capped: boolean };
+  | { status: "kept"; capped: boolean; freeLimit?: ImproveDecision["freeLimit"] };
+
+async function waitingJob(db: ImproveDatabase, book: number): Promise<{ id: number; reason: ImproveReason; upload: string } | null> {
+  const { results } = await db
+    .prepare("SELECT id, reason, upload FROM improve_jobs WHERE book = ?1 AND status = 'queued' AND upload IS NOT NULL ORDER BY id DESC LIMIT 1")
+    .bind(book)
+    .all<{ id: number; reason: ImproveReason; upload: string }>();
+  return results[0] ?? null;
+}
 
 /**
  * Stores an upload for the next batch if the rule says so; otherwise keeps
  * nothing (the phone keeps the readings and sends them again later). A book
  * already waiting for the next batch gets these readings added to it.
  */
-export async function storeUpload(db: ImproveDatabase, owner: string, upload: Upload, config: ImproveConfig, now = new Date()): Promise<UploadOutcome> {
+export async function storeUpload(
+  db: ImproveDatabase,
+  owner: string,
+  upload: Upload,
+  config: ImproveConfig,
+  now = new Date(),
+  limits: PrivateLimits | null = null,
+): Promise<UploadOutcome> {
   await ensureSchema(db);
   const book = await upsertBook(db, owner, upload.book, now);
-  const decision = decideImprovement(upload.readings.map((r) => r.signals), await autoImprovementsThisMonth(db, book.id, now), config);
-  if (!decision.improve || !decision.reason) return { status: "kept", capped: decision.capped };
+  const waiting = await waitingJob(db, book.id);
+  const allowance = waiting ? null : await privateAllowance(db, owner, book, upload.share, limits, now);
+  const decision = decideImprovement(upload.readings.map((r) => r.signals), await autoImprovementsThisMonth(db, book.id, now), config, allowance);
+  if (!decision.improve || !decision.reason) {
+    return decision.freeLimit ? { status: "kept", capped: decision.capped, freeLimit: decision.freeLimit } : { status: "kept", capped: decision.capped };
+  }
 
   const expires = expiresAt(upload.retention, now);
-  const { results } = await db
-    .prepare("SELECT id, reason, upload FROM improve_jobs WHERE book = ?1 AND status = 'queued' AND upload IS NOT NULL ORDER BY id DESC LIMIT 1")
-    .bind(book.id)
-    .all<{ id: number; reason: ImproveReason; upload: string }>();
-  const waiting = results[0];
   if (waiting) {
     const earlier = JSON.parse(waiting.upload) as Upload;
     const seen = new Set(upload.readings.map((r) => r.id));
@@ -613,8 +696,7 @@ export async function changeRetention(db: ImproveDatabase, owner: string, retent
   const days = RETENTION_DAYS[retention];
   const { meta } = await db
     .prepare(
-      `UPDATE improve_jobs SET expires_at = CASE WHEN ?2 IS NULL THEN NULL
-         ELSE strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+' || ?2 || ' days') END
+      `UPDATE improve_jobs SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+' || ?2 || ' days')
        WHERE upload IS NOT NULL AND book IN (SELECT id FROM improve_books WHERE owner = ?1)`,
     )
     .bind(owner, days)
@@ -995,7 +1077,12 @@ export async function saveResult(
     .prepare("UPDATE improve_books SET plan = ?2, plan_version = ?3, changes = ?4, improved_at = ?5 WHERE id = ?1")
     .bind(row.book, JSON.stringify(hashedPages(pages, upload.book.language)), version, JSON.stringify(changes), now.toISOString())
     .run();
-  await db.prepare("UPDATE improve_jobs SET status = 'done', result_version = ?2 WHERE id = ?1").bind(jobId, version).run();
+  // Done: the book's words and what was heard are deleted now, whatever
+  // the retention. The improved plan above has hashes only.
+  await db
+    .prepare("UPDATE improve_jobs SET status = 'done', result_version = ?2, upload = NULL, expires_at = NULL WHERE id = ?1")
+    .bind(jobId, version)
+    .run();
 
   // Shared by ISBN (sharing on): what the improvement changed on pages the
   // shared plan has are the family's votes (sharing.ts); pages of a
@@ -1206,8 +1293,14 @@ export async function collectBatches(db: ImproveDatabase, options: BatchOptions)
     for (const job of left) {
       if (finished.has(job.id)) continue;
       failed++;
+      // Failed for good: its words are deleted too.
       await db
-        .prepare("UPDATE improve_jobs SET status = ?2, batch_id = NULL WHERE id = ?1")
+        .prepare(
+          `UPDATE improve_jobs SET status = ?2, batch_id = NULL,
+             upload = CASE WHEN ?2 = 'failed' THEN NULL ELSE upload END,
+             expires_at = CASE WHEN ?2 = 'failed' THEN NULL ELSE expires_at END
+           WHERE id = ?1`,
+        )
         .bind(job.id, job.attempts >= MAX_ATTEMPTS ? "failed" : "queued")
         .run();
     }

@@ -114,6 +114,7 @@ describe("plan", () => {
         bookScans: { limit: 3, used: 0, remaining: 3 },
         liveReadings: { limit: 2, used: 0, remaining: 2 },
         familyMembers: 2,
+        privateImprovements: { perBook: 2, perMonth: 5 },
       },
       deviceCheck: "off",
     });

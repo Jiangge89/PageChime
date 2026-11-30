@@ -178,7 +178,7 @@ extension SettingsView {
             .tint(Theme.gold)
             .accessibilityIdentifier("improveToggle")
             if improver.settings.enabled {
-                Picker(copy("Keep uploaded words", "上传的文字保存"), selection: Binding(
+                Picker(copy("Keep uploaded words at most", "上传的文字最多保存"), selection: Binding(
                     get: { improver.settings.retention },
                     set: { improver.setRetention($0) }
                 )) {
@@ -209,8 +209,8 @@ extension SettingsView {
             Text(copy("Improve books after reading", "读后改进"))
         } footer: {
             Text(copy(
-                "Sends a book's readings (the words heard, which sounds played, what you marked wrong, your rating) and its pages' words through the PageChime server to OpenAI, only when they need it: after you mark a sound wrong, give 1–3 stars, or when several sounds went wrong. The book comes back with better sounds and a new version. The uploaded words are deleted after the time you choose; the improved plan has no words and stays. Sharing sends only which sounds go where, as hashes, for books with a photographed barcode. Free: each book is improved a limited number of times.",
-                "只在需要时（你点过「这个不对」、打了 1–3 星，或者问题比较多）把这本书的朗读记录（听到的文字、响了哪些音效、你说不对的地方、打分）和每页的文字经 PageChime 服务器发给 OpenAI 分析，书会换成更好的音效方案并升一个版本。上传的文字到期删除，改进后的方案不含文字，会一直保留。分享只发送拍了条码的书的音效选择和哈希。免费版每本书改进的次数有上限。"
+                "Sends a book's readings (the words heard, which sounds played, what you marked wrong, your rating) and its pages' words through the PageChime server to OpenAI, only when they need it: after you mark a sound wrong, give 1–3 stars, or when several sounds went wrong. The book comes back with better sounds and a new version. The uploaded words are deleted as soon as the book is improved (at the latest after the time you choose); the improved plan has no words and stays. Sharing sends only which sounds go where, as hashes, for books with a photographed barcode. Free: shared improvements aren't limited; without sharing, each book is improved up to \(subscriptions.freeImprovementsPerBook) times a month, \(subscriptions.freeImprovementsPerMonth) in all.",
+                "只在需要时（你点过「这个不对」、打了 1–3 星，或者问题比较多）把这本书的朗读记录（听到的文字、响了哪些音效、你说不对的地方、打分）和每页的文字经 PageChime 服务器发给 OpenAI 分析，书会换成更好的音效方案并升一个版本。上传的文字在改进做完后立即删除（最晚到期删除），改进后的方案不含文字，会一直保留。分享只发送拍了条码的书的音效选择和哈希。免费版：分享的改进不限次数；不分享时每本书每月最多 \(subscriptions.freeImprovementsPerBook) 次，每月一共 \(subscriptions.freeImprovementsPerMonth) 次。"
             ))
         }
         .listRowBackground(Theme.surface)

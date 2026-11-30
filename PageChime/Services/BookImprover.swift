@@ -18,10 +18,12 @@ struct PlanChanges: Codable, Equatable {
 /// The family's choices, asked once on the summary page after a reading and
 /// changeable in Settings.
 struct ImprovementSettings: Codable, Equatable {
+    /// The longest the uploaded words wait for their improvement. They're
+    /// deleted as soon as it's done; there's no "keep" (they're the book's
+    /// words and the family's voices).
     enum Retention: String, Codable, CaseIterable, Identifiable {
         case sevenDays = "7d"
         case thirtyDays = "30d"
-        case forever
 
         var id: String { rawValue }
 
@@ -29,8 +31,14 @@ struct ImprovementSettings: Codable, Equatable {
             switch self {
             case .sevenDays: return copy("7 days", "7 天")
             case .thirtyDays: return copy("30 days", "30 天")
-            case .forever: return copy("Keep", "一直保留")
             }
+        }
+
+        /// "forever", from before it was removed, becomes the longest left,
+        /// so the rest of the family's choices aren't lost with it.
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer().decode(String.self)
+            self = Retention(rawValue: value) ?? .thirtyDays
         }
     }
 
@@ -149,6 +157,9 @@ struct ImprovementDecision: Equatable {
     var reason: String?
     /// The automatic check held, but the book had its improvements for the month.
     var capped: Bool
+    /// It would be improved, but the free plan's improvements that aren't
+    /// shared are used up this month (2 per book, 5 in all, from the server).
+    var freeLimit = false
 }
 
 enum UploadOutcome: Equatable {
@@ -156,11 +167,14 @@ enum UploadOutcome: Equatable {
     case queued
     /// The server didn't take it: the readings stay on the phone and add up.
     case kept
+    /// Kept, because the free plan's improvements that aren't shared are
+    /// used up this month: the readings wait, and the app offers Plus.
+    case freeLimit
 }
 
 /// The improvement endpoints of the PageChime API.
 protocol ImprovementClient {
-    func check(_ book: StoredBook, readings: [ReadingRecord]) async throws -> ImprovementDecision
+    func check(_ book: StoredBook, readings: [ReadingRecord], share: Bool) async throws -> ImprovementDecision
     func upload(_ book: StoredBook, readings: [ReadingRecord], retention: ImprovementSettings.Retention, share: Bool) async throws -> UploadOutcome
     /// Nil until the book has been improved.
     func plan(of bookID: UUID) async throws -> ImprovedPlan?
@@ -235,14 +249,19 @@ enum ImprovementPayload {
 struct BackendImprovementClient: ImprovementClient {
     let backend: Backend
 
-    func check(_ book: StoredBook, readings: [ReadingRecord]) async throws -> ImprovementDecision {
+    func check(_ book: StoredBook, readings: [ReadingRecord], share: Bool) async throws -> ImprovementDecision {
         let body: [String: Any] = [
             "book": ImprovementPayload.bookRef(book),
             "readings": readings.map { ["id": $0.id.uuidString, "signals": ImprovementPayload.signals($0.signals)] },
+            // Shared improvements of a book with a barcode aren't limited on the free plan.
+            "share": share,
         ]
         let (status, json) = try await backend.authorized { try await backend.api.post("/v1/improve/check", body: body, bearer: $0) }
         guard status == 200 else { throw BackendError.http(status) }
-        return ImprovementDecision(improve: json["improve"] as? Bool ?? false, reason: json["reason"] as? String, capped: json["capped"] as? Bool ?? false)
+        return ImprovementDecision(
+            improve: json["improve"] as? Bool ?? false, reason: json["reason"] as? String, capped: json["capped"] as? Bool ?? false,
+            freeLimit: json["freeLimit"] is [String: Any]
+        )
     }
 
     func upload(_ book: StoredBook, readings: [ReadingRecord], retention: ImprovementSettings.Retention, share: Bool) async throws -> UploadOutcome {
@@ -255,7 +274,8 @@ struct BackendImprovementClient: ImprovementClient {
         // The book's text and the readings: the slower session.
         let (status, json) = try await backend.authorized { try await backend.pages.post("/v1/improve/upload", body: body, bearer: $0) }
         guard status == 200 else { throw BackendError.http(status) }
-        return json["status"] as? String == "queued" ? .queued : .kept
+        if json["status"] as? String == "queued" { return .queued }
+        return json["freeLimit"] is [String: Any] ? .freeLimit : .kept
     }
 
     func plan(of bookID: UUID) async throws -> ImprovedPlan? {
@@ -422,9 +442,9 @@ final class BookImprover: ObservableObject {
             let pending = pendingReadings(of: id)
             guard !pending.isEmpty, let book = books.book(id) else { continue }
             do {
-                let decision = try await client.check(book, readings: pending)
+                let decision = try await client.check(book, readings: pending, share: settings.share)
                 guard decision.improve else {
-                    outcomes[id] = .kept
+                    outcomes[id] = decision.freeLimit ? .freeLimit : .kept
                     continue
                 }
                 let sent = Array(pending.suffix(Self.maxReadings))
@@ -448,6 +468,21 @@ final class BookImprover: ObservableObject {
         }
         return outcomes
     }
+
+    /// After a reading whose book couldn't be improved because the free
+    /// plan's improvements are used up: offer Plus, at most once a day so
+    /// it doesn't come up after every reading.
+    func shouldOfferSubscription(after outcomes: [UUID: UploadOutcome]) -> Bool {
+        guard outcomes.values.contains(.freeLimit) else { return false }
+        let today = now()
+        if let last = defaults.object(forKey: Self.subscriptionOfferedKey) as? Date, Calendar.current.isDate(last, inSameDayAs: today) {
+            return false
+        }
+        defaults.set(today, forKey: Self.subscriptionOfferedKey)
+        return true
+    }
+
+    static let subscriptionOfferedKey = "improvementSubscriptionOffered"
 
     /// When the book opens: its own improved plan if one is due, then other
     /// families' improvements to its shared plan; true when the book on the

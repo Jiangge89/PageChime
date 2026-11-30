@@ -87,6 +87,7 @@ import {
   storeUpload,
   type ImproveDatabase,
   type ImproveEnv,
+  type PrivateLimits,
 } from "./improve";
 import { isValidISBN, loadSharedBook, planLanguage, saveOverview, savePage, type BookDatabase, type BookLanguage } from "./shared";
 import { contributorOf, sharedUpdates, sharingConfig } from "./sharing";
@@ -720,16 +721,16 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
     case "/v1/improve/check": {
       const check = parseCheck(await readJson(request));
       if (!check) return error(400, "a book and readings with their counts are required");
-      return json(await checkBook(db, owner, check, config));
+      return json(await checkBook(db, owner, check, config, new Date(), await privateLimits(env, session)));
     }
     case "/v1/improve/upload": {
       const upload = parseUpload(await readJson(request, MAX_UPLOAD_BYTES));
       if (!upload) return error(400, "a book, readings and a retention are required");
-      return json(await storeUpload(db, owner, upload, config));
+      return json(await storeUpload(db, owner, upload, config, new Date(), await privateLimits(env, session)));
     }
     case "/v1/improve/retention": {
       const retention = parseRetention((await readJson(request))?.retention);
-      if (!retention) return error(400, "retention must be 7d, 30d or forever");
+      if (!retention) return error(400, "retention must be 7d or 30d");
       return json({ updated: await changeRetention(db, owner, retention) });
     }
     case "/v1/improve/forget": {
@@ -836,6 +837,13 @@ async function limitedOwner(env: Env, session: Session): Promise<string | null> 
     console.warn("plan lookup failed", e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/** The free plan's limits on improvements that aren't shared, or null for a subscriber. */
+async function privateLimits(env: Env, session: Session): Promise<PrivateLimits | null> {
+  if (!(await limitedOwner(env, session))) return null;
+  const tier = freeTier(env);
+  return { perBook: tier.privateImprovementsPerBook, perMonth: tier.privateImprovementsPerMonth };
 }
 
 /**

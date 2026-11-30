@@ -241,7 +241,13 @@ describe("parsing", () => {
     expect(parseSignals({ wrong: -1, missed: 1, late: 0, lost: 2, expected: 9 })).toBeNull();
     expect(parseSignals({ wrong: 0, missed: 1, late: 0, lost: 2, expected: 9, rating: 6 })).toBeNull();
     expect(parseCheck({ book: { id: "not-a-uuid", language: "en" }, readings: [{ id: reading(1), signals: ok }] })).toBeNull();
-    expect(parseCheck({ book: { id: BOOK, language: "fr" }, readings: [{ id: reading(1), signals: ok }] })).toBeNull();
+    expect(parseCheck({ book: { id: BOOK, language: "xx" }, readings: [{ id: reading(1), signals: ok }] })).toBeNull();
+    // Every reading language the app has (stages J and K).
+    for (const language of ["zh-Hant", "yue", "es", "fr", "de", "ja", "ko", "pt"]) {
+      expect(parseCheck({ book: { id: BOOK, language }, readings: [{ id: reading(1), signals: ok }] })).not.toBeNull();
+    }
+    expect(parseCheck({ book: { id: BOOK, language: "en" }, readings: [{ id: reading(1), signals: ok }], share: true }).share).toBe(true);
+    expect(parseCheck({ book: { id: BOOK, language: "en" }, readings: [{ id: reading(1), signals: ok }] }).share).toBe(false);
   });
 
   it("keeps uploads to what improvement needs", () => {
@@ -358,8 +364,10 @@ describe("improvement end to end", () => {
     expect(plan.pages[0].fingerprint).toEqual(fingerprint(PAGE_1, "en"));
     expect(plan.pages[0].cues.map((c) => c.id)).toEqual(["dog_bark", "frog_croak"]);
     expect(plan.pages[1].cues.find((c) => c.id === "rain_light").hash).toBe(fnv1a("the rain came down"));
-    // The stored plan has no text.
+    // The stored plan has no text, and the upload (the book's words, what
+    // was heard) is deleted as soon as it's done, whatever the retention.
     expect(env.IMPROVE.rows("improve_books")[0].plan).not.toContain("puppy");
+    expect(env.IMPROVE.rows("improve_jobs")[0]).toMatchObject({ status: "done", upload: null, expires_at: null });
 
     // Batch tokens on the cost dashboard, at half price.
     const usage = await usageReport(env.USAGE, 1, 1_000_000);
@@ -412,6 +420,81 @@ describe("improvement end to end", () => {
     expect((await response.json()).status).toBe("queued");
   });
 
+  it("limits a free family's improvements that aren't shared: 2 per book, 5 in all, per month", async () => {
+    const env = improveEnv();
+    const headers = await session(env);
+    vi.stubGlobal("fetch", fakeBatchAPI(() => ({ pages: [] })).fetchMock);
+    const bookId = (n) => `0B8E2C9A-1F3D-4E5A-9B6C-7D8E9F0A1B${String(n).padStart(2, "0")}`;
+    const send = (n, r, more = {}) =>
+      post(env, "/v1/improve/upload", headers, upload({ book: { ...upload().book, id: bookId(n), isbn: null }, readings: [{ ...upload().readings[0], id: reading(r) }], ...more }));
+    const done = async () => {
+      await handleScheduled(env); // submit
+      await handleScheduled(env); // collect
+    };
+
+    // A book without a barcode: sharing it can't help anyone, so it's private.
+    for (const r of [1, 2]) {
+      expect((await (await send(1, r, { share: true })).json()).status).toBe("queued");
+      await done();
+    }
+    // The parent's own "this isn't right" counts too.
+    let result = await (await send(1, 3, { share: true })).json();
+    expect(result).toMatchObject({ status: "kept", freeLimit: { perBook: 2, perMonth: 5, bookUsed: 2, monthUsed: 2 } });
+    let check = await post(env, "/v1/improve/check", headers, {
+      book: { id: bookId(1), language: "en" },
+      readings: [{ id: reading(3), signals: { ...ok, wrong: 1 } }],
+    });
+    expect(await check.json()).toMatchObject({ improve: false, freeLimit: { bookUsed: 2 } });
+
+    // Other books, until 5 in the month.
+    for (const [n, r] of [[2, 4], [2, 5], [3, 6]]) {
+      expect((await (await send(n, r)).json()).status).toBe("queued");
+      await done();
+    }
+    expect(await (await send(4, 7)).json()).toMatchObject({ status: "kept", freeLimit: { monthUsed: 5 } });
+
+    // Shared with a barcode: not limited.
+    const shared = await post(env, "/v1/improve/upload", headers, upload({ book: { ...upload().book, id: bookId(5) }, share: true }));
+    expect((await shared.json()).status).toBe("queued");
+    // Not shared, with a barcode: limited.
+    const unshared = await post(env, "/v1/improve/upload", headers, upload({ book: { ...upload().book, id: bookId(6) }, share: false }));
+    expect((await unshared.json()).status).toBe("kept");
+
+    // Next month it starts again.
+    const later = new Date(Date.now() + 40 * 86_400_000);
+    vi.useFakeTimers({ now: later, toFake: ["Date"] });
+    try {
+      const fresh = await session(env); // the same device; the old token has expired
+      const response = await post(env, "/v1/improve/upload", fresh, upload({ book: { ...upload().book, id: bookId(4), isbn: null }, readings: [{ ...upload().readings[0], id: reading(8) }] }));
+      expect((await response.json()).status).toBe("queued");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't limit a subscriber, or anyone when the free limits are off", async () => {
+    const env = improveEnv({ FREE_LIMITS: "false" });
+    const headers = await session(env);
+    vi.stubGlobal("fetch", fakeBatchAPI(() => ({ pages: [] })).fetchMock);
+    for (const r of [1, 2, 3]) {
+      const response = await post(env, "/v1/improve/upload", headers, upload({ book: { ...upload().book, isbn: null }, readings: [{ ...upload().readings[0], id: reading(r) }] }));
+      expect((await response.json()).status).toBe("queued");
+      await handleScheduled(env);
+      await handleScheduled(env);
+    }
+  });
+
+  it("adds readings to a book waiting for its batch even when the free improvements are used up", async () => {
+    const db = new SqliteDatabase();
+    const limits = { perBook: 1, perMonth: 1 };
+    const first = parseUpload({ ...upload(), share: false });
+    const second = parseUpload({ ...upload(), share: false, readings: [{ ...upload().readings[0], id: reading(2) }] });
+    const a = await storeUpload(db, "owner", first, DEFAULT_IMPROVE_CONFIG, new Date(), limits);
+    const b = await storeUpload(db, "owner", second, DEFAULT_IMPROVE_CONFIG, new Date(), limits);
+    expect(a.status).toBe("queued");
+    expect(b).toMatchObject({ status: "queued", job: a.job });
+  });
+
   it("adds new readings to a book still waiting for its batch", async () => {
     const db = new SqliteDatabase();
     const config = DEFAULT_IMPROVE_CONFIG;
@@ -433,12 +516,15 @@ describe("improvement end to end", () => {
     expect(await deleteExpired(db, new Date(Date.now() + 8 * 86_400_000))).toBe(1);
     expect(db.rows("improve_jobs")[0]).toMatchObject({ upload: null, status: "expired" });
 
+    // "forever" from an older build: 30 days, the longest there is now.
     await post(env, "/v1/improve/upload", headers, upload({ retention: "forever" }));
-    expect(db.rows("improve_jobs")[1].expires_at).toBeNull();
-    expect(await deleteExpired(db, new Date(Date.now() + 3650 * 86_400_000))).toBe(0);
+    expect(Date.parse(db.rows("improve_jobs")[1].expires_at) - Date.parse(db.rows("improve_jobs")[1].created_at)).toBe(30 * 86_400_000);
 
     // Retention changed in Settings: counted from each upload.
-    let response = await post(env, "/v1/improve/retention", headers, { retention: "30d" });
+    let response = await post(env, "/v1/improve/retention", headers, { retention: "7d" });
+    expect(await response.json()).toEqual({ updated: 1 });
+    expect(Date.parse(db.rows("improve_jobs")[1].expires_at) - Date.parse(db.rows("improve_jobs")[1].created_at)).toBe(7 * 86_400_000);
+    response = await post(env, "/v1/improve/retention", headers, { retention: "30d" });
     expect(await response.json()).toEqual({ updated: 1 });
     expect(Date.parse(db.rows("improve_jobs")[1].expires_at) - Date.parse(db.rows("improve_jobs")[1].created_at)).toBe(30 * 86_400_000);
 
@@ -465,6 +551,7 @@ describe("improvement end to end", () => {
     const [job] = env.IMPROVE.rows("improve_jobs");
     expect(job.status).toBe("failed");
     expect(job.attempts).toBe(3);
+    expect(job.upload).toBeNull(); // failed for good: its words go too
   });
 
   it("needs a session and the database", async () => {

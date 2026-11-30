@@ -29,6 +29,13 @@ export const DEFAULT_FREE_TIER = {
   liveReadingsPerDay: 2,
   /** People in a family on the free plan (stage G applies this). */
   familyMembers: 2,
+  /**
+   * Post-reading improvements that aren't shared (sharing off, or a book
+   * without a barcode), whatever asked for them (src/improve.ts): per book
+   * and in all, per calendar month (UTC). Shared ones aren't limited.
+   */
+  privateImprovementsPerBook: 2,
+  privateImprovementsPerMonth: 5,
   /** Devices that may use one subscription at a time (seen in the last 30 days). */
   devicesPerSubscription: 10,
 };
@@ -41,6 +48,8 @@ export interface PlanEnv {
   FREE_BOOK_SCANS_PER_MONTH?: string;
   FREE_LIVE_READINGS_PER_DAY?: string;
   FREE_FAMILY_MEMBERS?: string;
+  FREE_PRIVATE_IMPROVEMENTS_PER_BOOK?: string;
+  FREE_PRIVATE_IMPROVEMENTS_PER_MONTH?: string;
   SUBSCRIPTION_DEVICES?: string;
   /** Comma-separated App Store product ids that count as a subscription. */
   SUBSCRIPTION_PRODUCT_IDS?: string;
@@ -58,6 +67,8 @@ export function freeTier(env: PlanEnv): FreeTier {
     bookScansPerMonth: count(env.FREE_BOOK_SCANS_PER_MONTH, DEFAULT_FREE_TIER.bookScansPerMonth),
     liveReadingsPerDay: count(env.FREE_LIVE_READINGS_PER_DAY, DEFAULT_FREE_TIER.liveReadingsPerDay),
     familyMembers: count(env.FREE_FAMILY_MEMBERS, DEFAULT_FREE_TIER.familyMembers),
+    privateImprovementsPerBook: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_BOOK, DEFAULT_FREE_TIER.privateImprovementsPerBook),
+    privateImprovementsPerMonth: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_MONTH, DEFAULT_FREE_TIER.privateImprovementsPerMonth),
     devicesPerSubscription: count(env.SUBSCRIPTION_DEVICES, DEFAULT_FREE_TIER.devicesPerSubscription),
   };
 }
@@ -319,6 +330,7 @@ export interface Plan {
     bookScans: { limit: number; used: number; remaining: number; resetsAt: string };
     liveReadings: { limit: number; used: number; remaining: number };
     familyMembers: number;
+    privateImprovements: { perBook: number; perMonth: number };
   };
   /** Whether a reinstall keeps "used up": "on", "off" (no key configured) or "unavailable" (no token, or Apple failed). */
   deviceCheck: "on" | "off" | "unavailable";
@@ -402,6 +414,7 @@ export async function currentPlan(
         remaining: !enforced ? tier.liveReadingsPerDay : Math.max(0, tier.liveReadingsPerDay - readings),
       },
       familyMembers: tier.familyMembers,
+      privateImprovements: { perBook: tier.privateImprovementsPerBook, perMonth: tier.privateImprovementsPerMonth },
     },
     deviceCheck: check,
   };

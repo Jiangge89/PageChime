@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var showFreeScansUsedUp = false
     @State private var usedUpChoice: FreeScansUsedUpView.Choice?
     @State private var showPaywall = false
+    /// Why the subscription page opened by itself (after a reading).
+    @State private var paywallReason: String?
     /// The next new book is analyzed from its words only.
     @State private var wordsOnlyScan = false
     @State private var screen: Screen = .home
@@ -88,8 +90,8 @@ struct ContentView: View {
                 copy: copy, scansPerMonth: subscriptions.freeScansPerMonth, trialAvailable: subscriptions.isEligibleForTrial
             ) { usedUpChoice = $0 }
         }
-        .sheet(isPresented: $showPaywall) {
-            PaywallView(copy: copy, store: subscriptions)
+        .sheet(isPresented: $showPaywall, onDismiss: { paywallReason = nil }) {
+            PaywallView(copy: copy, store: subscriptions, reason: paywallReason)
         }
         .task { subscriptions.start() }
         .onChange(of: scenePhase) { _, phase in
@@ -367,9 +369,18 @@ struct ContentView: View {
         screen = .home
         // The reading is saved with its rating: send it if it calls for it.
         Task {
-            await improver.processPending()
+            let outcomes = await improver.processPending()
             // A book sent off says so on its page.
             viewModel.reloadShelf()
+            // It needed improving, but this month's free improvements that
+            // aren't shared are used up: the readings wait on the phone.
+            if !subscriptions.isSubscribed, improver.shouldOfferSubscription(after: outcomes) {
+                paywallReason = copy(
+                    "This book needs better sounds, but this month's free improvements are used up (\(subscriptions.freeImprovementsPerBook) per book, \(subscriptions.freeImprovementsPerMonth) in all, without sharing). Your readings are kept and sent next month. Plus improves after every reading that needs it; or turn on sharing in Settings, which has no limit for books with a barcode.",
+                    "这本书需要改进音效，但本月不分享时的免费改进已用完（每本书 \(subscriptions.freeImprovementsPerBook) 次、每月共 \(subscriptions.freeImprovementsPerMonth) 次）。这次的朗读记录会留在手机上，下个月再送去改进。订阅后每次需要都会改进；或者在设置里打开分享，有条码的书分享时不限次数。"
+                )
+                showPaywall = true
+            }
         }
     }
 }

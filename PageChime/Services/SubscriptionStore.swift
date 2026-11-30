@@ -19,6 +19,13 @@ struct PlanStatus: Codable, Equatable {
         let bookScans: Allowance
         let liveReadings: Allowance
         var familyMembers: Int?
+        /// Improvements that aren't shared (sharing off, or no barcode).
+        var privateImprovements: PrivateImprovements?
+    }
+
+    struct PrivateImprovements: Codable, Equatable {
+        let perBook: Int
+        let perMonth: Int
     }
 
     struct Subscription: Codable, Equatable {
@@ -104,6 +111,8 @@ final class SubscriptionStore: ObservableObject {
     /// The free numbers until the server has answered (the design doc's suggestions).
     static let defaultFreeScansPerMonth = 3
     static let defaultFreeReadingsPerDay = 2
+    static let defaultFreeImprovementsPerBook = 2
+    static let defaultFreeImprovementsPerMonth = 5
 
     @Published private(set) var products: [Product] = []
     @Published private(set) var plan: PlanStatus?
@@ -148,6 +157,8 @@ final class SubscriptionStore: ObservableObject {
 
     var freeScansPerMonth: Int { plan?.free.bookScans.limit ?? Self.defaultFreeScansPerMonth }
     var freeReadingsPerDay: Int { plan?.free.liveReadings.limit ?? Self.defaultFreeReadingsPerDay }
+    var freeImprovementsPerBook: Int { plan?.free.privateImprovements?.perBook ?? Self.defaultFreeImprovementsPerBook }
+    var freeImprovementsPerMonth: Int { plan?.free.privateImprovements?.perMonth ?? Self.defaultFreeImprovementsPerMonth }
 
     /// Show "used up" before the camera. Never when the server hasn't said
     /// so: being offline mustn't stop anyone photographing a book.

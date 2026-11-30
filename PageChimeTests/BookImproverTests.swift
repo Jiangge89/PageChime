@@ -8,13 +8,15 @@ final class FakeImprovementClient: ImprovementClient {
     var plans: [UUID: ImprovedPlan] = [:]
     var failing = false
     private(set) var checked: [[UUID]] = []
+    private(set) var checkedShare: [Bool] = []
     private(set) var uploaded: [(book: StoredBook, readings: [UUID], retention: ImprovementSettings.Retention, share: Bool)] = []
     private(set) var deleted: [UUID] = []
     private(set) var retentions: [ImprovementSettings.Retention] = []
 
-    func check(_ book: StoredBook, readings: [ReadingRecord]) async throws -> ImprovementDecision {
+    func check(_ book: StoredBook, readings: [ReadingRecord], share: Bool) async throws -> ImprovementDecision {
         if failing { throw BackendError.http(503) }
         checked.append(readings.map(\.id))
+        checkedShare.append(share)
         return decision
     }
 
@@ -194,7 +196,7 @@ final class BookImproverTests: XCTestCase {
     func testAReadingTheServerTurnsDownStaysForNextTime() async {
         let shelved = book()
         let improver = improver()
-        improver.answer(enable: true, retention: .forever, share: false)
+        improver.answer(enable: true, retention: .thirtyDays, share: false)
         let record = reading(of: shelved, at: 10)
         client.decision = ImprovementDecision(improve: true, reason: "problems", capped: false)
         client.outcome = .kept
@@ -206,6 +208,36 @@ final class BookImproverTests: XCTestCase {
         client.failing = true
         _ = await improver.processPending()
         XCTAssertNil(records.all().first { $0.id == record.id }?.sentForImprovement, "Offline: tried again later")
+    }
+
+    func testFreeImprovementsUsedUpKeepTheReadingsAndOfferPlusOnceADay() async {
+        let shelved = book()
+        let improver = improver()
+        improver.answer(enable: true, retention: .sevenDays, share: false)
+        let record = reading(of: shelved, at: 10)
+        client.decision = ImprovementDecision(improve: false, reason: nil, capped: false, freeLimit: true)
+        let outcomes = await improver.processPending()
+        XCTAssertEqual(outcomes[shelved.id], .freeLimit)
+        XCTAssertEqual(client.checkedShare, [false], "The server is told whether it's shared")
+        XCTAssertTrue(client.uploaded.isEmpty)
+        XCTAssertNil(records.all().first { $0.id == record.id }?.sentForImprovement, "Kept for next month")
+
+        XCTAssertTrue(improver.shouldOfferSubscription(after: outcomes))
+        XCTAssertFalse(improver.shouldOfferSubscription(after: outcomes), "Not after every reading")
+        clock = clock.addingTimeInterval(86_400)
+        XCTAssertTrue(improver.shouldOfferSubscription(after: outcomes), "Again the next day")
+        XCTAssertFalse(improver.shouldOfferSubscription(after: [shelved.id: .kept]))
+    }
+
+    func testSettingsSavedWithKeepForeverStillLoad() throws {
+        // A build before "keep" was removed saved this.
+        let saved = #"{"asked":true,"enabled":true,"retention":"forever","share":false}"#
+        defaults.set(Data(saved.utf8), forKey: ImprovementSettings.defaultsKey)
+        let settings = ImprovementSettings.load(from: defaults)
+        XCTAssertTrue(settings.enabled, "Still on: the rest of the choices aren't lost")
+        XCTAssertFalse(settings.share)
+        XCTAssertEqual(settings.retention, .thirtyDays)
+        XCTAssertEqual(ImprovementSettings.Retention.allCases, [.sevenDays, .thirtyDays])
     }
 
     // MARK: - The improved plan
@@ -337,6 +369,7 @@ final class BookImproverTests: XCTestCase {
             XCTAssertEqual((request.body["book"] as? [String: Any])?["id"] as? String, shelved.id.uuidString)
             XCTAssertEqual(((request.body["readings"] as? [[String: Any]])?.first?["signals"] as? [String: Any])?["rating"] as? Int, 2)
             XCTAssertNil((request.body["readings"] as? [[String: Any]])?.first?["heard"], "The check is counts only")
+            XCTAssertEqual(request.body["share"] as? Bool, true)
             return (200, ["improve": true, "reason": "rating", "capped": false, "version": 1])
         }
         StubServer.routes["/v1/improve/upload"] = { request in
@@ -344,12 +377,21 @@ final class BookImproverTests: XCTestCase {
             XCTAssertEqual(request.body["share"] as? Bool, false)
             return (200, ["status": "queued", "reason": "rating", "job": 1])
         }
-        let decision = try await client.check(shelved, readings: [record])
+        let decision = try await client.check(shelved, readings: [record], share: true)
         XCTAssertEqual(decision, ImprovementDecision(improve: true, reason: "rating", capped: false))
         let outcome = try await client.upload(shelved, readings: [record], retention: .thirtyDays, share: false)
         XCTAssertEqual(outcome, .queued)
         let none = try await client.plan(of: shelved.id)
         XCTAssertNil(none, "404: not improved yet")
         XCTAssertEqual(StubServer.requests.map(\.authorization), Array(repeating: "Bearer TEST", count: 3))
+
+        // The free plan's improvements that aren't shared are used up.
+        let used = ["perBook": 2, "perMonth": 5, "bookUsed": 2, "monthUsed": 2]
+        StubServer.routes["/v1/improve/check"] = { _ in (200, ["improve": false, "reason": NSNull(), "capped": false, "freeLimit": used, "version": 1]) }
+        StubServer.routes["/v1/improve/upload"] = { _ in (200, ["status": "kept", "capped": false, "freeLimit": used]) }
+        let limited = try await client.check(shelved, readings: [record], share: false)
+        XCTAssertTrue(limited.freeLimit)
+        let kept = try await client.upload(shelved, readings: [record], retention: .thirtyDays, share: false)
+        XCTAssertEqual(kept, .freeLimit)
     }
 }

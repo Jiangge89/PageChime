@@ -7,6 +7,8 @@ import SwiftUI
 struct PaywallView: View {
     let copy: Copy
     @ObservedObject var store: SubscriptionStore
+    /// Why it opened by itself, said first (nil when the family opened it).
+    var reason: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     /// Apple's standard licence agreement, until PageChime has its own terms.
@@ -35,6 +37,16 @@ struct PaywallView: View {
 
     private var marketing: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let reason {
+                Text(reason)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("paywallReason")
+            }
             Text(copy("PageChime Plus", "PageChime 订阅"))
                 .font(Theme.serif(28, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -69,6 +81,8 @@ struct PlanComparison: View {
         let scans = store.freeScansPerMonth
         let readings = store.freeReadingsPerDay
         let members = free?.familyMembers ?? 2
+        let perBook = store.freeImprovementsPerBook
+        let perMonth = store.freeImprovementsPerMonth
         return [
             (copy("Books and bookshelf", "读多少本、书架"), copy("Unlimited", "不限"), copy("Unlimited", "不限")),
             (copy("Books another family shared", "有人分享过的书"), copy("Full sounds", "完整体验"), copy("Full sounds", "完整体验")),
@@ -76,6 +90,10 @@ struct PlanComparison: View {
              copy("\(scans) a month, then words only", "每月 \(scans) 本，之后只分析文字"), copy("Unlimited", "不限")),
             (copy("Reading without photos", "不拍书直接读"),
              copy("Live analysis for \(readings) readings a day, then keywords", "每天前 \(readings) 遍有实时分析，之后只按关键词"), copy("Unlimited", "不限")),
+            (copy("Better after each reading", "读后改进"),
+             copy("Unlimited when shared; otherwise \(perBook) per book and \(perMonth) in all a month",
+                  "分享给其他家庭时不限；不分享每本书每月 \(perBook) 次、每月共 \(perMonth) 次"),
+             copy("Unlimited, shared or not", "不限，分不分享都行")),
             (copy("Family sharing", "家庭共享"), copy("\(members) people", "\(members) 个人"), copy("The whole family", "整个家庭")),
         ]
     }
