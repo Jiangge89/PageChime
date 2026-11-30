@@ -1,0 +1,3 @@
+# Invite links (https://pagechime.cliffdao.com/join/<code>) all show the
+# same page; it reads the code from the address.
+/join/*  /join/  200

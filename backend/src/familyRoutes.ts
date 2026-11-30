@@ -13,7 +13,8 @@
  *   GET    /v1/family/invites/<code>   → {inviter, members, expiresAt}
  *   POST   /v1/family/join {code, name?} → {family}
  *   DELETE /v1/family/members/<member> → {family}           owner only
- *   GET    /join/<code>                → a page that opens the app (pagechime://join/<code>)
+ *   GET    /join/<code>                → a page that opens the app (pagechime://join/<code>);
+ *                                        new links point at INVITE_LINK_BASE's /join/ instead
  *
  * Problems come back as {error, code} with code one of FamilyError.
  */
@@ -42,6 +43,18 @@ const MAX_BODY_BYTES = 4 * 1024;
 export interface FamilyEnv {
   /** Members per family; defaults to DEFAULT_FAMILY_MEMBERS. */
   FAMILY_MAX_MEMBERS?: string;
+  /**
+   * Where invite links point: the site in site/, whose /join/ page opens the
+   * app (a universal link when it's installed). Defaults to this server,
+   * whose own /join/ page still answers links sent before.
+   */
+  INVITE_LINK_BASE?: string;
+}
+
+/** INVITE_LINK_BASE without a trailing slash if it's an https address, else this server. */
+function inviteBase(env: FamilyEnv, origin: string): string {
+  const value = env.INVITE_LINK_BASE?.trim().replace(/\/+$/, "");
+  return value && /^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(value) ? value : origin;
 }
 
 /**
@@ -164,7 +177,7 @@ export async function handleFamilyRequest(request: Request, env: Env & FamilyEnv
       if (request.method === "POST") {
         const { code, expiresAt } = await createInvite(db, accountId, limit);
         const display = formatInviteCode(code);
-        return json({ code: display, link: `${url.origin}/join/${display}`, expiresAt });
+        return json({ code: display, link: `${inviteBase(env, url.origin)}/join/${display}`, expiresAt });
       }
       if (request.method === "DELETE") return json({ cancelled: await cancelInvites(db, accountId) });
       return error(404, "not found");

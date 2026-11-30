@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["GY7SG2DH82.com.pagechime.app"],
+        "components": [
+          { "/": "/join/*", "comment": "Family invites open the join sheet in the app" }
+        ]
+      }
+    ]
+  }
+}

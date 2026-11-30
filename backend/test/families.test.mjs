@@ -196,6 +196,20 @@ describe("making a family", () => {
     expect((await visitor.request("GET", "/v1/family")).body.code).toBe("signed_out");
   });
 
+  it("points invite links at the site when one is configured, and ignores an address that isn't https", async () => {
+    for (const [base, expected] of [
+      ["https://pagechime.cliffdao.com/", "https://pagechime.cliffdao.com"],
+      ["http://pagechime.cliffdao.com", "https://api.test"],
+      ["not a url", "https://api.test"],
+    ]) {
+      const env = appEnv({ INVITE_LINK_BASE: base });
+      const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+      await mum.request("POST", "/v1/family", { name: "Mum" });
+      const invite = (await mum.request("POST", "/v1/family/invites")).body;
+      expect(invite.link).toBe(`${expected}/join/${invite.code}`);
+    }
+  });
+
   it("an invite brings in another adult, once, and shows who invited them first", async () => {
     const env = appEnv();
     const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");

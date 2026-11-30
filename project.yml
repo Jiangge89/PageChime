@@ -30,6 +30,10 @@ targets:
       path: PageChime/PageChime.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
+        # Family invite links (https://pagechime.cliffdao.com/join/<code>) open
+        # the app when it's installed; the site serves the association file
+        # (site/.well-known/apple-app-site-association, docs/website.md).
+        com.apple.developer.associated-domains: ["applinks:pagechime.cliffdao.com"]
     settings:
       base:
         INFOPLIST_FILE: PageChime/Info.plist

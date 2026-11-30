@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PageChime 家庭邀请</title>
+<meta name="description" content="You're invited to share a PageChime bookshelf.">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .invite { text-align: center; padding-top: 8px; }
+  .invite img { width: 96px; height: 96px; border-radius: 22px; }
+  .invite h1 { margin-top: 16px; }
+  .invite p { margin: 12px auto; max-width: 460px; }
+  .en { color: var(--muted); display: block; }
+  .button {
+    display: inline-block; margin: 8px 0; padding: 14px 28px; border-radius: 14px;
+    background: var(--gold); color: var(--night); font-weight: 600; text-decoration: none; line-height: 1.35;
+  }
+  .button small { font-weight: 500; opacity: 0.8; }
+  .button.secondary { background: var(--surface); color: var(--text); }
+  .code { font: 600 30px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 3px; margin: 8px 0; color: var(--text); }
+  .steps { text-align: left; background: var(--surface); border-radius: 14px; padding: 16px 20px; margin: 24px auto; max-width: 460px; }
+  .steps ol { margin: 8px 0 0; padding-left: 20px; }
+  .small { font-size: 14px; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<div class="invite">
+  <img src="/icon.png" alt="PageChime">
+
+  <div id="valid" hidden>
+    <h1>加入家庭书架</h1>
+    <p>有人邀请你在 PageChime 里共用一个书架。<span class="en" lang="en">You're invited to share a PageChime bookshelf.</span></p>
+
+    <p><a class="button" id="open" href="#">在 PageChime 里打开<br><small lang="en">Open in PageChime</small></a></p>
+
+    <div class="steps">
+      <strong>还没有 PageChime？</strong> <span class="en" lang="en">Don't have PageChime yet?</span>
+      <ol>
+        <li>在 App Store 搜索并下载 PageChime。<span class="en" lang="en">Search for PageChime on the App Store and get it.</span></li>
+        <li>回到这个页面点上面的按钮，或者在 设置 → 家庭 → 输入邀请码：<span class="en" lang="en">Come back and tap the button above, or go to Settings → Family → Enter invite code:</span></li>
+      </ol>
+      <p class="code" id="code"></p>
+      <p style="text-align:center" id="storeRow" hidden><a class="button secondary" id="store" href="#">在 App Store 查看<br><small lang="en">View on the App Store</small></a></p>
+    </div>
+
+    <p class="small">邀请码 7 天内有效，只能用一次。加入时要先通过 Apple 登录。<span class="en" lang="en">The code works once, within 7 days. You'll sign in with Apple to join.</span></p>
+  </div>
+
+  <div id="invalid" hidden>
+    <h1>邀请链接无效</h1>
+    <p>请让家人重新发一个邀请。<span class="en" lang="en">This invite link isn't valid. Ask for a new invite.</span></p>
+  </div>
+</div>
+
+<footer style="text-align:center">© 2026 duftee · <a href="/privacy/">Privacy</a> · <a href="/support/">Support</a></footer>
+</main>
+<script>
+  // After launch: the app's App Store address, e.g. https://apps.apple.com/app/id1234567890
+  var APP_STORE_URL = "";
+  (function () {
+    if (APP_STORE_URL) {
+      document.getElementById("store").href = APP_STORE_URL;
+      document.getElementById("storeRow").hidden = false;
+    }
+    // Same rule as the app and the server: 8 characters without look-alikes
+    // (0/O, 1/I/L), shown as ABCD-EFGH.
+    var alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    var raw = "";
+    try { raw = decodeURIComponent(location.pathname.replace(/^\/join\/?/, "").split("/")[0] || ""); } catch (e) {}
+    var code = raw.toUpperCase().replace(/[\s-]/g, "");
+    var ok = code.length === 8 && code.split("").every(function (c) { return alphabet.indexOf(c) >= 0; });
+    if (!ok) { document.getElementById("invalid").hidden = false; return; }
+    var display = code.slice(0, 4) + "-" + code.slice(4);
+    document.getElementById("code").textContent = display;
+    document.getElementById("open").href = "pagechime://join/" + display;
+    document.getElementById("valid").hidden = false;
+  })();
+</script>
+</body>
+</html>

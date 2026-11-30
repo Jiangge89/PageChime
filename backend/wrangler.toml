@@ -66,6 +66,10 @@ SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plu
 SHARE_MIN_SUPPORT = "2"
 SHARE_FEEDBACK_WEIGHT = "2"
 SHARE_SOLO_CAP = "3"
+# Family invite links point at the site (site/, docs/website.md): its /join/
+# page opens the app, directly when it's installed (universal link). Links
+# sent before still work: this server keeps its own /join/ page.
+INVITE_LINK_BASE = "https://pagechime.cliffdao.com"
 
 [[kv_namespaces]]
 binding = "DEVICE_KEYS"

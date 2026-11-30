@@ -32,7 +32,7 @@
    不用新绑定、不用手动迁移：新表 `family_invites`、`family_names` 第一次用到时在 `ACCOUNTS`（`pagechime-gaps`）里自动建。可选：在 `wrangler.toml` 的 `[vars]` 里加 `FAMILY_MAX_MEMBERS = "6"` 改家庭人数上限（默认 6）。
 2. **重新生成工程**：`Info.plist` 加了 URL scheme `pagechime`（邀请链接用），运行 `xcodegen generate` 后生效。不需要在 Apple Developer 里开新能力。
 3. **App Store Connect 隐私标签**：现在可能收集"姓名"（可选，只在用户分享并加入家庭时，用于 App 功能、与身份关联、不用于追踪）。隐私政策写清：家庭成员能看到家庭书架上的书和你选择显示的名字；离开家庭或删除账号时，你放进家庭书架的书留给家庭。
-4. **可选：通用链接**。现在邀请链接是 `https://pagechime-api.pagechime-app.workers.dev/join/<码>`，先打开一个网页再点按钮进 App。想点链接直接进 App，要在 Apple Developer 给 App ID 开 Associated Domains，并让 Worker 提供 `/.well-known/apple-app-site-association`（最好先换成自己的域名）。这次没做。
+4. **通用链接（2026-11-30 加上）**：新的邀请链接是 `https://pagechime.cliffdao.com/join/<码>`（服务器设置 `INVITE_LINK_BASE`）。装了 App 的手机点链接直接进 App；没装的打开网站上的加入页面（`site/join/`）。App 的 `associated-domains` 已加；真机用 Xcode 自动签名时，会自动给 App ID 开 Associated Domains，如果没开，到 Apple Developer → Identifiers → `com.pagechime.app` 勾上。以前发出的 `pagechime-api…workers.dev/join/<码>` 链接照样能用。
 
 ## 真机验收（模拟器做不了）
 
@@ -52,6 +52,7 @@
 ### 加入
 
 - [ ] B 在信息里点链接：Safari 打开一页"加入家庭书架"，有邀请码和"在 PageChime 里打开"。点按钮 → 系统问是否打开 PageChime → App 弹出"加入家庭"，邀请码已填好，写着"A 的名字 邀请你加入家庭，现在有 1 人"。
+- [ ] B 的手机已装 PageChime 时，在信息里点 `pagechime.cliffdao.com/join/…` 链接：不经过网页，直接打开 App 弹出"加入家庭"。没装时打开网站的加入页面，有邀请码和"在 App Store 搜索并下载"的说明。
 - [ ] B 点"加入"：几秒内家庭页显示两人：A 的名字（创建者）和"家人 2（我）"。
 - [ ] B 的手机上出现 A 的 2 本书，有封面，点开直接"N 页已就绪"，能直接读，音效和跟页正常。
 - [ ] A 回到前台：A 的手机上出现 B 的那 1 本书。

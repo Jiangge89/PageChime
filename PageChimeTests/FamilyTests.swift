@@ -281,6 +281,7 @@ final class FamilyTests: XCTestCase {
         XCTAssertNil(FamilyInviteCode.normalize("K7MX"))
         XCTAssertEqual(FamilyInviteCode.from(URL(string: "pagechime://join/k7mx-4qpa")!), "K7MX-4QPA")
         XCTAssertEqual(FamilyInviteCode.from(URL(string: "https://pagechime-api.example.dev/join/K7MX4QPA")!), "K7MX-4QPA")
+        XCTAssertEqual(FamilyInviteCode.from(URL(string: "https://pagechime.cliffdao.com/join/K7MX-4QPA")!), "K7MX-4QPA")
         XCTAssertNil(FamilyInviteCode.from(URL(string: "pagechime://other/K7MX-4QPA")!))
         XCTAssertNil(FamilyInviteCode.from(URL(string: "https://example.dev/join/")!))
 

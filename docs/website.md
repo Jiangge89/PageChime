@@ -7,8 +7,12 @@
 | 首页 | https://pagechime.cliffdao.com/ | `site/index.html` |
 | 隐私政策 | https://pagechime.cliffdao.com/privacy/ | `site/privacy/index.html` |
 | 帮助 | https://pagechime.cliffdao.com/support/ | `site/support/index.html` |
+| 家庭邀请 | https://pagechime.cliffdao.com/join/<邀请码> | `site/join/index.html`（`_redirects` 把所有 `/join/…` 指到这一页，页面从地址里读邀请码） |
+| 通用链接 | https://pagechime.cliffdao.com/.well-known/apple-app-site-association | 装了 App 时，`/join/…` 链接直接打开 App |
 
 在域名接好之前，同样的内容在 https://pagechime-site.pages.dev 。
+
+**App 上架后**：在 `site/join/index.html` 里把 `APP_STORE_URL` 填上 App Store 地址（`https://apps.apple.com/app/id…`），加入页面就会出现"在 App Store 查看"按钮。
 
 ## 部署
 

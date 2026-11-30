@@ -1,0 +1,11 @@
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+
+/join/*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Robots-Tag: noindex
