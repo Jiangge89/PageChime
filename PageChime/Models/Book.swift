@@ -200,6 +200,37 @@ struct CoverGuess: Codable, Equatable {
 
 /// A sound the parent marked wrong in a book: it doesn't play there again on
 /// this phone; another sound plays in its place, or none.
+extension StoredBook {
+    /// The same book changed on two phones: the newer sound plan (an
+    /// improvement), a rename made on either, and every sound marked wrong
+    /// on either (the later mark for the same sound on the same page).
+    static func merged(local: StoredBook, remote: StoredBook) -> StoredBook {
+        var merged = (remote.planVersion ?? 0) > (local.planVersion ?? 0) ? remote : local
+        if local.titleIsCustom {
+            merged.title = local.title
+            merged.titleIsCustom = true
+        } else if remote.titleIsCustom {
+            merged.title = remote.title
+            merged.titleIsCustom = true
+        }
+        var marks: [String: SoundFeedback] = [:]
+        var order: [String] = []
+        for mark in (remote.feedback ?? []) + (local.feedback ?? []) {
+            let key = "\(mark.page.map(String.init) ?? "-")|\(mark.soundID)"
+            if let earlier = marks[key] {
+                if mark.at > earlier.at { marks[key] = mark }
+            } else {
+                marks[key] = mark
+                order.append(key)
+            }
+        }
+        let feedback = order.compactMap { marks[$0] }
+        merged.feedback = feedback.isEmpty ? nil : feedback
+        merged.lastReadAt = [local.lastReadAt, remote.lastReadAt].compactMap { $0 }.max()
+        return merged
+    }
+}
+
 struct SoundFeedback: Codable, Equatable {
     /// The page it was on; nil for a book without pages (cover only), where
     /// it holds for the whole book.

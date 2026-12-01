@@ -283,6 +283,7 @@ final class ShelfSync {
     }
 
     private func round(shelf: String) async throws -> Bool {
+        if !ledger.dirty.isEmpty { try await mergeChangedElsewhere(shelf: shelf) }
         for (id, at) in ledger.deleted {
             try Task.checkCancellation()
             try await api.deleteBook(id, shelf: shelf, modifiedAt: at)
@@ -340,6 +341,28 @@ final class ShelfSync {
             save()
         }
         return changed
+    }
+
+    /// A book changed here that another phone changed too since this phone
+    /// last synced it: the two are merged before this one goes up, so
+    /// neither phone's edit (a sound marked wrong, an improved plan) is lost.
+    private func mergeChangedElsewhere(shelf: String) async throws {
+        let entries = try await api.shelf(shelf)
+        try still(on: shelf)
+        for entry in entries where !entry.deleted {
+            guard ledger.dirty[entry.id] != nil, let synced = ledger.synced[entry.id], synced != entry.modifiedAt,
+                  let local = store.book(entry.id) else { continue }
+            guard let remoteData = try await api.book(entry.id, shelf: shelf) else { continue }
+            try still(on: shelf)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let remote = try? decoder.decode(StoredBook.self, from: remoteData.json),
+                  let current = store.book(entry.id), current == local else { continue }
+            store.write(StoredBook.merged(local: local, remote: remote))
+            // Newer than the server's copy, so the merge is kept.
+            ledger.dirty[entry.id] = Date()
+            save()
+        }
     }
 
     /// Stops a round whose shelf was switched (or reset) while it waited on the server.

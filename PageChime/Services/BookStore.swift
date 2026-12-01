@@ -56,6 +56,25 @@ final class BookStore {
         }
     }
 
+    /// When the book was last read, on this phone only: reading isn't a
+    /// change for the cloud shelf (an upload just for it could overwrite a
+    /// family member's newer edit of the book).
+    func markRead(_ id: UUID, at date: Date) {
+        guard var book = book(id) else { return }
+        book.lastReadAt = date
+        write(book)
+    }
+
+    /// Saves a book without telling the cloud shelf (it came from there, merged).
+    func write(_ book: StoredBook) {
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try encoder.encode(book).write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+        } catch {
+            print("BookStore: couldn't write \(book.id): \(error)")
+        }
+    }
+
     func saveCover(_ jpeg: Data, for id: UUID) {
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         try? jpeg.write(to: url(id, "jpg"), options: [.atomic, .completeFileProtection])
@@ -90,10 +109,16 @@ final class BookStore {
     /// Puts a book from the cloud shelf on this phone. False if it can't be read.
     @discardableResult
     func restore(json: Data, cover: Data?) -> Bool {
-        guard let book = try? decoder.decode(StoredBook.self, from: json) else { return false }
+        guard var book = try? decoder.decode(StoredBook.self, from: json) else { return false }
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try json.write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+            // When it was last read here stays (reading doesn't sync).
+            if let local = self.book(book.id)?.lastReadAt, local > (book.lastReadAt ?? .distantPast) {
+                book.lastReadAt = local
+                try encoder.encode(book).write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+            } else {
+                try json.write(to: url(book.id, "json"), options: [.atomic, .completeFileProtection])
+            }
             if let cover { try cover.write(to: url(book.id, "jpg"), options: [.atomic, .completeFileProtection]) }
             return true
         } catch {

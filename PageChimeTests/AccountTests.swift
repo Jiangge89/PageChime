@@ -181,6 +181,65 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual((requests("PUT", path).last?.body["book"] as? [String: Any])?["title"] as? String, "New name")
     }
 
+    /// Reading a book on this phone doesn't upload it: an upload just for
+    /// that used to overwrite a family member's newer edit.
+    func testReadingABookIsNotAChangeForTheCloudShelf() async throws {
+        let local = book("Read tonight")
+        store.save(local)
+        var changes = 0
+        store.onChange = { _ in changes += 1 }
+        store.markRead(local.id, at: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(store.book(local.id)?.lastReadAt, Date(timeIntervalSince1970: 1_800_000_000))
+
+        // A copy from the server keeps when it was last read here.
+        var remote = local
+        remote.title = "Renamed on the iPad"
+        remote.titleIsCustom = true
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        XCTAssertTrue(store.restore(json: try encoder.encode(remote), cover: nil))
+        XCTAssertEqual(store.book(local.id)?.title, "Renamed on the iPad")
+        XCTAssertEqual(store.book(local.id)?.lastReadAt, Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
+    /// Mum marked a sound wrong on her phone while Dad's phone, behind,
+    /// had its own change: both survive, with the newer improved plan.
+    func testABookChangedOnTwoPhonesIsMergedNotOverwritten() async throws {
+        var local = book("Owl Babies")
+        store.save(local)
+        let account = accountStore()
+        let path = "/v1/shelves/\(shelf)/books/\(local.id.uuidString)"
+        var remote = local
+        remote.planVersion = 2
+        remote.feedback = [SoundFeedback(page: 1, soundID: "owl_hoot", replacement: nil, trigger: "first page", at: Date(timeIntervalSince1970: 1_800_000_100))]
+        let remoteJSON = try encoded(remote)
+        var serverTime = "2026-11-29T08:00:00.000Z"
+        StubServer.routes[path] = { request in
+            if request.method == "GET" {
+                return (200, ["id": local.id.uuidString, "modifiedAt": serverTime, "deleted": false, "book": remoteJSON])
+            }
+            return (200, ["id": local.id.uuidString, "modifiedAt": "2026-11-29T10:00:00.000Z", "result": "saved"])
+        }
+        try await signedIn(account)
+
+        // Since this phone's last sync, another phone changed the book.
+        serverTime = "2026-11-29T09:00:00.000Z"
+        StubServer.routes["/v1/shelves/\(shelf)/books"] = { _ in
+            (200, ["books": [["id": local.id.uuidString, "modifiedAt": serverTime, "deleted": false]]])
+        }
+        local.feedback = [SoundFeedback(page: 1, soundID: "wind_howl", replacement: "storm", trigger: nil, at: Date(timeIntervalSince1970: 1_800_000_200))]
+        store.save(local)
+        await settle()
+        await account.syncNow()
+
+        let sent = try XCTUnwrap(requests("PUT", path).last?.body["book"] as? [String: Any])
+        XCTAssertEqual(sent["planVersion"] as? Int, 2, "The improved plan from the other phone")
+        let marks = (sent["feedback"] as? [[String: Any]])?.compactMap { $0["soundID"] as? String }
+        XCTAssertEqual(Set(marks ?? []), ["owl_hoot", "wind_howl"], "Both phones' marks")
+        XCTAssertEqual(store.book(local.id)?.planVersion, 2)
+    }
+
     func testNotSignedInNothingLeavesThePhone() async throws {
         let account = accountStore()
         store.save(book("Private"))

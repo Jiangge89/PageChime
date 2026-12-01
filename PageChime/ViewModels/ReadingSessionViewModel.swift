@@ -787,9 +787,8 @@ final class ReadingSessionViewModel: ObservableObject {
     }
 
     private func markBookRead() {
-        guard let id = openBookID, var book = bookStore?.book(id) else { return }
-        book.lastReadAt = currentTime()
-        bookStore?.save(book)
+        guard let id = openBookID else { return }
+        bookStore?.markRead(id, at: currentTime())
         shelf = bookStore?.all() ?? []
     }
 
