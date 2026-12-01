@@ -1177,11 +1177,26 @@ export interface BatchOptions {
   now?: Date;
   /** Jobs per batch file. */
   maxJobs?: number;
+  /** Bytes of uploads per batch file, so the Worker's memory holds it. */
+  maxBytes?: number;
   /** When improvements change the shared plan (sharing.ts). */
   sharing?: SharingConfig;
 }
 
 const OPENAI = "https://api.openai.com/v1";
+
+/** Uploads in one batch file: well inside a Worker's 128 MB with the JSONL copy. */
+const MAX_BATCH_BYTES = 24 * 1024 * 1024;
+
+/** OpenAI answered with this status (the batch or file is gone, say). */
+class OpenAIStatusError extends UpstreamError {
+  constructor(
+    message: string,
+    readonly openAIStatus: number,
+  ) {
+    super(message, 502);
+  }
+}
 
 async function openAI(options: BatchOptions, path: string, init: RequestInit = {}): Promise<Response> {
   const fetcher = options.fetcher ?? fetch;
@@ -1193,7 +1208,7 @@ async function openAI(options: BatchOptions, path: string, init: RequestInit = {
   if (!response.ok) {
     // A restricted key needs the Files and Batch scopes (write) for this.
     const hint = response.status === 401 || response.status === 403 ? " (does the API key have the Files and Batch scopes?)" : "";
-    throw new UpstreamError(`OpenAI ${path.split("/")[1]} returned ${response.status}${hint}`, 502);
+    throw new OpenAIStatusError(`OpenAI ${path.split("/")[1]} returned ${response.status}${hint}`, response.status);
   }
   return response;
 }
@@ -1202,52 +1217,90 @@ async function openAI(options: BatchOptions, path: string, init: RequestInit = {
 export async function submitBatch(db: ImproveDatabase, options: BatchOptions): Promise<string | null> {
   await ensureSchema(db);
   const now = options.now ?? new Date();
+  // Sizes first: the uploads themselves are read only for the jobs that fit.
   const { results } = await db
     .prepare(
-      `SELECT j.id, j.book, j.upload FROM improve_jobs j
+      `SELECT j.id, j.book, LENGTH(j.upload) AS size FROM improve_jobs j
        WHERE j.status = 'queued' AND j.upload IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM improve_jobs k WHERE k.book = j.book AND k.status = 'submitted')
        ORDER BY j.id LIMIT ?1`,
     )
     .bind((options.maxJobs ?? 100) * 2)
-    .all<{ id: number; book: number; upload: string }>();
+    .all<{ id: number; book: number; size: number }>();
   const jobs: typeof results = [];
+  let bytes = 0;
+  const maxBytes = options.maxBytes ?? MAX_BATCH_BYTES;
   for (const job of results) {
-    if (!jobs.some((j) => j.book === job.book)) jobs.push(job);
+    if (jobs.some((j) => j.book === job.book)) continue;
+    if (jobs.length > 0 && bytes + Number(job.size) > maxBytes) break;
+    jobs.push(job);
+    bytes += Number(job.size);
     if (jobs.length === (options.maxJobs ?? 100)) break;
   }
   if (jobs.length === 0) return null;
 
-  const jsonl = jobs.map((job) => batchLine(job.id, JSON.parse(job.upload) as Upload, options.model, options.catalog)).join("\n") + "\n";
+  const lines: string[] = [];
+  for (const job of jobs) {
+    const { results: rows } = await db.prepare("SELECT upload FROM improve_jobs WHERE id = ?1").bind(job.id).all<{ upload: string | null }>();
+    const upload = rows[0]?.upload;
+    if (upload) lines.push(batchLine(job.id, JSON.parse(upload) as Upload, options.model, options.catalog));
+  }
+  if (lines.length === 0) return null;
+  const jsonl = lines.join("\n") + "\n";
   const form = new FormData();
   form.append("purpose", "batch");
   form.append("file", new Blob([jsonl], { type: "application/jsonl" }), "improve.jsonl");
   const file = (await (await openAI(options, "/files", { method: "POST", body: form })).json()) as { id?: string };
   if (!file.id) throw new UpstreamError("OpenAI files returned no id", 502);
+  const fileId = file.id;
+  // The file holds the books' words: if the batch doesn't happen, OpenAI
+  // mustn't keep it (and the next run uploads a new one).
+  const dropFile = () => openAI(options, `/files/${fileId}`, { method: "DELETE" }).catch(() => undefined);
   const endpoint = new URL(openAIRequest(options.model, "", "", 1).url).pathname;
-  const batch = (await (
-    await openAI(options, "/batches", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input_file_id: file.id, endpoint, completion_window: "24h", metadata: { purpose: "pagechime-improve" } }),
-    })
-  ).json()) as { id?: string };
-  if (!batch.id) throw new UpstreamError("OpenAI batches returned no id", 502);
-
-  await db
-    .prepare("INSERT INTO improve_batches (id, input_file, model, status, created_at) VALUES (?1, ?2, ?3, 'submitted', ?4)")
-    .bind(batch.id, file.id, options.model, now.toISOString())
-    .run();
-  for (const job of jobs) {
-    await db
-      .prepare("UPDATE improve_jobs SET status = 'submitted', batch_id = ?2, attempts = attempts + 1 WHERE id = ?1")
-      .bind(job.id, batch.id)
-      .run();
+  let batchId: string;
+  try {
+    const batch = (await (
+      await openAI(options, "/batches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input_file_id: fileId, endpoint, completion_window: "24h", metadata: { purpose: "pagechime-improve" } }),
+      })
+    ).json()) as { id?: string };
+    if (!batch.id) throw new UpstreamError("OpenAI batches returned no id", 502);
+    batchId = batch.id;
+  } catch (e) {
+    await dropFile();
+    throw e;
   }
-  return batch.id;
+
+  try {
+    await db
+      .prepare("INSERT INTO improve_batches (id, input_file, model, status, created_at) VALUES (?1, ?2, ?3, 'submitted', ?4)")
+      .bind(batchId, fileId, options.model, now.toISOString())
+      .run();
+    for (const job of jobs) {
+      await db
+        .prepare("UPDATE improve_jobs SET status = 'submitted', batch_id = ?2, attempts = attempts + 1 WHERE id = ?1")
+        .bind(job.id, batchId)
+        .run();
+    }
+  } catch (e) {
+    // Not recorded, so never collected: cancel it rather than pay for it
+    // and again when the jobs are sent next time.
+    await openAI(options, `/batches/${batchId}/cancel`, { method: "POST" }).catch(() => undefined);
+    await dropFile();
+    await db.prepare("DELETE FROM improve_batches WHERE id = ?1").bind(batchId).run().catch(() => undefined);
+    await db
+      .prepare("UPDATE improve_jobs SET status = 'queued', batch_id = NULL WHERE batch_id = ?1 AND status = 'submitted'")
+      .bind(batchId)
+      .run()
+      .catch(() => undefined);
+    throw e;
+  }
+  return batchId;
 }
 
-const FINISHED = new Set(["completed", "failed", "expired", "cancelled"]);
+const FINISHED = new Set(["completed", "failed", "expired", "cancelled", "lost"]);
 const MAX_ATTEMPTS = 3;
 
 interface BatchLineResult {
@@ -1266,11 +1319,20 @@ export async function collectBatches(db: ImproveDatabase, options: BatchOptions)
   let done = 0;
   let failed = 0;
   for (const batch of batches) {
-    const info = (await (await openAI(options, `/batches/${batch.id}`)).json()) as {
-      status?: string;
-      output_file_id?: string | null;
-      error_file_id?: string | null;
-    };
+    let info: { status?: string; output_file_id?: string | null; error_file_id?: string | null };
+    try {
+      info = (await (await openAI(options, `/batches/${batch.id}`)).json()) as typeof info;
+    } catch (e) {
+      // OpenAI no longer has it (a new key or project): its jobs go back
+      // in the queue. Anything else: try again next time, and go on with
+      // the other batches meanwhile.
+      if (e instanceof OpenAIStatusError && e.openAIStatus === 404) {
+        info = { status: "lost" };
+      } else {
+        console.warn(`improvement batch ${batch.id} not checked`, e instanceof Error ? e.message : e);
+        continue;
+      }
+    }
     if (!info.status || !FINISHED.has(info.status)) continue;
 
     const finished = new Set<number>();

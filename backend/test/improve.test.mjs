@@ -16,6 +16,8 @@ import {
   recoverCues,
   runImprovements,
   storeUpload,
+  submitBatch,
+  collectBatches,
 } from "../src/improve";
 import { handleRequest, handleScheduled } from "../src/index";
 import { fingerprint, fnv1a, loadSharedBook, tokens } from "../src/shared";
@@ -578,6 +580,93 @@ describe("improvement end to end", () => {
     expect(await response.json()).toEqual({ deleted: true });
     expect(db.rows("improve_books")).toHaveLength(0);
     expect(db.rows("improve_jobs")).toHaveLength(0);
+  });
+
+  describe("batches that go wrong", () => {
+    const bookId = (n) => `0B8E2C9A-1F3D-4E5A-9B6C-7D8E9F0A1B${String(n).padStart(2, "0")}`;
+    async function queued(db, books) {
+      for (const n of books) {
+        await storeUpload(db, "owner", parseUpload(upload({ book: { ...upload().book, id: bookId(n) } })), DEFAULT_IMPROVE_CONFIG);
+      }
+    }
+    const options = (fetcher, more = {}) => ({ apiKey: "sk-test", model: "gpt-5.6-luna", catalog, fetcher, ...more });
+
+    it("goes on with the other batches when one can't be checked, and requeues one OpenAI lost", async () => {
+      const db = new SqliteDatabase();
+      const api = fakeBatchAPI(() => ({ pages: [] }));
+      await queued(db, [1]);
+      const lost = await submitBatch(db, options(api.fetchMock));
+      await queued(db, [2]);
+      const kept = await submitBatch(db, options(api.fetchMock));
+      // The first batch is gone at OpenAI (a new key, say).
+      const fetcher = vi.fn(async (url, init) =>
+        new URL(url).pathname === `/v1/batches/${lost}` ? new Response("not found", { status: 404 }) : api.fetchMock(url, init),
+      );
+      const result = await collectBatches(db, options(fetcher));
+      expect(result).toEqual({ done: 1, failed: 1 });
+      const batches = Object.fromEntries(db.rows("improve_batches").map((b) => [b.id, b.status]));
+      expect(batches).toEqual({ [lost]: "lost", [kept]: "completed" });
+      // Its job is waiting again, to be sent in a later batch.
+      expect(db.rows("improve_jobs").find((j) => j.batch_id === null && j.status === "queued")).toBeTruthy();
+
+      // A batch that only fails to answer this time stays, and doesn't block.
+      await queued(db, [3]);
+      const flaky = await submitBatch(db, options(api.fetchMock));
+      const down = vi.fn(async (url, init) =>
+        new URL(url).pathname === `/v1/batches/${flaky}` ? new Response("busy", { status: 500 }) : api.fetchMock(url, init),
+      );
+      expect(await collectBatches(db, options(down))).toEqual({ done: 0, failed: 0 });
+      expect(db.rows("improve_batches").find((b) => b.id === flaky).status).toBe("submitted");
+    });
+
+    it("deletes the uploaded file when the batch can't be created", async () => {
+      const db = new SqliteDatabase();
+      const api = fakeBatchAPI(() => ({ pages: [] }));
+      await queued(db, [1]);
+      const fetcher = vi.fn(async (url, init = {}) =>
+        new URL(url).pathname === "/v1/batches" && init.method === "POST" ? new Response("no", { status: 500 }) : api.fetchMock(url, init),
+      );
+      await expect(submitBatch(db, options(fetcher))).rejects.toThrow();
+      expect(api.files.size).toBe(0);
+      expect(api.deleted).toHaveLength(1);
+      expect(db.rows("improve_jobs")[0].status).toBe("queued");
+    });
+
+    it("cancels a batch it couldn't record, so the jobs aren't paid for twice", async () => {
+      const db = new SqliteDatabase();
+      const api = fakeBatchAPI(() => ({ pages: [] }));
+      await queued(db, [1]);
+      const cancelled = [];
+      const fetcher = vi.fn(async (url, init = {}) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/cancel")) {
+          cancelled.push(path);
+          return Response.json({ status: "cancelling" });
+        }
+        return api.fetchMock(url, init);
+      });
+      const failing = {
+        prepare: (query) => (query.startsWith("INSERT INTO improve_batches") ? { bind: () => ({ run: async () => { throw new Error("D1 down"); } }) } : db.prepare(query)),
+      };
+      await expect(submitBatch(failing, options(fetcher))).rejects.toThrow("D1 down");
+      expect(cancelled).toHaveLength(1);
+      expect(api.files.size).toBe(0);
+      expect(db.rows("improve_jobs")[0]).toMatchObject({ status: "queued", batch_id: null });
+    });
+
+    it("keeps a batch file small enough for the Worker's memory", async () => {
+      const db = new SqliteDatabase();
+      const api = fakeBatchAPI(() => ({ pages: [] }));
+      await queued(db, [1, 2, 3]);
+      const size = db.rows("improve_jobs")[0].upload.length;
+      await submitBatch(db, options(api.fetchMock, { maxBytes: size * 2 + 10 }));
+      expect(db.rows("improve_jobs").filter((j) => j.status === "submitted")).toHaveLength(2);
+      // One job alone is sent even if it's larger than the limit.
+      const big = new SqliteDatabase();
+      await queued(big, [1]);
+      await submitBatch(big, options(api.fetchMock, { maxBytes: 10 }));
+      expect(big.rows("improve_jobs")[0].status).toBe("submitted");
+    });
   });
 
   it("puts failed batches back in the queue, three tries at most", async () => {
