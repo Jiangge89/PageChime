@@ -2,7 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/index";
-import { fingerprint, fnv1a, hashCues, isValidISBN, loadSharedBook, planLanguage, saveOverview, savePage, similarity, tokens } from "../src/shared";
+import { fingerprint, fnv1a, hashCues, isValidISBN, loadSharedBook, MAX_PAGES_PER_CONTRIBUTOR, planLanguage, saveOverview, savePage, similarity, tokens } from "../src/shared";
 import { testEnv } from "./helpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
@@ -126,6 +126,50 @@ describe("hashing, the same as the app", () => {
     expect(isValidISBN("1234567890123")).toBe(false);
   });
 });
+
+/** Page text that no other page resembles: words made of letters only. */
+function uniquePage(n) {
+  const word = (k) => {
+    let w = "";
+    do {
+      w = String.fromCharCode(97 + (k % 26)) + w;
+      k = Math.floor(k / 26);
+    } while (k > 0);
+    return w;
+  };
+  return ["x", "y", "z", "q", "v"].map((s) => `${word(n)}${s}`).join(" ") + " went home.";
+}
+
+describe("shared plans against one phone filling a book", () => {
+  const isbn = "9780306406157";
+
+  it("adds at most 60 new pages a book from one phone", async () => {
+    const db = new SqliteDatabase();
+    for (let n = 0; n < MAX_PAGES_PER_CONTRIBUTOR; n++) {
+      expect(await savePage(db, isbn, "en", n + 1, uniquePage(n), analysis, new Date(), true, "phone-a")).toBe("added");
+    }
+    expect(await savePage(db, isbn, "en", 61, uniquePage(1000), analysis, new Date(), true, "phone-a")).toBe("matched");
+    expect(await savePage(db, isbn, "en", 61, uniquePage(1000), analysis, new Date(), true, "phone-b")).toBe("added");
+  });
+
+  it("lets a page only one family had make room when the book is full, and keeps confirmed ones", async () => {
+    const db = new SqliteDatabase();
+    for (let n = 0; n < 80; n++) {
+      await savePage(db, isbn, "en", n + 1, uniquePage(n), analysis, new Date(), true, n < 40 ? "junk-1" : "junk-2");
+    }
+    // A real family confirms page 0, then adds a page nobody had.
+    expect(await savePage(db, isbn, "en", 1, uniquePage(0), analysis, new Date(), true, "family")).toBe("matched");
+    expect(await savePage(db, isbn, "en", 81, PAGE_TEXT_REAL, analysis, new Date(), true, "family")).toBe("added");
+    const book = await loadSharedBook(db, isbn, "en");
+    expect(book.pages).toHaveLength(80);
+    expect(book.pages.some((p) => p.matches === 2)).toBe(true);
+    // The confirmed page stayed; the oldest unconfirmed one (page 2) went.
+    expect(book.pages.map((p) => p.position)).not.toContain(2);
+    expect(book.pages.map((p) => p.position)).toContain(1);
+  });
+});
+
+const PAGE_TEXT_REAL = "In the morning the little owl woke up and flew over the quiet forest.";
 
 describe("shared plans", () => {
   it("stores pages without text, matches a second family's page, and fills gaps", async () => {

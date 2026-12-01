@@ -18,6 +18,11 @@ import type { PageAnalysis } from "./page";
 export const PLAN_VERSION = 1;
 const MAX_FINGERPRINT = 600;
 const MAX_SHARED_PAGES = 80;
+/**
+ * New pages one phone may add to one book's shared plan: more than any
+ * picture book has, so a phone can't fill a popular book with junk.
+ */
+export const MAX_PAGES_PER_CONTRIBUTOR = 60;
 
 /**
  * The written language a plan is kept under. Plans are matched by hashes of
@@ -212,6 +217,14 @@ const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS book_pages_book ON book_pages (isbn, language)`,
+  // New pages each phone (a hash, like everywhere else) added to a book.
+  `CREATE TABLE IF NOT EXISTS book_page_contributions (
+    isbn TEXT NOT NULL,
+    language TEXT NOT NULL,
+    contributor TEXT NOT NULL,
+    pages INTEGER NOT NULL,
+    PRIMARY KEY (isbn, language, contributor)
+  )`,
 ];
 
 const schemaReady = new WeakMap<BookDatabase, Promise<void>>();
@@ -307,6 +320,8 @@ export async function savePage(
   now = new Date(),
   /** False for the same family's improved plan (improve.ts): it isn't one more family. */
   countMatch = true,
+  /** The phone that sent it (hashed), limited to MAX_PAGES_PER_CONTRIBUTOR new pages a book. */
+  contributor: string | null = null,
 ): Promise<"added" | "matched"> {
   await ensureSchema(db);
   const print = fingerprint(text, language);
@@ -327,7 +342,21 @@ export async function savePage(
     if (countMatch) await db.prepare("UPDATE book_pages SET matches = matches + 1 WHERE id = ?1").bind(same.id).run();
     return "matched";
   }
-  if (rows.length >= MAX_SHARED_PAGES) return "matched";
+  if (contributor) {
+    const { results } = await db
+      .prepare("SELECT pages FROM book_page_contributions WHERE isbn = ?1 AND language = ?2 AND contributor = ?3")
+      .bind(isbn, language, contributor)
+      .all<{ pages: number }>();
+    if (Number(results[0]?.pages ?? 0) >= MAX_PAGES_PER_CONTRIBUTOR) return "matched";
+  }
+  if (rows.length >= MAX_SHARED_PAGES) {
+    // Full: a page only one family ever had (the oldest) makes room, so a
+    // book filled with pages nobody else has can't lock real ones out.
+    // Pages other families confirmed stay.
+    const unconfirmed = rows.filter((row) => Number(row.matches) <= 1).sort((a, b) => a.id - b.id)[0];
+    if (!unconfirmed) return "matched";
+    await db.prepare("DELETE FROM book_pages WHERE id = ?1").bind(unconfirmed.id).run();
+  }
   const plan: StoredPlan = {
     cues: hashCues(analysis, text, language),
     ambience: analysis.ambience,
@@ -342,5 +371,14 @@ export async function savePage(
     )
     .bind(isbn, language, position, hasText ? 1 : 0, JSON.stringify(print), JSON.stringify(plan), PLAN_VERSION, timestamp)
     .run();
+  if (contributor) {
+    await db
+      .prepare(
+        `INSERT INTO book_page_contributions (isbn, language, contributor, pages) VALUES (?1, ?2, ?3, 1)
+         ON CONFLICT (isbn, language, contributor) DO UPDATE SET pages = pages + 1`,
+      )
+      .bind(isbn, language, contributor)
+      .run();
+  }
   return "added";
 }

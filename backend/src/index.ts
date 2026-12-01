@@ -99,6 +99,7 @@ import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectSto
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 import {
   DEFAULT_DAILY_TOKEN_CAP,
+  deviceHash,
   recordUsage,
   tokensToday,
   usagePage,
@@ -699,7 +700,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
         if (env.BOOKS) {
           await background(
             options,
-            savePage(env.BOOKS, bookPath[1], language, pageRequest.pageNumber, pageRequest.text, { ...result, missing }),
+            savePage(env.BOOKS, bookPath[1], language, pageRequest.pageNumber, pageRequest.text, { ...result, missing }, new Date(), true, await deviceHash(session.sub)),
             "shared page",
           );
         }
