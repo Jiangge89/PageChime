@@ -55,6 +55,13 @@ IMPROVE_MAX_PER_DAY = "30"
 # turns the limits off for everyone.
 FREE_BOOK_SCANS_PER_MONTH = "3"
 FREE_LIVE_READINGS_PER_DAY = "2"
+# Bounds that real families don't reach but a modified app would: readings
+# of a book (or cover) with live analysis a day, pictures in one free book
+# scan, and cover guesses and whole-book overviews a day.
+FREE_BOOK_READINGS_PER_DAY = "20"
+FREE_PICTURES_PER_SCAN = "100"
+FREE_COVER_GUESSES_PER_DAY = "10"
+FREE_OVERVIEWS_PER_DAY = "10"
 # There are no free families: creating one and inviting need Plus, and
 # then everyone in the family has Plus (src/entitlement.ts).
 # Improvements that aren't shared (sharing off, or no barcode), on the free

@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/index";
 import { DEFAULT_FREE_TIER, freeTier, nextMonth } from "../src/plans";
+import { DeviceCheckError } from "../src/deviceCheck";
 import { testEnv } from "./helpers";
 import { createStoreAuthority, signTransaction, signXcodeTransaction, transactionPayload } from "./storeHelpers";
 
@@ -80,6 +81,7 @@ async function device(env, options = {}) {
     sharedPage: (scan) => call("/v1/books/9780064431781/pages", { text: "The wind blew.", image: JPEG, pageNumber: 1, scan, language: "en" }),
     analyze: (reading) => call("/v1/analyze", { text: "the wind blew", context: "", ...(reading ? { reading } : {}) }),
     subscribe: (transaction) => call("/v1/subscription", { transaction }),
+    call,
   };
 }
 
@@ -154,6 +156,30 @@ describe("whole-book scans", () => {
     expect((await phone.page("book-1")).body.pictureSkipped).toBeUndefined();
   });
 
+  it("doesn't let one scan id stand for every book", async () => {
+    stubOpenAI();
+    const phone = await device(env({ FREE_PICTURES_PER_SCAN: "3" }));
+    for (let n = 0; n < 3; n++) expect((await phone.page("book-1")).body.pictureSkipped).toBeUndefined();
+    expect((await phone.page("book-1")).body.pictureSkipped).toBe(true);
+  });
+
+  it("with DeviceCheck on, gives free pictures only to a phone that showed its token this month", async () => {
+    stubOpenAI();
+    const deviceCheck = new FakeDeviceCheck();
+    const phone = await device(env(), { deviceCheck });
+    expect((await phone.page("book-1")).body.pictureSkipped).toBe(true);
+    await phone.plan({ deviceToken: "token-1" });
+    expect((await phone.page("book-1")).body.pictureSkipped).toBeUndefined();
+
+    // Apple refused the token: no free pictures. Apple down: allowed.
+    const refused = await device(env(), { deviceCheck: { query: async () => { throw new DeviceCheckError("bad token", 400); }, update: async () => {} } });
+    await refused.plan({ deviceToken: "garbage" });
+    expect((await refused.page("book-1")).body.pictureSkipped).toBe(true);
+    const appleDown = await device(env(), { deviceCheck: { query: async () => { throw new DeviceCheckError("unavailable", 503); }, update: async () => {} } });
+    await appleDown.plan({ deviceToken: "token-2" });
+    expect((await appleDown.page("book-1")).body.pictureSkipped).toBeUndefined();
+  });
+
   it("doesn't call the AI for a wordless page whose picture can't be analyzed", async () => {
     stubOpenAI();
     const phone = await device(env({ FREE_BOOK_SCANS_PER_MONTH: "0" }));
@@ -193,12 +219,33 @@ describe("live analysis without a book", () => {
     const third = await phone.analyze({ id: "r3", mode: "noBook" });
     expect(third.status).toBe(429);
     expect(third.body).toMatchObject({ code: "free_limit", limit: "liveReadings", perDay: 2 });
-    // Readings already started carry on; books and older apps aren't limited.
+    // Readings already started carry on; books have their own, larger allowance.
     expect((await phone.analyze({ id: "r1", mode: "noBook" })).status).toBe(200);
     expect((await phone.analyze({ id: "r4", mode: "wholeBook" })).status).toBe(200);
     expect((await phone.analyze({ id: "r5", mode: "cover" })).status).toBe(200);
-    expect((await phone.analyze()).status).toBe(200);
+    // Not saying which reading it is counts as reading without a book.
+    expect((await phone.analyze()).status).toBe(429);
     expect((await phone.plan()).body.free.liveReadings).toMatchObject({ used: 2, remaining: 0 });
+  });
+
+  it("limits a free phone that says every reading is of a book", async () => {
+    stubOpenAI();
+    const phone = await device(env({ FREE_BOOK_READINGS_PER_DAY: "2" }));
+    for (const id of ["b1", "b2", "b1"]) expect((await phone.analyze({ id, mode: "wholeBook" })).status).toBe(200);
+    const third = await phone.analyze({ id: "b3", mode: "cover" });
+    expect(third.status).toBe(429);
+    expect(third.body).toMatchObject({ code: "free_limit", limit: "bookReadings", perDay: 2 });
+  });
+
+  it("limits free cover guesses and book overviews a day", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"sounds":[],"ambience":[],"brief":""}' } }] }))));
+    const phone = await device(env({ FREE_COVER_GUESSES_PER_DAY: "1", FREE_OVERVIEWS_PER_DAY: "1" }));
+    const predict = () => phone.call("/v1/book/predict", { title: "The Owl", language: "en" });
+    const overview = () => phone.call("/v1/book/overview", { pages: ["The wind blew.", "The owl hooted."], language: "en" });
+    expect((await predict()).status).toBe(200);
+    expect(await predict()).toMatchObject({ status: 429, body: { code: "free_limit", limit: "coverGuesses" } });
+    expect((await overview()).status).toBe(200);
+    expect(await overview()).toMatchObject({ status: 429, body: { code: "free_limit", limit: "overviews" } });
   });
 });
 

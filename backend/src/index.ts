@@ -56,7 +56,10 @@ import { plusFor } from "./entitlement";
 import { deviceCheckClient, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
 import {
   allowBookScan,
+  allowDailyUse,
   allowLiveReading,
+  countScanPicture,
+  deviceCheckAllowsFreeScans,
   currentPlan,
   freeTier,
   limitsEnforced,
@@ -551,7 +554,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!pageRequest) return error(400, "text or image is required");
       const capped = await overDailyCap(env, session);
       if (capped) return capped;
-      const pictureSkipped = await skipPictureIfUsedUp(env, session, pageBody?.scan, pageRequest);
+      const pictureSkipped = await skipPictureIfUsedUp(env, options, session, pageBody?.scan, pageRequest);
       if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
       const meter = usageMeter(env, options, session, "analyze-page");
 
@@ -585,7 +588,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!overviewRequest) return error(400, "pages are required");
       const isbn = typeof body?.isbn === "string" && isValidISBN(body.isbn) ? body.isbn : null;
       const language = bookLanguage(body?.language);
-      const capped = await overDailyCap(env, session);
+      const capped = (await overDailyCap(env, session)) ?? (await freeDailyRefused(env, session, "overviews"));
       if (capped) return capped;
       const meter = usageMeter(env, options, session, "book-overview");
 
@@ -617,7 +620,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
       const coverRequest = parseCoverRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
       if (!coverRequest) return error(400, "title or image is required");
-      const capped = await overDailyCap(env, session);
+      const capped = (await overDailyCap(env, session)) ?? (await freeDailyRefused(env, session, "coverGuesses"));
       if (capped) return capped;
       const meter = usageMeter(env, options, session, "book-predict");
       try {
@@ -655,7 +658,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       }
       const capped = await overDailyCap(env, session);
       if (capped) return capped;
-      const pictureSkipped = await skipPictureIfUsedUp(env, session, body?.scan, pageRequest);
+      const pictureSkipped = await skipPictureIfUsedUp(env, options, session, body?.scan, pageRequest);
       if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
       const meter = usageMeter(env, options, session, "book-page");
       try {
@@ -853,39 +856,72 @@ async function privateLimits(env: Env, session: Session): Promise<PrivateLimits 
 }
 
 /**
- * Live analysis while reading without a book: free for the first few
- * readings a day. Readings of a photographed book (or its cover) aren't
- * limited; a request that doesn't say which reading it is (older app) isn't
- * either.
+ * Live analysis on the free plan. Reading without a book: the first few
+ * readings a day. Reading a photographed book or its cover: many more, but
+ * not without end. A request that doesn't say which reading it is counts
+ * as one reading without a book.
  */
 async function liveReadingRefused(env: Env, session: Session, reading: unknown): Promise<Response | null> {
-  if (typeof reading !== "object" || reading === null) return null;
-  const { id, mode } = reading as Record<string, unknown>;
-  if (mode !== "noBook" || typeof id !== "string" || id.length === 0 || id.length > 64) return null;
   const owner = await limitedOwner(env, session);
   if (!owner) return null;
-  const limit = freeTier(env).liveReadingsPerDay;
+  const fields = typeof reading === "object" && reading !== null ? (reading as Record<string, unknown>) : {};
+  const id = typeof fields.id === "string" && fields.id.length > 0 && fields.id.length <= 64 ? fields.id : "unspecified";
+  const ofBook = fields.mode === "wholeBook" || fields.mode === "cover";
+  const tier = freeTier(env);
+  const limit = ofBook ? tier.bookReadingsPerDay : tier.liveReadingsPerDay;
   try {
-    if (await allowLiveReading(env.USAGE!, owner, id, limit)) return null;
+    const allowed = ofBook
+      ? await allowDailyUse(env.USAGE!, owner, "bookReading", id, limit)
+      : await allowLiveReading(env.USAGE!, owner, id, limit);
+    if (allowed) return null;
   } catch (e) {
     console.warn("free reading lookup failed", e instanceof Error ? e.message : e);
     return null;
   }
-  return json({ error: "free live analysis used up for today", code: "free_limit", limit: "liveReadings", perDay: limit }, 429);
+  return json(
+    { error: "free live analysis used up for today", code: "free_limit", limit: ofBook ? "bookReadings" : "liveReadings", perDay: limit },
+    429,
+  );
+}
+
+/** A few free cover guesses and book overviews a day; 429 past that. */
+async function freeDailyRefused(env: Env, session: Session, kind: "coverGuesses" | "overviews"): Promise<Response | null> {
+  const owner = await limitedOwner(env, session);
+  if (!owner) return null;
+  const tier = freeTier(env);
+  const limit = kind === "coverGuesses" ? tier.coverGuessesPerDay : tier.overviewsPerDay;
+  try {
+    if (await allowDailyUse(env.USAGE!, owner, kind, crypto.randomUUID(), limit)) return null;
+  } catch (e) {
+    console.warn("free daily lookup failed", e instanceof Error ? e.message : e);
+    return null;
+  }
+  return json({ error: "free use used up for today", code: "free_limit", limit: kind, perDay: limit }, 429);
 }
 
 /**
  * Pictures of a new book: free for a few books a month. Past that the page
  * is analyzed from its words only. Returns whether the picture was dropped.
  */
-async function skipPictureIfUsedUp(env: Env, session: Session, scan: unknown, page: PageRequest): Promise<boolean> {
+async function skipPictureIfUsedUp(env: Env, options: RequestOptions, session: Session, scan: unknown, page: PageRequest): Promise<boolean> {
   if (!page.image) return false;
   const owner = await limitedOwner(env, session);
   if (!owner) return false;
   // The app sends the book's id; without one (older app) its pictures count as one book.
   const scanId = typeof scan === "string" && scan.length > 0 && scan.length <= 64 ? scan : "unspecified";
+  const tier = freeTier(env);
   try {
-    if (await allowBookScan(env.USAGE!, owner, scanId, freeTier(env).bookScansPerMonth)) return false;
+    // With DeviceCheck on, a device must have shown it this month, or a
+    // reinstall could start the month over.
+    const checked = !deviceCheckFor(env, options) || (await deviceCheckAllowsFreeScans(env.USAGE!, owner));
+    if (
+      checked &&
+      (await allowBookScan(env.USAGE!, owner, scanId, tier.bookScansPerMonth)) &&
+      // One scan id for every book would be one free book.
+      (await countScanPicture(env.USAGE!, owner, scanId, tier.picturesPerScan))
+    ) {
+      return false;
+    }
   } catch (e) {
     console.warn("free scan lookup failed", e instanceof Error ? e.message : e);
     return false;

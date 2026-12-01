@@ -28,7 +28,12 @@ export interface DeviceCheck {
   update(deviceToken: string, environment: DeviceCheckEnvironment, bits: { bit0: boolean; bit1: boolean }): Promise<void>;
 }
 
-export class DeviceCheckError extends Error {}
+export class DeviceCheckError extends Error {
+  /** Apple's HTTP status, when it answered. */
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
 
 const HOSTS: Record<DeviceCheckEnvironment, string> = {
   development: "https://api.development.devicecheck.apple.com",
@@ -89,7 +94,7 @@ export function deviceCheckClient(params: {
       body: JSON.stringify({ ...body, transaction_id: crypto.randomUUID(), timestamp: Date.now() }),
     });
     const text = await response.text();
-    if (!response.ok) throw new DeviceCheckError(`DeviceCheck ${path} returned ${response.status}`);
+    if (!response.ok) throw new DeviceCheckError(`DeviceCheck ${path} returned ${response.status}`, response.status);
     return text;
   };
   return {

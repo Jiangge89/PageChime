@@ -16,7 +16,7 @@
  * as defaults, each overridable by a wrangler.toml var, so they change
  * without an app update. The app shows whatever POST /v1/plan says.
  */
-import type { DeviceCheck, DeviceCheckEnvironment } from "./deviceCheck";
+import { DeviceCheckError, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
 import type { VerifiedTransaction } from "./appStore";
 import type { Session } from "./tokens";
 import { deviceHash, type UsageDatabase } from "./usage";
@@ -27,7 +27,17 @@ export const DEFAULT_FREE_TIER = {
   bookScansPerMonth: 3,
   /** Readings without photographing a book that get live AI analysis, per UTC day. */
   liveReadingsPerDay: 2,
-  /** People in a family on the free plan (stage G applies this). */
+  /**
+   * Readings of a photographed book or its cover, per UTC day: not limited
+   * in practice, but a phone that claims every reading is one can't get
+   * live analysis all day for free.
+   */
+  bookReadingsPerDay: 20,
+  /** Pictures one free book scan may have analyzed (its pages and retakes). */
+  picturesPerScan: 100,
+  /** Sounds guessed from a cover, and whole-book overviews, per UTC day. */
+  coverGuessesPerDay: 10,
+  overviewsPerDay: 10,
   /**
    * Post-reading improvements that aren't shared (sharing off, or a book
    * without a barcode), whatever asked for them (src/improve.ts): per book
@@ -46,6 +56,10 @@ export const DEFAULT_PRODUCT_IDS = ["com.cliffdao.pagechime.plus.monthly", "com.
 export interface PlanEnv {
   FREE_BOOK_SCANS_PER_MONTH?: string;
   FREE_LIVE_READINGS_PER_DAY?: string;
+  FREE_BOOK_READINGS_PER_DAY?: string;
+  FREE_PICTURES_PER_SCAN?: string;
+  FREE_COVER_GUESSES_PER_DAY?: string;
+  FREE_OVERVIEWS_PER_DAY?: string;
   FREE_PRIVATE_IMPROVEMENTS_PER_BOOK?: string;
   FREE_PRIVATE_IMPROVEMENTS_PER_MONTH?: string;
   SUBSCRIPTION_DEVICES?: string;
@@ -64,6 +78,10 @@ export function freeTier(env: PlanEnv): FreeTier {
   return {
     bookScansPerMonth: count(env.FREE_BOOK_SCANS_PER_MONTH, DEFAULT_FREE_TIER.bookScansPerMonth),
     liveReadingsPerDay: count(env.FREE_LIVE_READINGS_PER_DAY, DEFAULT_FREE_TIER.liveReadingsPerDay),
+    bookReadingsPerDay: count(env.FREE_BOOK_READINGS_PER_DAY, DEFAULT_FREE_TIER.bookReadingsPerDay),
+    picturesPerScan: count(env.FREE_PICTURES_PER_SCAN, DEFAULT_FREE_TIER.picturesPerScan),
+    coverGuessesPerDay: count(env.FREE_COVER_GUESSES_PER_DAY, DEFAULT_FREE_TIER.coverGuessesPerDay),
+    overviewsPerDay: count(env.FREE_OVERVIEWS_PER_DAY, DEFAULT_FREE_TIER.overviewsPerDay),
     privateImprovementsPerBook: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_BOOK, DEFAULT_FREE_TIER.privateImprovementsPerBook),
     privateImprovementsPerMonth: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_MONTH, DEFAULT_FREE_TIER.privateImprovementsPerMonth),
     devicesPerSubscription: count(env.SUBSCRIPTION_DEVICES, DEFAULT_FREE_TIER.devicesPerSubscription),
@@ -99,6 +117,29 @@ const SCHEMA = [
     scan TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (month, owner, scan)
+  )`,
+  // Other free uses counted per day: readings of a book, cover guesses, overviews.
+  `CREATE TABLE IF NOT EXISTS free_daily_uses (
+    day TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    item TEXT NOT NULL,
+    PRIMARY KEY (day, owner, kind, item)
+  )`,
+  `CREATE TABLE IF NOT EXISTS free_scan_pictures (
+    month TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    scan TEXT NOT NULL,
+    pictures INTEGER NOT NULL,
+    PRIMARY KEY (month, owner, scan)
+  )`,
+  // How this month's DeviceCheck went: "ok", "rejected" (Apple refused the
+  // token) or "error" (Apple didn't answer). No row: no token was sent.
+  `CREATE TABLE IF NOT EXISTS free_device_checks (
+    month TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    PRIMARY KEY (month, owner)
   )`,
   `CREATE TABLE IF NOT EXISTS free_live_readings (
     day TEXT NOT NULL,
@@ -359,6 +400,68 @@ export async function allowBookScan(db: UsageDatabase, owner: string, scan: stri
   return exists();
 }
 
+/** One more free use of `kind` today (`item` again is free), up to `limit` a day. */
+export async function allowDailyUse(db: UsageDatabase, owner: string, kind: string, item: string, limit: number, now = new Date()): Promise<boolean> {
+  await ensureSchema(db);
+  const day = dayOf(now);
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO free_daily_uses (day, owner, kind, item)
+       SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM free_daily_uses WHERE day = ?1 AND owner = ?2 AND kind = ?3) < ?5`,
+    )
+    .bind(day, owner, kind, item, limit)
+    .run();
+  const { results } = await db
+    .prepare("SELECT 1 AS hit FROM free_daily_uses WHERE day = ?1 AND owner = ?2 AND kind = ?3 AND item = ?4")
+    .bind(day, owner, kind, item)
+    .all<{ hit: number }>();
+  return results.length > 0;
+}
+
+/** Counts one more picture of a free scan; false once it has had `limit`. */
+export async function countScanPicture(db: UsageDatabase, owner: string, scan: string, limit: number, now = new Date()): Promise<boolean> {
+  await ensureSchema(db);
+  const month = monthOf(now);
+  await db
+    .prepare(
+      `INSERT INTO free_scan_pictures (month, owner, scan, pictures) VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT (month, owner, scan) DO UPDATE SET pictures = pictures + 1`,
+    )
+    .bind(month, owner, scan)
+    .run();
+  const { results } = await db
+    .prepare("SELECT pictures FROM free_scan_pictures WHERE month = ?1 AND owner = ?2 AND scan = ?3")
+    .bind(month, owner, scan)
+    .all<{ pictures: number }>();
+  return Number(results[0]?.pictures ?? 0) <= limit;
+}
+
+/**
+ * Whether DeviceCheck lets this device have free picture scans this month:
+ * it sent a token Apple accepted, or Apple couldn't be reached (fail open).
+ * A device that never sent one, or sent one Apple refused, could be a
+ * reinstall hiding that it used the month up.
+ */
+export async function deviceCheckAllowsFreeScans(db: UsageDatabase, owner: string, now = new Date()): Promise<boolean> {
+  await ensureSchema(db);
+  const { results } = await db
+    .prepare("SELECT outcome FROM free_device_checks WHERE month = ?1 AND owner = ?2")
+    .bind(monthOf(now), owner)
+    .all<{ outcome: string }>();
+  const outcome = results[0]?.outcome;
+  return outcome === "ok" || outcome === "error";
+}
+
+async function recordDeviceCheck(db: UsageDatabase, owner: string, month: string, outcome: "ok" | "rejected" | "error") {
+  await db
+    .prepare(
+      `INSERT INTO free_device_checks (month, owner, outcome) VALUES (?1, ?2, ?3)
+       ON CONFLICT (month, owner) DO UPDATE SET outcome = ?3`,
+    )
+    .bind(month, owner, outcome)
+    .run();
+}
+
 /** A reading without a book may use live analysis: the same reading again, or one more today. */
 export async function allowLiveReading(db: UsageDatabase, owner: string, reading: string, limit: number, now = new Date()): Promise<boolean> {
   await ensureSchema(db);
@@ -432,9 +535,12 @@ async function syncDeviceCheck(
       state.marked = true;
     }
     await setMonthState(db, owner, month, state);
+    await recordDeviceCheck(db, owner, month, "ok");
     return "on";
   } catch (e) {
     console.warn("DeviceCheck failed", e instanceof Error ? e.message : e);
+    const status = e instanceof DeviceCheckError ? e.status : undefined;
+    await recordDeviceCheck(db, owner, month, status !== undefined && status >= 400 && status < 500 ? "rejected" : "error").catch(() => undefined);
     return "unavailable";
   }
 }
