@@ -6,6 +6,7 @@ import { clientSecret, nonceFor, openToken, resetAppleKeyCache, sealToken, verif
 import { fromBase64, sha256, textEncoder, toBase64, toBase64Url } from "../src/encoding";
 import { verifySessionToken } from "../src/tokens";
 import { forgetUploads, ownerOf as improveOwnerOf } from "../src/improve";
+import { putShelfBook } from "../src/accounts";
 import { createAssertion, createAttestation, createAuthority, createDeviceKey, testEnv } from "./helpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
@@ -400,6 +401,24 @@ describe("the cloud shelf", () => {
     env.BOOKS = books;
     await phone.request("PUT", `/v1/shelves/${shelf}/books/${bookId}`, { modifiedAt: "2026-11-20T08:00:00Z", book: storedBook(bookId, "Mine") });
     expect(books.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([]);
+  });
+});
+
+describe("shelf size", () => {
+  it("refuses a book that would take the shelf past its size, and still takes smaller edits", async () => {
+    const db = new SqliteDatabase();
+    const put = (id, words, at, cover = null) =>
+      putShelfBook(db, "shelf_x", id, { modifiedAt: at, book: { words }, cover, by: "acct" }, new Date(), 1000);
+    expect(await put("b1", "x".repeat(600), "2026-12-01T00:00:01Z")).toBe("saved");
+    expect(await put("b2", "y".repeat(300), "2026-12-01T00:00:02Z")).toBe("saved");
+    // Over 1000 bytes with the others: refused.
+    expect(await put("b3", "z".repeat(200), "2026-12-01T00:00:03Z")).toBe("full");
+    expect(await put("b2", "y".repeat(300), "2026-12-01T00:00:04Z", "A".repeat(200))).toBe("full");
+    // The same book made smaller fits; a deleted book frees its room.
+    expect(await put("b1", "x".repeat(100), "2026-12-01T00:00:05Z")).toBe("saved");
+    expect(await put("b3", "z".repeat(200), "2026-12-01T00:00:06Z")).toBe("saved");
+    expect(await putShelfBook(db, "shelf_x", "b2", { modifiedAt: "2026-12-01T00:00:07Z", book: null, cover: null, by: "acct" }, new Date(), 1000)).toBe("saved");
+    expect(await put("b4", "w".repeat(400), "2026-12-01T00:00:08Z")).toBe("saved");
   });
 });
 

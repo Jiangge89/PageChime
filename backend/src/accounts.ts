@@ -26,6 +26,12 @@ export type AccountDatabase = BookDatabase;
 
 /** Books per shelf (not counting deleted ones). */
 export const MAX_SHELF_BOOKS = 2000;
+/**
+ * Bytes per shelf (books and covers). A family's picture books come to a
+ * few dozen kilobytes each, so this is hundreds of books; it keeps a few
+ * accounts from filling the database everything shares.
+ */
+export const MAX_SHELF_BYTES = 64 * 1024 * 1024;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS accounts (
@@ -268,6 +274,7 @@ export async function putShelfBook(
   bookId: string,
   change: { modifiedAt: string; book: unknown | null; cover: string | null; by: string },
   now = new Date(),
+  maxShelfBytes = MAX_SHELF_BYTES,
 ): Promise<PutResult> {
   await ensureSchema(db);
   const current = await db
@@ -284,6 +291,17 @@ export async function putShelfBook(
     if ((count.results[0]?.n ?? 0) >= MAX_SHELF_BOOKS) return "full";
   }
   const deleted = change.book === null;
+  if (!deleted) {
+    const size = JSON.stringify(change.book).length + (change.cover?.length ?? 0);
+    const { results } = await db
+      .prepare(
+        `SELECT COALESCE(SUM(LENGTH(data) + COALESCE(LENGTH(cover), 0)), 0) AS bytes FROM shelf_books
+         WHERE shelf_id = ?1 AND deleted = 0 AND book_id != ?2`,
+      )
+      .bind(shelfId, bookId)
+      .all<{ bytes: number }>();
+    if (Number(results[0]?.bytes ?? 0) + size > maxShelfBytes) return "full";
+  }
   await db
     .prepare(
       `INSERT INTO shelf_books (shelf_id, book_id, added_by, modified_at, deleted, data, cover, updated_at)
