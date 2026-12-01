@@ -22,7 +22,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
 
     private var lastResultTime = Date()
     private var taskStartTime = Date()
-    private var healthCheckTimer: Timer?
+    private var healthCheckTimer: DispatchSourceTimer?
     private var consecutiveRestarts = 0
     private var isRestarting = false
     private var interruptionObserver: Any?
@@ -152,16 +152,26 @@ final class SpeechRecognizerService: SpeechRecognizing {
 
     private func startHealthCheck() {
         stopHealthCheck()
-        healthCheckTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.performHealthCheck()
-            }
+        healthCheckTimer = Self.repeatingOnMain(every: 5) { [weak self] in
+            self?.performHealthCheck()
         }
     }
 
     private func stopHealthCheck() {
-        healthCheckTimer?.invalidate()
+        healthCheckTimer?.cancel()
         healthCheckTimer = nil
+    }
+
+    /// A timer that fires on the main queue whichever thread starts it.
+    /// `start(language:)` runs off the main thread (it's async and not on
+    /// the main actor), and a `Timer` scheduled there never fires: that
+    /// thread's run loop doesn't turn.
+    static func repeatingOnMain(every interval: TimeInterval, _ tick: @escaping () -> Void) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(100))
+        timer.setEventHandler(handler: tick)
+        timer.resume()
+        return timer
     }
 
     private func performHealthCheck() {
