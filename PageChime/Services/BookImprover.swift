@@ -386,8 +386,9 @@ final class BookImprover: ObservableObject {
         if enable, !changed.enabled { changed.enabledAt = min(now(), reading?.startedAt ?? .distantFuture) }
         changed.enabled = enable
         update(changed)
-        if retentionChanged, let client {
-            Task { try? await client.changeRetention(retention) }
+        if retentionChanged, client != nil {
+            defaults.set(true, forKey: Self.retentionUnsentKey)
+            Task { await sendRetention() }
         }
         // Off: improvements still waiting aren't shared, and votes not yet
         // accepted are withdrawn. On: improvements still waiting are.
@@ -399,6 +400,38 @@ final class BookImprover: ObservableObject {
 
     /// The sharing switch changed and the server doesn't know yet (offline).
     static let sharingUnsentKey = "improvementSharingUnsent"
+
+    /// How long uploads are kept changed and the server doesn't know yet.
+    static let retentionUnsentKey = "improvementRetentionUnsent"
+    /// Books deleted here whose uploads and plan the server still has.
+    static let deletedUnsentKey = "improvementDeletedUnsent"
+
+    /// Tells the server how long to keep uploads; tried again like sharing.
+    func sendRetention() async {
+        guard let client, defaults.bool(forKey: Self.retentionUnsentKey) else { return }
+        do {
+            try await client.changeRetention(settings.retention)
+            defaults.removeObject(forKey: Self.retentionUnsentKey)
+        } catch {
+            print("BookImprover: retention not sent: \(error)")
+        }
+    }
+
+    /// Tells the server about books deleted here; tried again like sharing.
+    func sendDeletions() async {
+        guard let client else { return }
+        for id in defaults.stringArray(forKey: Self.deletedUnsentKey) ?? [] {
+            guard let bookID = UUID(uuidString: id) else { continue }
+            do {
+                try await client.deleteBook(bookID)
+                let left = (defaults.stringArray(forKey: Self.deletedUnsentKey) ?? []).filter { $0 != id }
+                defaults.set(left, forKey: Self.deletedUnsentKey)
+            } catch {
+                print("BookImprover: deleted book not sent: \(error)")
+                return
+            }
+        }
+    }
 
     /// Tells the server the sharing switch; tried again after the next
     /// reading or launch if it can't be reached.
@@ -435,6 +468,8 @@ final class BookImprover: ObservableObject {
     @discardableResult
     func processPending() async -> [UUID: UploadOutcome] {
         await sendSharing()
+        await sendRetention()
+        await sendDeletions()
         guard let client, settings.enabled, !processing else { return [:] }
         processing = true
         defer { processing = false }
@@ -532,8 +567,9 @@ final class BookImprover: ObservableObject {
 
     /// The book was removed from the shelf: the server forgets it too.
     func bookDeleted(_ bookID: UUID, wasSent: Bool) {
-        guard wasSent, let client else { return }
-        Task { try? await client.deleteBook(bookID) }
+        guard wasSent, client != nil else { return }
+        defaults.set((defaults.stringArray(forKey: Self.deletedUnsentKey) ?? []) + [bookID.uuidString], forKey: Self.deletedUnsentKey)
+        Task { await sendDeletions() }
     }
 
     /// Deletes every reading uploaded from this phone. Improved plans stay:

@@ -26,8 +26,16 @@ final class FakeImprovementClient: ImprovementClient {
     }
 
     func plan(of bookID: UUID) async throws -> ImprovedPlan? { plans[bookID] }
-    func deleteBook(_ bookID: UUID) async throws { deleted.append(bookID) }
-    func changeRetention(_ retention: ImprovementSettings.Retention) async throws { retentions.append(retention) }
+    /// The server can't be reached (offline).
+    var offline = false
+    func deleteBook(_ bookID: UUID) async throws {
+        if offline { throw URLError(.notConnectedToInternet) }
+        deleted.append(bookID)
+    }
+    func changeRetention(_ retention: ImprovementSettings.Retention) async throws {
+        if offline { throw URLError(.notConnectedToInternet) }
+        retentions.append(retention)
+    }
     func forgetUploads() async throws {}
 
     var shared: [String: SharedBookPlan] = [:]
@@ -160,6 +168,28 @@ final class BookImproverTests: XCTestCase {
         let outcomes = await improver().processPending()
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertTrue(client.checked.isEmpty)
+    }
+
+    /// Changed or deleted offline: the server hears of it once it can.
+    func testRetentionAndDeletedBooksReachTheServerOnceOnline() async throws {
+        let improver = improver()
+        improver.answer(enable: true, retention: .sevenDays, share: true)
+        client.offline = true
+        improver.setRetention(.thirtyDays)
+        let gone = UUID()
+        improver.bookDeleted(gone, wasSent: true)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(client.retentions.isEmpty)
+        XCTAssertTrue(client.deleted.isEmpty)
+
+        client.offline = false
+        _ = await improver.processPending()
+        XCTAssertEqual(client.retentions, [.thirtyDays])
+        XCTAssertEqual(client.deleted, [gone])
+        // Sent once only.
+        _ = await improver.processPending()
+        XCTAssertEqual(client.retentions.count, 1)
+        XCTAssertEqual(client.deleted.count, 1)
     }
 
     /// "Make this book better next time", answered on the summary page:
