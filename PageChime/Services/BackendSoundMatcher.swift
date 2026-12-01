@@ -7,7 +7,13 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing, ReadingTagging {
     private let backend: Backend?
     /// The reading in progress, sent with live analysis so the server can
     /// count free readings without a book.
-    private var reading: [String: String]?
+    /// Set on the main thread, read by analysis tasks on others.
+    private var reading: [String: String]? {
+        get { readingLock.withLock { _reading } }
+        set { readingLock.withLock { _reading = newValue } }
+    }
+    private var _reading: [String: String]?
+    private let readingLock = NSLock()
 
     func tagReading(id: UUID, mode: ReadingMode) {
         reading = ["id": id.uuidString, "mode": mode.rawValue]

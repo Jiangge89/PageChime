@@ -66,6 +66,9 @@ final class SpeechRecognizerService: SpeechRecognizing {
         return true
     }
 
+    /// On the main thread, like everything else that touches this service's
+    /// state (the recognition and audio callbacks hop there).
+    @MainActor
     func start(language: ReadingLanguage) async throws {
         currentLanguage = language
         sessionGeneration &+= 1
@@ -283,8 +286,10 @@ final class SpeechRecognizerService: SpeechRecognizing {
             throw SpeechError.noAudioInput
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
+        // The audio thread appends to this request, not to the property,
+        // which the main thread clears when recognition restarts.
+        inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self, recognitionRequest] buffer, _ in
+            recognitionRequest.append(buffer)
             self?.measureVoice(buffer)
         }
 
@@ -296,30 +301,20 @@ final class SpeechRecognizerService: SpeechRecognizing {
 
         let gen = sessionGeneration
         recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
-            guard let self, self.sessionGeneration == gen else { return }
-
+            // Called on a background queue: read what's needed here, change
+            // state on the main thread only.
             if let result {
-                self.lastResultTime = Date()
-                self.consecutiveRestarts = 0
-
                 let taskTranscript = result.bestTranscription.formattedString
-                let fullTranscript: String
-                if self.accumulatedTranscript.isEmpty {
-                    fullTranscript = taskTranscript
-                } else {
-                    fullTranscript = self.accumulatedTranscript + " " + taskTranscript
-                }
-
+                let isFinal = result.isFinal
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.sessionGeneration == gen else { return }
+                    self.lastResultTime = Date()
+                    self.consecutiveRestarts = 0
+                    let fullTranscript = self.accumulatedTranscript.isEmpty ? taskTranscript : self.accumulatedTranscript + " " + taskTranscript
                     self.transcript = fullTranscript
                     self.onTranscriptUpdate?(fullTranscript)
-                }
-
-                if result.isFinal {
-                    self.accumulatedTranscript = fullTranscript
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.sessionGeneration == gen else { return }
+                    if isFinal {
+                        self.accumulatedTranscript = fullTranscript
                         self.restartIfNeeded()
                     }
                 }
