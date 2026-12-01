@@ -214,7 +214,7 @@ struct ReadingView: View {
                 })
             )
         case .error(let error):
-            message(icon: "exclamationmark.triangle", text: error, action: nil)
+            message(icon: "exclamationmark.triangle", text: error, action: (String(localized: "Try again"), onPauseToggle))
         default:
             VStack(spacing: 18) {
                 rings
@@ -474,9 +474,9 @@ struct ReadingView: View {
                 .accessibilityLabel(String(localized: "Stop reading"))
             }
             Spacer()
-            labeledButton(isPaused ? String(localized: "Resume") : String(localized: "Pause"), width: 90) {
+            labeledButton(bigButtonLabel, width: 90) {
                 Button(action: onPauseToggle) {
-                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    Image(systemName: needsRetry ? "arrow.clockwise" : isPaused ? "play.fill" : "pause.fill")
                         .font(.system(size: 26))
                         .foregroundStyle(Theme.night)
                         .frame(width: 80, height: 80)
@@ -484,7 +484,7 @@ struct ReadingView: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .disabled(state == .starting)
-                .accessibilityLabel(isPaused ? String(localized: "Resume") : String(localized: "Pause"))
+                .accessibilityLabel(bigButtonLabel)
             }
             Spacer()
             labeledButton(String(localized: "Next page"), width: 80) {
@@ -511,6 +511,16 @@ struct ReadingView: View {
                 .accessibilityHidden(true)
         }
         .frame(width: width)
+    }
+
+    /// After an error or without permission, the big button tries again.
+    private var needsRetry: Bool {
+        if case .error = state { return true }
+        return state == .permissionRequired
+    }
+
+    private var bigButtonLabel: String {
+        needsRetry ? String(localized: "Try again") : isPaused ? String(localized: "Resume") : String(localized: "Pause")
     }
 
     private func message(icon: String, text: String, action: (String, () -> Void)?) -> some View {

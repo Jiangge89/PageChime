@@ -976,6 +976,33 @@ final class ReadingSessionViewModelTests: XCTestCase {
         viewModel.endStory()
     }
 
+    func testAfterAnErrorTheReadingCanBeTriedAgainKeepingTheStory() async throws {
+        speech.onStateChange?(.error("Speech recognition stopped responding."))
+        try await waitUntil { self.viewModel.needsRetry }
+        viewModel.pauseReading()
+        XCTAssertFalse(viewModel.isPaused, "Pausing does nothing in an error; the button tries again instead")
+
+        viewModel.retryListening()
+        try await waitUntil { self.viewModel.state == .listening }
+        XCTAssertFalse(viewModel.needsRetry)
+        viewModel.endStory()
+    }
+
+    func testOnceTheMicrophoneIsAllowedTheReadingStarts() async throws {
+        viewModel.endStory()
+        try await waitUntil { self.viewModel.state == .ready }
+        speech.granted = false
+        viewModel.startReading()
+        try await waitUntil { self.viewModel.state == .permissionRequired }
+
+        viewModel.retryListening()
+        try await waitUntil { self.viewModel.state == .permissionRequired }
+        speech.granted = true
+        viewModel.retryListening()
+        try await waitUntil { self.viewModel.state == .listening }
+        viewModel.endStory()
+    }
+
     /// The reader went back from the cover and opened a book on the shelf
     /// while the cover was still being looked at: the late answer is dropped.
     func testALateCoverAnswerDoesntTakeOverTheBookOpenedMeanwhile() async throws {
@@ -1407,9 +1434,12 @@ private final class FakeSpeech: SpeechRecognizing {
     var onNote: ((SpeechNote) -> Void)?
     var contextualStrings: [String] = []
 
-    func requestPermissions() async -> Bool { true }
+    var granted = true
+    var startError: Error?
+    func requestPermissions() async -> Bool { granted }
 
     func start(language _: ReadingLanguage) async throws {
+        if let startError { throw startError }
         state = .listening
         onStateChange?(.listening)
     }

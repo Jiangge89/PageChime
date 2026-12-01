@@ -96,6 +96,8 @@ struct ContentView: View {
         .task { subscriptions.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await subscriptions.refresh() } }
+            // Back from iPhone Settings, maybe with the microphone allowed.
+            if phase == .active, viewModel.state == .permissionRequired { viewModel.retryListening() }
         }
         .onChange(of: screen) { _, newScreen in
             // Back home after a book: show what's left this month.
@@ -200,7 +202,13 @@ struct ContentView: View {
                         screen = .recap
                     },
                     onPauseToggle: {
-                        if viewModel.isPaused { viewModel.resumeReading() } else { viewModel.pauseReading() }
+                        if viewModel.needsRetry {
+                            viewModel.retryListening()
+                        } else if viewModel.isPaused {
+                            viewModel.resumeReading()
+                        } else {
+                            viewModel.pauseReading()
+                        }
                     },
                     onNextPage: viewModel.nextPage,
                     onPreviousPage: viewModel.previousPage,

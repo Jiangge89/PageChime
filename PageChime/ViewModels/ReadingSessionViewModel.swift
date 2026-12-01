@@ -364,6 +364,18 @@ final class ReadingSessionViewModel: ObservableObject {
         Task { await startSession(resetCues: true) }
     }
 
+    /// Recognition failed, or the microphone or speech recognition wasn't
+    /// allowed: the reading can only go on by trying again.
+    var needsRetry: Bool { state.isError || state == .permissionRequired }
+
+    /// Tries listening again after an error or once permission is given,
+    /// keeping the story and which cues already played.
+    func retryListening() {
+        guard needsRetry else { return }
+        isPaused = false
+        Task { await startSession(resetCues: false) }
+    }
+
     /// Stops listening but keeps the story and which cues already played.
     func pauseReading() {
         guard isStartingOrListening else { return }

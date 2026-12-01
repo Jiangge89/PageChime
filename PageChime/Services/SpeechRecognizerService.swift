@@ -358,6 +358,8 @@ final class SpeechRecognizerService: SpeechRecognizing {
                 try self.configureAudioSession()
                 try self.startWithFreshEngine()
                 self.isRestarting = false
+                // An earlier restart failed and said so: it works again.
+                if case .error = self.state { self.updateState(.listening) }
             } catch where attemptsLeft > 1 {
                 self.attemptRestart(after: 0.6, attemptsLeft: attemptsLeft - 1)
             } catch {
