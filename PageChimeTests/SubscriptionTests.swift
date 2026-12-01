@@ -186,6 +186,11 @@ final class SubscriptionTests: XCTestCase {
         try await session.buyProduct(identifier: "com.cliffdao.pagechime.plus.monthly")
         try await refreshUntil { self.store.tooManyDevices }
         XCTAssertEqual(store.plan, service.plan)
+        // StoreKit has it, but the server keeps the free limits on this
+        // phone: what's left is shown, not "Subscribed".
+        XCTAssertTrue(store.isSubscribed)
+        XCTAssertFalse(store.hasPlusOnServer)
+        XCTAssertEqual(store.freeScansLeft, 2)
     }
 }
 

@@ -333,7 +333,10 @@ struct ContentView: View {
     }
 
     private var freeScansNote: String? {
-        if subscriptions.isSubscribed { return String(localized: "Subscribed: every new book with its pictures") }
+        if subscriptions.hasPlusOnServer { return String(localized: "Subscribed: every new book with its pictures") }
+        if subscriptions.tooManyDevices {
+            return String(localized: "This subscription is already used on too many phones. Sign out of it on one you no longer use, or contact us.")
+        }
         guard let left = subscriptions.freeScansLeft else { return nil }
         let total = subscriptions.freeScansPerMonth
         if left == 0 { return String(localized: "This month's \(total) free books are used up; back on the 1st") }
@@ -383,7 +386,7 @@ struct ContentView: View {
             viewModel.reloadShelf()
             // It needed improving, but this month's free improvements that
             // aren't shared are used up: the readings wait on the phone.
-            if !subscriptions.isSubscribed, improver.shouldOfferSubscription(after: outcomes) {
+            if !subscriptions.hasPlusOnServer, improver.shouldOfferSubscription(after: outcomes) {
                 paywallReason = String(localized: "This book needs better sounds, but this month's free improvements are used up (\(subscriptions.freeImprovementsPerBook) per book, \(subscriptions.freeImprovementsPerMonth) in all, without sharing). Your readings are kept and sent next month. Plus improves after every reading that needs it; or turn on sharing in Settings, which has no limit for books with a barcode.")
                 showPaywall = true
             }

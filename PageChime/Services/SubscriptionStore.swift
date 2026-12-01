@@ -152,9 +152,14 @@ final class SubscriptionStore: ObservableObject {
     /// Plus because someone else in the family subscribes (nothing to manage here).
     var isSubscribedThroughFamily: Bool { entitledProductID == nil && plan?.subscribed == true && plan?.through == "family" }
 
+    /// Whether the server lifts the free limits on this phone: what limits
+    /// apply follows it, not StoreKit alone (it may refuse a subscription
+    /// used on too many phones). Until it has answered, StoreKit's word.
+    var hasPlusOnServer: Bool { plan.map(\.subscribed) ?? (entitledProductID != nil) }
+
     /// Free whole-book scans left this month; nil when subscribed or not known yet.
     var freeScansLeft: Int? {
-        guard !isSubscribed, let free = plan?.free, free.enforced != false else { return nil }
+        guard !hasPlusOnServer, let free = plan?.free, free.enforced != false else { return nil }
         return free.bookScans.remaining
     }
 
