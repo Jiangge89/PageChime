@@ -32,7 +32,7 @@
    不用新绑定、不用手动迁移：新表 `family_invites`、`family_names` 第一次用到时在 `ACCOUNTS`（`pagechime-gaps`）里自动建。可选：在 `wrangler.toml` 的 `[vars]` 里加 `FAMILY_MAX_MEMBERS = "6"` 改家庭人数上限（默认 6）。
 2. **重新生成工程**：`Info.plist` 加了 URL scheme `pagechime`（邀请链接用），运行 `xcodegen generate` 后生效。不需要在 Apple Developer 里开新能力。
 3. **App Store Connect 隐私标签**：现在可能收集"姓名"（可选，只在用户分享并加入家庭时，用于 App 功能、与身份关联、不用于追踪）。隐私政策写清：家庭成员能看到家庭书架上的书和你选择显示的名字；离开家庭或删除账号时，你放进家庭书架的书留给家庭。
-4. **通用链接（2026-11-30 加上）**：新的邀请链接是 `https://pagechime.cliffdao.com/join/<码>`（服务器设置 `INVITE_LINK_BASE`）。装了 App 的手机点链接直接进 App；没装的打开网站上的加入页面（`site/join/`）。App 的 `associated-domains` 已加；真机用 Xcode 自动签名时，会自动给 App ID 开 Associated Domains，如果没开，到 Apple Developer → Identifiers → `com.pagechime.app` 勾上。以前发出的 `pagechime-api…workers.dev/join/<码>` 链接照样能用。
+4. **通用链接（2026-11-30 加上）**：新的邀请链接是 `https://pagechime.cliffdao.com/join/<码>`（服务器设置 `INVITE_LINK_BASE`）。装了 App 的手机点链接直接进 App；没装的打开网站上的加入页面（`site/join/`）。App 的 `associated-domains` 已加；真机用 Xcode 自动签名时，会自动给 App ID 开 Associated Domains，如果没开，到 Apple Developer → Identifiers → `com.cliffdao.pagechime` 勾上。以前发出的 `pagechime-api…workers.dev/join/<码>` 链接照样能用。
 
 ## 真机验收（模拟器做不了）
 

@@ -37,7 +37,7 @@
 
 1. **建订阅组和产品**（App Store Connect → App → 订阅）：
    - 订阅组：PageChime Plus（显示名"PageChime 订阅"）。
-   - 产品 ID 必须一致：`com.pagechime.app.plus.monthly`（1 个月）、`com.pagechime.app.plus.yearly`（1 年）。
+   - 产品 ID 必须一致：`com.cliffdao.pagechime.plus.monthly`（1 个月）、`com.cliffdao.pagechime.plus.yearly`（1 年）。
    - 每个产品加"推介促销优惠"：免费试用，1 周。
    - 打开"家庭共享"（对应"订阅：整个家庭"）。
    - 填显示名、描述、价格（见第 5 节）、审核截图。

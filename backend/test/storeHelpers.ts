@@ -64,8 +64,8 @@ export function transactionPayload(overrides: Record<string, unknown> = {}): Rec
   return {
     transactionId: "2000000111",
     originalTransactionId: "2000000100",
-    bundleId: "com.pagechime.app",
-    productId: "com.pagechime.app.plus.monthly",
+    bundleId: "com.cliffdao.pagechime",
+    productId: "com.cliffdao.pagechime.plus.monthly",
     type: "Auto-Renewable Subscription",
     environment: "Sandbox",
     purchaseDate: NOW - 86_400_000,

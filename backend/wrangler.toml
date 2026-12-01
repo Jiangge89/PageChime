@@ -21,7 +21,7 @@ preview_urls = false
 
 [vars]
 # "<Apple Team ID>.<bundle ID>". App Attest keys are bound to this app.
-APP_ID = "GY7SG2DH82.com.pagechime.app"
+APP_ID = "GY7SG2DH82.com.cliffdao.pagechime"
 OPENAI_MODEL = "gpt-4o-mini"
 # Whole-book analysis (overview, pages with pictures, cover guesses). On a real
 # picture book gpt-4o-mini kept one scene (rain) for the whole book;
@@ -57,7 +57,7 @@ FREE_FAMILY_MEMBERS = "2"
 FREE_PRIVATE_IMPROVEMENTS_PER_BOOK = "2"
 FREE_PRIVATE_IMPROVEMENTS_PER_MONTH = "5"
 SUBSCRIPTION_DEVICES = "10"
-SUBSCRIPTION_PRODUCT_IDS = "com.pagechime.app.plus.monthly,com.pagechime.app.plus.yearly"
+SUBSCRIPTION_PRODUCT_IDS = "com.cliffdao.pagechime.plus.monthly,com.cliffdao.pagechime.plus.yearly"
 # When other families' improvements change a book's shared plan
 # (src/sharing.ts): an edit needs support minus opposition of at least
 # SHARE_MIN_SUPPORT, each family counting 1, or SHARE_FEEDBACK_WEIGHT when the

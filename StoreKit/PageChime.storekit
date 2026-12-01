@@ -41,7 +41,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.pagechime.app.plus.monthly",
+          "productID" : "com.cliffdao.pagechime.plus.monthly",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "PageChime Plus Monthly",
           "subscriptionGroupID" : "21590001",
@@ -67,7 +67,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.pagechime.app.plus.yearly",
+          "productID" : "com.cliffdao.pagechime.plus.yearly",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "PageChime Plus Yearly",
           "subscriptionGroupID" : "21590001",

@@ -783,7 +783,7 @@ const MAX_TRANSACTION_BYTES = 16 * 1024;
 /** A page with no words whose picture can't be analyzed: nothing to play. */
 const NOTHING_ON_THE_PAGE = { cues: [], ambience: null, upcoming: [], elements: [], arrival: null, pictureSkipped: true };
 
-/** "GY7SG2DH82.com.pagechime.app" → "com.pagechime.app". */
+/** "GY7SG2DH82.com.cliffdao.pagechime" → "com.cliffdao.pagechime". */
 function bundleId(env: Env): string {
   return env.APP_ID.slice(env.APP_ID.indexOf(".") + 1);
 }

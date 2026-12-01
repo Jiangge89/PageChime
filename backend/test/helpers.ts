@@ -14,7 +14,7 @@ import type { Env, KeyStore, RateLimiter } from "../src/index";
 
 x509.cryptoProvider.set(crypto);
 
-export const APP_ID = "TEAM123456.com.pagechime.app";
+export const APP_ID = "TEAM123456.com.cliffdao.pagechime";
 
 const P384 = { name: "ECDSA", namedCurve: "P-384" } as const;
 const P256 = { name: "ECDSA", namedCurve: "P-256" } as const;

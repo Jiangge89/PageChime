@@ -41,7 +41,7 @@ final class SubscriptionTests: XCTestCase {
     nonisolated static func plan(remaining: Int, subscribed: Bool = false, enforced: Bool = true) -> PlanStatus {
         PlanStatus(
             subscribed: subscribed,
-            subscription: subscribed ? .init(productId: "com.pagechime.app.plus.monthly", expiresAt: 2_000_000_000_000, trial: true) : nil,
+            subscription: subscribed ? .init(productId: "com.cliffdao.pagechime.plus.monthly", expiresAt: 2_000_000_000_000, trial: true) : nil,
             products: SubscriptionStore.productIDs,
             free: .init(
                 provisional: true, enforced: enforced,
@@ -69,7 +69,7 @@ final class SubscriptionTests: XCTestCase {
 
     func testProductsComeFromTheConfigurationWithAOneWeekFreeTrial() async throws {
         await store.loadProducts()
-        XCTAssertEqual(store.products.map(\.id), ["com.pagechime.app.plus.monthly", "com.pagechime.app.plus.yearly"], "Cheapest first")
+        XCTAssertEqual(store.products.map(\.id), ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"], "Cheapest first")
         let monthly = try XCTUnwrap(store.products.first)
         XCTAssertEqual(monthly.type, .autoRenewable)
         XCTAssertEqual(monthly.subscription?.subscriptionPeriod.unit, .month)
@@ -108,7 +108,7 @@ final class SubscriptionTests: XCTestCase {
         let bought = try await store.purchase(monthly)
         XCTAssertTrue(bought)
 
-        XCTAssertEqual(store.entitledProductID, "com.pagechime.app.plus.monthly")
+        XCTAssertEqual(store.entitledProductID, "com.cliffdao.pagechime.plus.monthly")
         XCTAssertTrue(store.isInTrial)
         XCTAssertNotNil(store.renewsOrEnds)
         XCTAssertTrue(store.isSubscribed)
@@ -175,16 +175,16 @@ final class SubscriptionTests: XCTestCase {
     }
 
     func testRestoreFindsAnEarlierPurchase() async throws {
-        try await session.buyProduct(identifier: "com.pagechime.app.plus.yearly")
+        try await session.buyProduct(identifier: "com.cliffdao.pagechime.plus.yearly")
         XCTAssertNil(store.entitledProductID)
         await store.restore()
-        XCTAssertEqual(store.entitledProductID, "com.pagechime.app.plus.yearly")
+        XCTAssertEqual(store.entitledProductID, "com.cliffdao.pagechime.plus.yearly")
         XCTAssertEqual(service.submitted.count, 1)
     }
 
     func testTooManyPhonesIsShownAndTheFreePlanStillLoads() async throws {
         service.submitError = PlanError.tooManyDevices
-        try await session.buyProduct(identifier: "com.pagechime.app.plus.monthly")
+        try await session.buyProduct(identifier: "com.cliffdao.pagechime.plus.monthly")
         try await refreshUntil { self.store.tooManyDevices }
         XCTAssertEqual(store.plan, service.plan)
     }
@@ -212,7 +212,7 @@ final class PlanServiceTests: XCTestCase {
     private static let serverPlan: [String: Any] = [
         "subscribed": false,
         "subscription": NSNull(),
-        "products": ["com.pagechime.app.plus.monthly", "com.pagechime.app.plus.yearly"],
+        "products": ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"],
         "free": [
             "provisional": true,
             "enforced": true,
@@ -243,12 +243,12 @@ final class PlanServiceTests: XCTestCase {
             XCTAssertNil(request.body["deviceToken"])
             var plan = Self.serverPlan
             plan["subscribed"] = true
-            plan["subscription"] = ["productId": "com.pagechime.app.plus.yearly", "environment": "Sandbox", "expiresAt": 1_800_000_000_000, "trial": false]
+            plan["subscription"] = ["productId": "com.cliffdao.pagechime.plus.yearly", "environment": "Sandbox", "expiresAt": 1_800_000_000_000, "trial": false]
             return (200, plan)
         }
         let plan = try await service().submit(transaction: "a.b.c", deviceToken: nil)
         XCTAssertTrue(plan.subscribed)
-        XCTAssertEqual(plan.subscription?.productId, "com.pagechime.app.plus.yearly")
+        XCTAssertEqual(plan.subscription?.productId, "com.cliffdao.pagechime.plus.yearly")
     }
 
     func testTooManyDevicesAndOtherErrors() async throws {

@@ -11,7 +11,7 @@ beforeAll(async () => {
   authority = await createStoreAuthority();
 });
 
-const options = () => ({ rootCertificate: authority.rootDer, bundleId: "com.pagechime.app" });
+const options = () => ({ rootCertificate: authority.rootDer, bundleId: "com.cliffdao.pagechime" });
 
 async function rejected(jws: string, message: RegExp, extra: Record<string, unknown> = {}) {
   await expect(verifyTransaction(jws, { ...options(), ...extra })).rejects.toThrow(message);
@@ -30,7 +30,7 @@ describe("App Store transactions", () => {
     const transaction = await verifyTransaction(await signTransaction(authority, transactionPayload()), options());
     expect(transaction).toMatchObject({
       originalTransactionId: "2000000100",
-      productId: "com.pagechime.app.plus.monthly",
+      productId: "com.cliffdao.pagechime.plus.monthly",
       environment: "Sandbox",
       expiresDate: NOW + 6 * 86_400_000,
       offerType: 1,

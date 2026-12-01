@@ -2,7 +2,7 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["GY7SG2DH82.com.pagechime.app"],
+        "appIDs": ["GY7SG2DH82.com.cliffdao.pagechime"],
         "components": [
           { "/": "/join/*", "comment": "Family invites open the join sheet in the app" }
         ]

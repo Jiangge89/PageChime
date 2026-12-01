@@ -42,7 +42,7 @@ export const DEFAULT_FREE_TIER = {
 
 export type FreeTier = typeof DEFAULT_FREE_TIER;
 
-export const DEFAULT_PRODUCT_IDS = ["com.pagechime.app.plus.monthly", "com.pagechime.app.plus.yearly"];
+export const DEFAULT_PRODUCT_IDS = ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"];
 
 export interface PlanEnv {
   FREE_BOOK_SCANS_PER_MONTH?: string;

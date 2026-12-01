@@ -33,7 +33,7 @@
 
 | | 月订阅 | 年订阅 |
 |---|---|---|
-| 商品 ID | `com.pagechime.app.plus.monthly` | `com.pagechime.app.plus.yearly` |
+| 商品 ID | `com.cliffdao.pagechime.plus.monthly` | `com.cliffdao.pagechime.plus.yearly` |
 | 参考名称 | PageChime Plus Monthly | PageChime Plus Yearly |
 | 价格 | $4.99 | $39.99 |
 | 免费试用 | 1 周 | 1 周 |

@@ -106,7 +106,7 @@ final class SubscriptionStore: ObservableObject {
 
     /// The subscription group's products (also in PageChime.storekit and App
     /// Store Connect). The server's SUBSCRIPTION_PRODUCT_IDS must match.
-    nonisolated static let productIDs = ["com.pagechime.app.plus.monthly", "com.pagechime.app.plus.yearly"]
+    nonisolated static let productIDs = ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"]
 
     /// The free numbers until the server has answered (the design doc's suggestions).
     static let defaultFreeScansPerMonth = 3

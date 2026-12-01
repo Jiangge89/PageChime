@@ -20,7 +20,7 @@
 ### 1. Apple Developer：打开 Sign in with Apple
 
 1. 登录 [Apple Developer](https://developer.apple.com/account) → Certificates, Identifiers & Profiles → Identifiers。
-2. 打开 App ID `com.pagechime.app`，勾选 **Sign In with Apple**（选 "Enable as a primary App ID"），保存。
+2. 打开 App ID `com.cliffdao.pagechime`，勾选 **Sign In with Apple**（选 "Enable as a primary App ID"），保存。
 3. Xcode 用自动签名（`CODE_SIGN_STYLE: Automatic`），下次真机构建会自动更新描述文件。如果构建报错说描述文件不含这个 entitlement，在 Xcode 的 Signing & Capabilities 里点一下 "Try Again" 或重新选一下 Team。
 4. `project.yml` 已经加了 entitlement（`PageChime/PageChime.entitlements`，`com.apple.developer.applesignin = [Default]`），运行 `xcodegen generate` 后生效。
 
@@ -29,7 +29,7 @@
 用于删除账号时撤销 Apple 授权。没有它，删除账号照样删掉所有数据，只是不撤销授权（服务器日志会写 `revoke skipped`）。**上线前一定要配好**，审核要求删除账号时撤销。
 
 1. Certificates, Identifiers & Profiles → **Keys** → "+"。
-2. 起个名字（比如 PageChime Sign in with Apple），勾选 **Sign in with Apple**，点 Configure，Primary App ID 选 `com.pagechime.app`，保存，Continue，Register。
+2. 起个名字（比如 PageChime Sign in with Apple），勾选 **Sign in with Apple**，点 Configure，Primary App ID 选 `com.cliffdao.pagechime`，保存，Continue，Register。
 3. 下载 `AuthKey_XXXXXXXXXX.p8`（只能下载一次，妥善保存，**不要放进仓库**）。记下页面上的 **Key ID**（10 位）。
 4. Team ID 是 `GY7SG2DH82`（已经在 `wrangler.toml` 的 `APP_ID` 里，服务器会自动取；不需要单独设置）。
 

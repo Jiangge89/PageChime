@@ -29,7 +29,7 @@ class SqliteDatabase {
   }
 }
 
-const BUNDLE = "com.pagechime.app";
+const BUNDLE = "com.cliffdao.pagechime";
 let appleKeys;
 let forgerKeys;
 let p8;

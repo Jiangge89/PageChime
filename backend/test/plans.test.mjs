@@ -107,7 +107,7 @@ describe("plan", () => {
     expect(body).toMatchObject({
       subscribed: false,
       subscription: null,
-      products: ["com.pagechime.app.plus.monthly", "com.pagechime.app.plus.yearly"],
+      products: ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"],
       free: {
         provisional: true,
         enforced: true,
@@ -216,7 +216,7 @@ describe("subscription", () => {
     const { status, body } = await phone.subscribe(await signTransaction(authority, fresh()));
     expect(status).toBe(200);
     expect(body.subscribed).toBe(true);
-    expect(body.subscription).toMatchObject({ productId: "com.pagechime.app.plus.monthly", environment: "Sandbox", trial: true });
+    expect(body.subscription).toMatchObject({ productId: "com.cliffdao.pagechime.plus.monthly", environment: "Sandbox", trial: true });
     expect((await phone.page("a")).body.pictureSkipped).toBeUndefined();
     expect((await phone.analyze({ id: "r1", mode: "noBook" })).status).toBe(200);
     expect((await phone.plan()).body.subscribed).toBe(true);
@@ -250,7 +250,7 @@ describe("subscription", () => {
     const other = await createStoreAuthority();
     expect((await a.subscribe(await signTransaction(other, fresh()))).status).toBe(400);
     expect((await a.subscribe("nonsense")).status).toBe(400);
-    expect((await a.subscribe(await signTransaction(authority, fresh({ productId: "com.pagechime.app.coins" })))).body.error).toMatch(/unknown product/);
+    expect((await a.subscribe(await signTransaction(authority, fresh({ productId: "com.cliffdao.pagechime.coins" })))).body.error).toMatch(/unknown product/);
 
     const jws = await signTransaction(authority, fresh());
     expect((await a.subscribe(jws)).body.subscribed).toBe(true);
@@ -267,7 +267,7 @@ describe("subscription", () => {
     expect((await (await device(env())).subscribe(jws)).body.subscribed).toBe(true);
     // Production has no dev sessions; check the verifier directly.
     const { verifyTransaction } = await import("../src/appStore");
-    await expect(verifyTransaction(jws, { rootCertificate: authority.rootDer, bundleId: "com.pagechime.app" })).rejects.toThrow(/Xcode/);
+    await expect(verifyTransaction(jws, { rootCertificate: authority.rootDer, bundleId: "com.cliffdao.pagechime" })).rejects.toThrow(/Xcode/);
   });
 });
 
