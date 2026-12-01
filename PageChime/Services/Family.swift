@@ -55,6 +55,8 @@ enum FamilyError: String, Error {
     case familyFull = "family_full"
     case tooManyInvites = "too_many_invites"
     case inviteInvalid = "invite_invalid"
+    /// Creating a family and inviting need PageChime Plus in the family (402).
+    case subscriptionRequired = "subscription_required"
 }
 
 /// What happened when someone left (LeaveOutcome in families.ts).
@@ -228,6 +230,7 @@ extension UITestAccountAPI: FamilyAPI {
     func family() async throws -> Family? { fakeFamily }
 
     func createFamily(name: String?) async throws -> Family? {
+        if withoutPlus { throw FamilyError.subscriptionRequired }
         fakeFamily = Family(
             id: "shelf_uitestfamily00000",
             role: "owner",
@@ -239,6 +242,7 @@ extension UITestAccountAPI: FamilyAPI {
     }
 
     func invite() async throws -> FamilyInvite {
+        if withoutPlus { throw FamilyError.subscriptionRequired }
         if let family = fakeFamily {
             fakeFamily = Family(id: family.id, role: family.role, members: family.members, openInvites: family.openInvites + 1, limit: family.limit)
         }

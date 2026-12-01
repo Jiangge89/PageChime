@@ -88,11 +88,12 @@ const env = (overrides = {}) => testEnv({ ALLOW_DEV_SESSIONS: "true", USAGE: new
 describe("free tier config", () => {
   it("uses the design doc's provisional numbers unless overridden", () => {
     expect(freeTier({})).toEqual(DEFAULT_FREE_TIER);
-    expect(DEFAULT_FREE_TIER).toMatchObject({ bookScansPerMonth: 3, liveReadingsPerDay: 2, familyMembers: 2 });
-    expect(freeTier({ FREE_BOOK_SCANS_PER_MONTH: "5", FREE_LIVE_READINGS_PER_DAY: "0", FREE_FAMILY_MEMBERS: "x" })).toMatchObject({
+    expect(DEFAULT_FREE_TIER).toMatchObject({ bookScansPerMonth: 3, liveReadingsPerDay: 2 });
+    // There are no free families (src/entitlement.ts).
+    expect(DEFAULT_FREE_TIER).not.toHaveProperty("familyMembers");
+    expect(freeTier({ FREE_BOOK_SCANS_PER_MONTH: "5", FREE_LIVE_READINGS_PER_DAY: "x" })).toMatchObject({
       bookScansPerMonth: 5,
-      liveReadingsPerDay: 0,
-      familyMembers: 2,
+      liveReadingsPerDay: 2,
     });
     expect(nextMonth(new Date("2026-12-31T23:00:00Z"))).toBe("2027-01-01T00:00:00.000Z");
   });
@@ -107,13 +108,13 @@ describe("plan", () => {
     expect(body).toMatchObject({
       subscribed: false,
       subscription: null,
+      through: null,
       products: ["com.cliffdao.pagechime.plus.monthly", "com.cliffdao.pagechime.plus.yearly"],
       free: {
         provisional: true,
         enforced: true,
         bookScans: { limit: 3, used: 0, remaining: 3 },
         liveReadings: { limit: 2, used: 0, remaining: 2 },
-        familyMembers: 2,
         privateImprovements: { perBook: 2, perMonth: 5 },
       },
       deviceCheck: "off",

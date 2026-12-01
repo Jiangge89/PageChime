@@ -118,4 +118,14 @@ final class FamilyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["joinSignIn"].exists)
         XCTAssertFalse(app.buttons["joinFamily"].exists)
     }
+
+    /// Nobody in the family subscribes: creating one opens the subscription page.
+    func testCreatingAFamilyNeedsPlus() {
+        let app = launchSettings(account: "signed-in-free")
+        openFamily(app)
+        XCTAssertTrue(app.staticTexts["One bookshelf for the whole family"].waitForExistence(timeout: 5))
+        app.buttons["createFamily"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["paywall"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["paywallReason"].exists)
+    }
 }

@@ -18,7 +18,6 @@ struct PlanStatus: Codable, Equatable {
         var enforced: Bool?
         let bookScans: Allowance
         let liveReadings: Allowance
-        var familyMembers: Int?
         /// Improvements that aren't shared (sharing off, or no barcode).
         var privateImprovements: PrivateImprovements?
     }
@@ -37,6 +36,8 @@ struct PlanStatus: Codable, Equatable {
 
     let subscribed: Bool
     var subscription: Subscription?
+    /// "family": someone else in the family subscribes; "own": this phone's Apple ID.
+    var through: String?
     var products: [String]?
     let free: Free
 }
@@ -148,6 +149,8 @@ final class SubscriptionStore: ObservableObject {
     // MARK: - What the app shows
 
     var isSubscribed: Bool { entitledProductID != nil || plan?.subscribed == true }
+    /// Plus because someone else in the family subscribes (nothing to manage here).
+    var isSubscribedThroughFamily: Bool { entitledProductID == nil && plan?.subscribed == true && plan?.through == "family" }
 
     /// Free whole-book scans left this month; nil when subscribed or not known yet.
     var freeScansLeft: Int? {

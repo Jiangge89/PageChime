@@ -153,6 +153,11 @@ export async function familyOf(db: AccountDatabase, accountId: string): Promise<
   return results[0] ?? null;
 }
 
+/** Everyone in a family, by account. */
+export async function familyMemberAccounts(db: AccountDatabase, shelfId: string): Promise<string[]> {
+  return (await members(db, shelfId)).map((m) => m.account_id);
+}
+
 async function members(db: AccountDatabase, shelfId: string) {
   const { results } = await db
     .prepare(

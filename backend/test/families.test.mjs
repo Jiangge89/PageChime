@@ -7,6 +7,7 @@ import { nonceFor, resetAppleKeyCache } from "../src/appleAuth";
 import { newInviteCode, normalizeInviteCode, cleanName } from "../src/families";
 import { textEncoder, toBase64Url } from "../src/encoding";
 import { CountingLimiter, testEnv } from "./helpers";
+import { createStoreAuthority, signTransaction, transactionPayload } from "./storeHelpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
 class SqliteDatabase {
@@ -32,7 +33,10 @@ class SqliteDatabase {
 const BUNDLE = "com.cliffdao.pagechime";
 let appleKeys;
 
+let storeAuthority;
+
 beforeAll(async () => {
+  storeAuthority = await createStoreAuthority();
   appleKeys = await crypto.subtle.generateKey(
     { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true,
@@ -87,6 +91,7 @@ async function parent(env, deviceName, appleSub) {
     const response = await handleRequest(
       new Request(`https://api.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
       env,
+      { appStoreRoot: storeAuthority.rootDer, deviceCheck: null },
     );
     const text = await response.text();
     let parsed;
@@ -449,5 +454,100 @@ describe("deleting an account in a family", () => {
     const env = appEnv();
     const solo = await signedIn(env, "solo-0006", "006666.solo.0006");
     expect((await solo.request("DELETE", "/v1/account")).body).toMatchObject({ deleted: true, family: null });
+  });
+});
+
+describe("Plus for the whole family", () => {
+  const subscriptionFor = (expiresIn) =>
+    signTransaction(
+      storeAuthority,
+      transactionPayload({ signedDate: Date.now() - 1000, purchaseDate: Date.now() - 1000, expiresDate: Date.now() + expiresIn }),
+    );
+  const plusEnv = () => appEnv({ USAGE: new SqliteDatabase() });
+
+  it("needs a subscriber to create a family or invite, not to join", async () => {
+    const env = plusEnv();
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+
+    const refused = await mum.request("POST", "/v1/family", { name: "Mum" });
+    expect(refused.status).toBe(402);
+    expect(refused.body.code).toBe("subscription_required");
+    expect(await mum.family()).toBeNull();
+
+    expect((await mum.request("POST", "/v1/subscription", { transaction: await subscriptionFor(30 * 86_400_000) })).status).toBe(200);
+    expect((await mum.request("POST", "/v1/family", { name: "Mum" })).status).toBe(200);
+    const invite = await mum.request("POST", "/v1/family/invites");
+    expect(invite.status).toBe(200);
+
+    // Dad doesn't subscribe, and joins.
+    expect((await dad.request("POST", "/v1/family/join", { code: invite.body.code })).status).toBe(200);
+    // Now he has Plus through the family, and may invite too.
+    const plan = await dad.request("POST", "/v1/plan");
+    expect(plan.body).toMatchObject({ subscribed: true, through: "family", subscription: { productId: "com.cliffdao.pagechime.plus.monthly" } });
+    expect((await dad.request("POST", "/v1/family/invites")).status).toBe(200);
+    expect((await mum.request("POST", "/v1/plan")).body).toMatchObject({ subscribed: true, through: "own" });
+  });
+
+  it("lifts the free limits for everyone in the family, until the subscription ends", async () => {
+    const env = appEnv({ USAGE: new SqliteDatabase(), FREE_LIVE_READINGS_PER_DAY: "0" });
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+    // Signed in (Apple's keys are fetched then): now OpenAI answers fetches.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"sounds":[]}' } }] }))));
+    const read = (phone) => phone.request("POST", "/v1/analyze", { text: "the wind blew", context: "", reading: { id: "r1", mode: "noBook" } });
+    expect((await read(dad)).status).toBe(429);
+
+    await mum.request("POST", "/v1/subscription", { transaction: await subscriptionFor(30 * 86_400_000) });
+    await mum.request("POST", "/v1/family", { name: "Mum" });
+    const { body: invite } = await mum.request("POST", "/v1/family/invites");
+    await dad.request("POST", "/v1/family/join", { code: invite.code });
+    expect((await read(dad)).status).toBe(200);
+
+    // The subscription runs out: the family stays, Plus goes, and no more invites.
+    env.USAGE.db.prepare("UPDATE subscriptions SET expires_at = ?1").run(Date.now() - 1000);
+    expect((await read(dad)).status).toBe(429);
+    expect((await dad.request("POST", "/v1/plan")).body).toMatchObject({ subscribed: false, through: null });
+    expect((await mum.request("POST", "/v1/family/invites")).status).toBe(402);
+    expect((await dad.family()).members).toHaveLength(2);
+  });
+
+  it("stops covering the family when the subscriber leaves it or deletes the account", async () => {
+    const env = plusEnv();
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+    const gran = await signedIn(env, "gran-phone-003", "003333.gran.003");
+    await mum.request("POST", "/v1/subscription", { transaction: await subscriptionFor(30 * 86_400_000) });
+    await mum.request("POST", "/v1/family", { name: "Mum" });
+    for (const phone of [dad, gran]) {
+      const { body: invite } = await mum.request("POST", "/v1/family/invites");
+      await phone.request("POST", "/v1/family/join", { code: invite.code });
+    }
+    expect((await dad.request("POST", "/v1/plan")).body.subscribed).toBe(true);
+
+    await mum.request("POST", "/v1/family/leave");
+    expect((await dad.request("POST", "/v1/plan")).body.subscribed).toBe(false);
+
+    // Back in a family with her, then she deletes her account.
+    // No Plus left in Dad's family: his invite is refused.
+    expect((await dad.request("POST", "/v1/family/invites")).status).toBe(402);
+    expect((await mum.request("POST", "/v1/family", { name: "Mum" })).status).toBe(200);
+    const { body: again } = await mum.request("POST", "/v1/family/invites");
+    await gran.request("POST", "/v1/family/leave");
+    await gran.request("POST", "/v1/family/join", { code: again.code });
+    expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(true);
+    expect((await mum.request("DELETE", "/v1/account")).status).toBe(200);
+    expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(false);
+  });
+
+  it("covers at most six accounts with one purchase", async () => {
+    const env = plusEnv();
+    const transaction = await subscriptionFor(30 * 86_400_000);
+    // One Apple ID's purchase, signed in to seven accounts in turn on one phone.
+    for (let n = 1; n <= 7; n++) {
+      const phone = await signedIn(env, `shared-phone-${String(n).padStart(4, "0")}`, `00999${n}.acct.000${n}`);
+      await phone.request("POST", "/v1/subscription", { transaction });
+    }
+    expect(env.USAGE.db.prepare("SELECT COUNT(*) AS n FROM subscription_accounts").get().n).toBe(6);
   });
 });

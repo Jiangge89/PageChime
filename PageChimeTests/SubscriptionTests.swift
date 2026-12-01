@@ -46,8 +46,7 @@ final class SubscriptionTests: XCTestCase {
             free: .init(
                 provisional: true, enforced: enforced,
                 bookScans: .init(limit: 3, used: 3 - remaining, remaining: remaining),
-                liveReadings: .init(limit: 2, used: 0, remaining: 2),
-                familyMembers: 2
+                liveReadings: .init(limit: 2, used: 0, remaining: 2)
             )
         )
     }

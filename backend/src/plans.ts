@@ -28,7 +28,6 @@ export const DEFAULT_FREE_TIER = {
   /** Readings without photographing a book that get live AI analysis, per UTC day. */
   liveReadingsPerDay: 2,
   /** People in a family on the free plan (stage G applies this). */
-  familyMembers: 2,
   /**
    * Post-reading improvements that aren't shared (sharing off, or a book
    * without a barcode), whatever asked for them (src/improve.ts): per book
@@ -47,7 +46,6 @@ export const DEFAULT_PRODUCT_IDS = ["com.cliffdao.pagechime.plus.monthly", "com.
 export interface PlanEnv {
   FREE_BOOK_SCANS_PER_MONTH?: string;
   FREE_LIVE_READINGS_PER_DAY?: string;
-  FREE_FAMILY_MEMBERS?: string;
   FREE_PRIVATE_IMPROVEMENTS_PER_BOOK?: string;
   FREE_PRIVATE_IMPROVEMENTS_PER_MONTH?: string;
   SUBSCRIPTION_DEVICES?: string;
@@ -66,7 +64,6 @@ export function freeTier(env: PlanEnv): FreeTier {
   return {
     bookScansPerMonth: count(env.FREE_BOOK_SCANS_PER_MONTH, DEFAULT_FREE_TIER.bookScansPerMonth),
     liveReadingsPerDay: count(env.FREE_LIVE_READINGS_PER_DAY, DEFAULT_FREE_TIER.liveReadingsPerDay),
-    familyMembers: count(env.FREE_FAMILY_MEMBERS, DEFAULT_FREE_TIER.familyMembers),
     privateImprovementsPerBook: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_BOOK, DEFAULT_FREE_TIER.privateImprovementsPerBook),
     privateImprovementsPerMonth: count(env.FREE_PRIVATE_IMPROVEMENTS_PER_MONTH, DEFAULT_FREE_TIER.privateImprovementsPerMonth),
     devicesPerSubscription: count(env.SUBSCRIPTION_DEVICES, DEFAULT_FREE_TIER.devicesPerSubscription),
@@ -132,6 +129,13 @@ const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS subscription_owners (
     owner TEXT PRIMARY KEY,
+    original_transaction_id TEXT NOT NULL,
+    seen_at INTEGER NOT NULL
+  )`,
+  // The Sign in with Apple account a subscribed device is signed in to:
+  // everyone in that account's family gets Plus (design doc 10.2).
+  `CREATE TABLE IF NOT EXISTS subscription_accounts (
+    account_id TEXT PRIMARY KEY,
     original_transaction_id TEXT NOT NULL,
     seen_at INTEGER NOT NULL
   )`,
@@ -230,6 +234,61 @@ export async function saveSubscription(
   return { ok: true };
 }
 
+/** Accounts one subscription can cover: a family's worth of Apple IDs. */
+export const ACCOUNTS_PER_SUBSCRIPTION = 6;
+
+/**
+ * Remembers that the account this device is signed in to has the device's
+ * subscription, so the account's family gets Plus too. A purchase covers a
+ * few accounts at most, like devicesPerSubscription.
+ */
+export async function linkAccountSubscription(db: UsageDatabase, owner: string, accountId: string, now = new Date()): Promise<void> {
+  await ensureSchema(db);
+  const { results } = await db
+    .prepare("SELECT original_transaction_id AS id FROM subscription_owners WHERE owner = ?1")
+    .bind(owner)
+    .all<{ id: string }>();
+  const id = results[0]?.id;
+  if (!id) return;
+  const recent = now.getTime() - 30 * 86_400_000;
+  const { results: counted } = await db
+    .prepare("SELECT COUNT(*) AS n FROM subscription_accounts WHERE original_transaction_id = ?1 AND seen_at > ?2 AND account_id != ?3")
+    .bind(id, recent, accountId)
+    .all<{ n: number }>();
+  if (Number(counted[0]?.n ?? 0) >= ACCOUNTS_PER_SUBSCRIPTION) return;
+  await db
+    .prepare(
+      `INSERT INTO subscription_accounts (account_id, original_transaction_id, seen_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT (account_id) DO UPDATE SET original_transaction_id = ?2, seen_at = ?3`,
+    )
+    .bind(accountId, id, now.getTime())
+    .run();
+}
+
+/** An active subscription of any of these accounts (the newest to expire), if there is one. */
+export async function activeSubscriptionOfAccounts(db: UsageDatabase, accounts: string[], now = new Date()): Promise<Subscription | null> {
+  if (accounts.length === 0) return null;
+  await ensureSchema(db);
+  const marks = accounts.map((_, i) => `?${i + 2}`).join(", ");
+  const { results } = await db
+    .prepare(
+      `SELECT s.product_id, s.environment, s.expires_at, s.trial FROM subscription_accounts a
+       JOIN subscriptions s ON s.original_transaction_id = a.original_transaction_id
+       WHERE a.account_id IN (${marks}) AND s.revoked = 0 AND s.expires_at > ?1
+       ORDER BY s.expires_at DESC LIMIT 1`,
+    )
+    .bind(now.getTime(), ...accounts)
+    .all<{ product_id: string; environment: string; expires_at: number; trial: number }>();
+  const row = results[0];
+  return row ? { productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;
+}
+
+/** A deleted account no longer brings its subscription to a family. */
+export async function forgetAccountSubscription(db: UsageDatabase, accountId: string): Promise<void> {
+  await ensureSchema(db);
+  await db.prepare("DELETE FROM subscription_accounts WHERE account_id = ?1").bind(accountId).run();
+}
+
 interface MonthState {
   checked: boolean;
   usedUpBefore: boolean;
@@ -321,6 +380,8 @@ export async function allowLiveReading(db: UsageDatabase, owner: string, reading
 export interface Plan {
   subscribed: boolean;
   subscription: Subscription | null;
+  /** "family": someone else in this account's family subscribes. */
+  through: "own" | "family" | null;
   /** Product ids the app offers. */
   products: string[];
   free: {
@@ -329,7 +390,6 @@ export interface Plan {
     enforced: boolean;
     bookScans: { limit: number; used: number; remaining: number; resetsAt: string };
     liveReadings: { limit: number; used: number; remaining: number };
-    familyMembers: number;
     privateImprovements: { perBook: number; perMonth: number };
   };
   /** Whether a reinstall keeps "used up": "on", "off" (no key configured) or "unavailable" (no token, or Apple failed). */
@@ -385,10 +445,12 @@ export async function currentPlan(
   env: PlanEnv,
   deviceCheck: DeviceCheckInput,
   now = new Date(),
+  family: Subscription | null = null,
 ): Promise<Plan> {
   await ensureSchema(db);
   const tier = freeTier(env);
-  const subscription = await activeSubscription(db, owner, now);
+  const own = await activeSubscription(db, owner, now);
+  const subscription = own ?? family;
   const check = subscription ? (deviceCheck.client ? "on" : "off") : await syncDeviceCheck(db, owner, deviceCheck, tier.bookScansPerMonth, now);
   const month = monthOf(now);
   const used = await scansThisMonth(db, owner, month);
@@ -398,6 +460,7 @@ export async function currentPlan(
   return {
     subscribed: subscription !== null,
     subscription,
+    through: own ? "own" : family ? "family" : null,
     products: productIds(env),
     free: {
       provisional: true,
@@ -413,7 +476,6 @@ export async function currentPlan(
         used: readings,
         remaining: !enforced ? tier.liveReadingsPerDay : Math.max(0, tier.liveReadingsPerDay - readings),
       },
-      familyMembers: tier.familyMembers,
       privateImprovements: { perBook: tier.privateImprovementsPerBook, perMonth: tier.privateImprovementsPerMonth },
     },
     deviceCheck: check,

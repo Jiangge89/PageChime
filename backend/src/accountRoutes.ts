@@ -45,6 +45,7 @@ import {
   type AppleClientConfig,
 } from "./appleAuth";
 import { textEncoder } from "./encoding";
+import { forgetAccountSubscription } from "./plans";
 import { forgetUploads, ownerOf as improveOwnerOf } from "./improve";
 import type { Env, RequestOptions } from "./index";
 import { createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
@@ -240,6 +241,8 @@ export async function handleAccountRequest(
       // (design doc 4.2). They belong to the device, not the account, so the
       // account's other phones keep theirs until they're used or expire.
       if (env.IMPROVE) await forgetUploads(env.IMPROVE, await improveOwnerOf(session.sub));
+      // Its subscription no longer covers the family it was in.
+      if (env.USAGE) await forgetAccountSubscription(env.USAGE, accountId);
       const appleAccess = await revokeAppleAccess(env, removed.appleRefresh);
       console.log(`account deleted; apple access ${appleAccess}`);
       // family: what happened to the account's family ("left", "handedOver", "dissolved") or null.

@@ -257,7 +257,18 @@ extension SettingsView {
     /// Free or subscribed, what's left this month, upgrade and restore.
     var subscriptionSection: some View {
         Section {
-            if subscriptions.isSubscribed {
+            if subscriptions.isSubscribedThroughFamily {
+                HStack {
+                    Text(copy("PageChime Plus through your family", "家人的订阅，全家都能用"))
+                    Spacer()
+                    if let ms = subscriptions.plan?.subscription?.expiresAt {
+                        let date = Date(timeIntervalSince1970: ms / 1000)
+                        Text(copy("until \(date.formatted(date: .abbreviated, time: .omitted))", "到 \(date.formatted(date: .abbreviated, time: .omitted))"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("subscriptionStatus")
+            } else if subscriptions.isSubscribed {
                 HStack {
                     Text(subscriptions.isInTrial ? copy("Free trial", "免费试用中") : copy("Subscribed", "已订阅"))
                     Spacer()

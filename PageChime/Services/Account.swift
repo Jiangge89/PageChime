@@ -634,6 +634,9 @@ final class UITestAccountAPI: AccountAPI {
     let startSignedIn: Bool
     /// The family (Family.swift fakes its endpoints).
     var fakeFamily: Family?
+    /// "signed-in-free": nobody in the family subscribes, so creating a
+    /// family and inviting are refused.
+    var withoutPlus = false
 
     init(startSignedIn: Bool) {
         self.startSignedIn = startSignedIn
@@ -643,6 +646,7 @@ final class UITestAccountAPI: AccountAPI {
     static func forLaunch() -> UITestAccountAPI? {
         guard UITestHooks.isActive, let mode = ProcessInfo.processInfo.environment["UITEST_ACCOUNT"] else { return nil }
         let fake = UITestAccountAPI(startSignedIn: mode.hasPrefix("signed-in"))
+        fake.withoutPlus = mode == "signed-in-free"
         if mode == "signed-in-family" {
             fake.fakeFamily = Family(
                 id: "shelf_uitestfamily00000", role: "owner",

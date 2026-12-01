@@ -16,7 +16,9 @@
  *   GET    /join/<code>                → a page that opens the app (pagechime://join/<code>);
  *                                        new links point at INVITE_LINK_BASE's /join/ instead
  *
- * Problems come back as {error, code} with code one of FamilyError.
+ * Problems come back as {error, code} with code one of FamilyError, or
+ * 402 "subscription_required": creating a family and inviting need Plus
+ * (someone in the family subscribes; src/entitlement.ts). Joining doesn't.
  */
 import { currentAccount, error, json, readJson, sessionFrom, signedOut } from "./accountRoutes";
 import {
@@ -36,9 +38,12 @@ import {
   setFamilyName,
   type FamilyError,
 } from "./families";
+import { familyNeedsPlus } from "./entitlement";
 import type { Env } from "./index";
 
 const MAX_BODY_BYTES = 4 * 1024;
+
+const plusRequired = () => error(402, "a family comes with PageChime Plus", "subscription_required");
 
 export interface FamilyEnv {
   /** Members per family; defaults to DEFAULT_FAMILY_MEMBERS. */
@@ -58,9 +63,9 @@ function inviteBase(env: FamilyEnv, origin: string): string {
 }
 
 /**
- * How many people a family may have. Stage H's free tier (plans.ts,
- * `freeTier(env).familyMembers`) should lower this for families whose owner
- * doesn't subscribe; it's the one place to do it.
+ * How many people a family may have: 6 by default, the owner and five
+ * more, like other family plans. Families come with Plus (no free ones),
+ * so the limit is the same for everyone.
  */
 export function familyLimit(env: Env & FamilyEnv): number {
   const n = Number(env.FAMILY_MAX_MEMBERS);
@@ -153,6 +158,7 @@ export async function handleFamilyRequest(request: Request, env: Env & FamilyEnv
     if (pathname === "/v1/family") {
       if (request.method === "GET") return view();
       if (request.method === "POST") {
+        if (await familyNeedsPlus(env, session)) return plusRequired();
         const body = await readJson(request, MAX_BODY_BYTES);
         await createFamily(db, accountId, cleanName(body?.name));
         return view();
@@ -175,6 +181,7 @@ export async function handleFamilyRequest(request: Request, env: Env & FamilyEnv
 
     if (pathname === "/v1/family/invites") {
       if (request.method === "POST") {
+        if (await familyNeedsPlus(env, session)) return plusRequired();
         const { code, expiresAt } = await createInvite(db, accountId, limit);
         const display = formatInviteCode(code);
         return json({ code: display, link: `${inviteBase(env, url.origin)}/join/${display}`, expiresAt });

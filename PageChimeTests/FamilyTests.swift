@@ -317,3 +317,22 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(AccountStore.displayName(components), "Alex")
     }
 }
+
+/// Families come with Plus (design doc 10.2): the server says so with 402.
+final class FamilyPlusTests: XCTestCase {
+    func testServerCodeForAFamilyWithoutPlus() {
+        XCTAssertEqual(FamilyError(rawValue: "subscription_required"), .subscriptionRequired)
+        let text = familyFailureText(FamilyError.subscriptionRequired, copy: Copy())
+        XCTAssertTrue(text.contains("PageChime Plus"), text)
+    }
+
+    func testPlanSaysWhenPlusComesThroughTheFamily() throws {
+        let json = """
+        {"subscribed": true, "through": "family", "subscription": {"productId": "com.cliffdao.pagechime.plus.yearly", "expiresAt": 1893456000000},
+         "free": {"bookScans": {"limit": 3, "used": 0, "remaining": 3}, "liveReadings": {"limit": 2, "used": 0, "remaining": 2}}}
+        """
+        let plan = try JSONDecoder().decode(PlanStatus.self, from: Data(json.utf8))
+        XCTAssertTrue(plan.subscribed)
+        XCTAssertEqual(plan.through, "family")
+    }
+}

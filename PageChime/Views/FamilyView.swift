@@ -37,6 +37,8 @@ struct FamilyRow: View {
 struct FamilyView: View {
     let copy: Copy
     @ObservedObject var account: AccountStore = .shared
+    @ObservedObject var subscriptions: SubscriptionStore = .shared
+    @State private var showPaywall = false
     @State private var invite: FamilyInvite?
     @State private var working = false
     @State private var failure: String?
@@ -71,6 +73,9 @@ struct FamilyView: View {
         .task { await account.refreshFamily() }
         .sheet(item: $invite) { invite in
             InviteSheet(copy: copy, invite: invite)
+        }
+        .sheet(isPresented: $showPaywall) {
+            PaywallView(copy: copy, store: subscriptions, reason: familyFailureText(FamilyError.subscriptionRequired, copy: copy))
         }
     }
 
@@ -126,8 +131,8 @@ struct FamilyView: View {
             .accessibilityIdentifier("enterInviteCode")
         } footer: {
             Text(copy(
-                "The books on this phone go on the family's shelf too, for everyone in it to see.",
-                "加入或创建家庭后，这台手机上的书也会放进家庭书架，家人都能看到。"
+                "Creating a family comes with PageChime Plus, and then everyone you invite has Plus too. Joining one is free. The books on this phone go on the family's shelf, for everyone in it to see.",
+                "创建家庭需要订阅；订阅后，你邀请的每个人也都能用全部功能。加入别人的家庭不用订阅。这台手机上的书也会放进家庭书架，家人都能看到。"
             ))
         }
         .listRowBackground(Theme.surface)
@@ -280,6 +285,8 @@ struct FamilyView: View {
         Task {
             do {
                 try await work()
+            } catch FamilyError.subscriptionRequired {
+                showPaywall = true
             } catch {
                 failure = familyFailureText(error, copy: copy)
             }
@@ -311,6 +318,8 @@ func familyFailureText(_ error: Error, copy: Copy) -> String {
     case .alreadyInFamily: return copy("You're already in a family. Leave it first to join another.", "你已经在一个家庭里了。先离开它，才能加入别的家庭。")
     case .notOwner: return copy("Only whoever created the family can do this.", "只有创建家庭的人可以这样做。")
     case .notInFamily: return copy("You're no longer in this family.", "你已经不在这个家庭里了。")
+    case .subscriptionRequired: return copy("A family comes with PageChime Plus. Once you subscribe, everyone in it has Plus too.",
+                                            "家庭是订阅的一部分。订阅后，家里每个人都能用全部功能。")
     case nil: return copy("That didn't work. Check the internet connection and try again.", "没有成功，请检查网络后再试。")
     }
 }

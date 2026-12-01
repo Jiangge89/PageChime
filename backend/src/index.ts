@@ -52,9 +52,9 @@ import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
 import { APPLE_APP_ATTEST_ROOT_PEM, APPLE_ROOT_CA_G3_PEM } from "./appleRoot";
 import { TransactionError, verifyTransaction } from "./appStore";
+import { plusFor } from "./entitlement";
 import { deviceCheckClient, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
 import {
-  activeSubscription,
   allowBookScan,
   allowLiveReading,
   currentPlan,
@@ -822,11 +822,15 @@ async function deviceCheckEnvironment(env: Env, session: Session): Promise<Devic
 async function planResponse(env: Env, options: RequestOptions, session: Session, deviceToken: unknown): Promise<Response> {
   if (!env.USAGE) return error(503, "plans unavailable");
   const token = typeof deviceToken === "string" && deviceToken.length > 0 && deviceToken.length < 8192 ? deviceToken : undefined;
-  const plan = await currentPlan(env.USAGE, await ownerOf(session), env, {
-    client: deviceCheckFor(env, options),
-    token,
-    environment: await deviceCheckEnvironment(env, session),
-  });
+  const plus = await plusFor(env, session);
+  const plan = await currentPlan(
+    env.USAGE,
+    await ownerOf(session),
+    env,
+    { client: deviceCheckFor(env, options), token, environment: await deviceCheckEnvironment(env, session) },
+    new Date(),
+    plus?.through === "family" ? plus.subscription : null,
+  );
   return json(plan);
 }
 
@@ -834,8 +838,7 @@ async function planResponse(env: Env, options: RequestOptions, session: Session,
 async function limitedOwner(env: Env, session: Session): Promise<string | null> {
   if (!env.USAGE || !limitsEnforced(env)) return null;
   try {
-    const owner = await ownerOf(session);
-    return (await activeSubscription(env.USAGE, owner)) ? null : owner;
+    return (await plusFor(env, session)) ? null : await ownerOf(session);
   } catch (e) {
     console.warn("plan lookup failed", e instanceof Error ? e.message : e);
     return null;

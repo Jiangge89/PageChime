@@ -81,10 +81,8 @@ struct PlanComparison: View {
     @ObservedObject var store: SubscriptionStore
 
     private var rows: [(String, String, String)] {
-        let free = store.plan?.free
         let scans = store.freeScansPerMonth
         let readings = store.freeReadingsPerDay
-        let members = free?.familyMembers ?? 2
         let perBook = store.freeImprovementsPerBook
         let perMonth = store.freeImprovementsPerMonth
         return [
@@ -98,7 +96,7 @@ struct PlanComparison: View {
              copy("Unlimited when shared; otherwise \(perBook) per book and \(perMonth) in all a month",
                   "分享给其他家庭时不限；不分享每本书每月 \(perBook) 次、每月共 \(perMonth) 次"),
              copy("Unlimited, shared or not", "不限，分不分享都行")),
-            (copy("Family sharing", "家庭共享"), copy("\(members) people", "\(members) 个人"), copy("The whole family", "整个家庭")),
+            (copy("Family", "家庭"), copy("Join one", "可以加入别人的家庭"), copy("Create one: up to 6 people, all with Plus", "可以创建，最多 6 人，人人都有订阅")),
         ]
     }
 
