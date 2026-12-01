@@ -6,6 +6,7 @@ import { handleRequest } from "../src/index";
 import { nonceFor, resetAppleKeyCache } from "../src/appleAuth";
 import { newInviteCode, normalizeInviteCode, cleanName } from "../src/families";
 import { textEncoder, toBase64Url } from "../src/encoding";
+import { nextMonth } from "../src/plans";
 import { CountingLimiter, testEnv } from "./helpers";
 import { createStoreAuthority, signTransaction, transactionPayload } from "./storeHelpers";
 
@@ -538,6 +539,36 @@ describe("Plus for the whole family", () => {
     expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(true);
     expect((await mum.request("DELETE", "/v1/account")).status).toBe(200);
     expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(false);
+  });
+
+  it("shares one monthly AI budget across the subscriber and the family", async () => {
+    // Each call: 5000 input, 10 output tokens = $0.000756; two fit in $0.002.
+    const env = appEnv({ USAGE: new SqliteDatabase(), SUBSCRIPTION_MONTHLY_BUDGET: "0.002" });
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+    const outsider = await signedIn(env, "out-phone-0009", "009999.out.0009");
+    await mum.request("POST", "/v1/subscription", { transaction: await subscriptionFor(30 * 86_400_000) });
+    await mum.request("POST", "/v1/family", { name: "Mum" });
+    const { body: invite } = await mum.request("POST", "/v1/family/invites");
+    await dad.request("POST", "/v1/family/join", { code: invite.code });
+    const usage = { prompt_tokens: 5000, completion_tokens: 10 };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"sounds":[]}' } }], usage }))));
+    const read = (phone) => phone.request("POST", "/v1/analyze", { text: "the wind blew", context: "", reading: { id: "r1", mode: "noBook" } });
+
+    expect((await read(mum)).status).toBe(200);
+    expect((await read(dad)).status).toBe(200);
+    expect((await read(mum)).status).toBe(200);
+    // $0.0023 spent between them: the family is past this month's budget.
+    const refused = await read(dad);
+    expect(refused.status).toBe(429);
+    expect(refused.body).toMatchObject({ code: "plan_limit", resetsAt: nextMonth(new Date()) });
+    expect((await read(mum)).body.code).toBe("plan_limit");
+    // Someone on the free plan isn't part of it.
+    expect((await read(outsider)).status).toBe(200);
+    // The plan doesn't hand the subscriber's transaction id to the family.
+    const plan = (await dad.request("POST", "/v1/plan")).body;
+    expect(plan.subscribed).toBe(true);
+    expect(plan.subscription).not.toHaveProperty("id");
   });
 
   it("covers at most six accounts with one purchase", async () => {

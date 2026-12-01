@@ -75,6 +75,9 @@ enum ReadingNotice: Equatable {
     /// The free plan's live analysis without a book is used up for today
     /// (`perDay` readings): keywords only for this reading.
     case freeLimit(perDay: Int?)
+    /// This month's AI for the subscription (shared with the family) is
+    /// used up: keywords only until `until`.
+    case planLimit(until: Date?)
     /// Speech recognition stalled and is starting again.
     case listeningAgain
     /// The library has no sound for this phrase yet ("" when unknown).
@@ -89,7 +92,7 @@ enum ReadingNotice: Equatable {
     /// A notice doesn't replace a more important one.
     fileprivate var priority: Int {
         switch self {
-        case .offline, .serviceTrouble, .dailyLimit, .freeLimit: return 3
+        case .offline, .serviceTrouble, .dailyLimit, .freeLimit, .planLimit: return 3
         case .listeningAgain: return 2
         case .downloading, .downloadedLate, .downloadFailed: return 1
         case .noSoundYet: return 0
@@ -227,8 +230,9 @@ final class ReadingSessionViewModel: ObservableObject {
     private var llmTasks: [UUID: Task<Void, Never>] = [:]
 
     private var cooldowns: [String: Date] = [:]
-    /// The day the server said this phone's AI allowance was used up.
-    private var dailyLimitDay: Date?
+    /// Until when the server said this phone's AI allowance is used up: the
+    /// next day (the phone's own), or the next month (the subscription's).
+    private var aiPausedUntil: Date?
     /// The free plan's live analysis ran out in this reading (without a book).
     private struct FreeLimit { let reading: UUID? }
     private var freeLimit: FreeLimit?
@@ -236,9 +240,19 @@ final class ReadingSessionViewModel: ObservableObject {
     /// sent): chosen when this month's free scans are used up.
     private(set) var wordsOnlyBook = false
 
-    private static func isDailyLimit(_ error: Error) -> Bool {
-        if let backendError = error as? BackendError, case .dailyLimit = backendError { return true }
-        return false
+    /// When the AI is back after this error, or nil if it isn't a limit of the day or month.
+    private func aiPause(after error: Error) -> Date? {
+        switch error as? BackendError {
+        case .dailyLimit:
+            return Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: currentTime()))
+        case .planLimit(let until):
+            if let until { return until }
+            let calendar = Calendar.current
+            let month = calendar.dateInterval(of: .month, for: currentTime())
+            return month?.end
+        default:
+            return nil
+        }
     }
     /// Transcript position at which each sound last played, so a late LLM
     /// result doesn't replay a sound the keyword path already covered.
@@ -1391,7 +1405,7 @@ final class ReadingSessionViewModel: ObservableObject {
         recordHeard(segment, fromBook: fromBook, quiet: false)
 
         // The day's AI allowance is used up: keywords (and the cache) only.
-        if let day = dailyLimitDay, Calendar.current.isDate(day, inSameDayAs: currentTime()) {
+        if let until = aiPausedUntil, currentTime() < until {
             let cachedSounds = soundCache.lookup(text: segment, language: language)
             let played = cachedSounds.filter { playAnalyzedSound($0, segment: segment, segmentStart: segmentStart, position: text.count, trigger: nil) }
             appendLog(text: segment, method: played.isEmpty ? .noMatch : .cache, waitMs: 0, analysisMs: 0, soundIDs: played, note: "daily limit: no live analysis")
@@ -1454,10 +1468,15 @@ final class ReadingSessionViewModel: ObservableObject {
                     soundIDs: [], note: String(describing: error)
                 )
                 if let notice = Self.notice(for: error) {
-                    let lasting: Bool = { if case .freeLimit = notice { return true } else { return notice == .dailyLimit } }()
+                    let lasting: Bool = {
+                        switch notice {
+                        case .freeLimit, .planLimit, .dailyLimit: return true
+                        default: return false
+                        }
+                    }()
                     showNotice(notice, for: lasting ? 12 : nil)
                 }
-                if Self.isDailyLimit(error) { dailyLimitDay = currentTime() }
+                if let until = aiPause(after: error) { aiPausedUntil = until }
                 if let backendError = error as? BackendError, case .freeLimit = backendError { freeLimit = FreeLimit(reading: record?.id) }
             }
             return
@@ -1709,6 +1728,7 @@ final class ReadingSessionViewModel: ObservableObject {
         if error is URLError { return .offline }
         if let backendError = error as? BackendError, case .dailyLimit = backendError { return .dailyLimit }
         if let backendError = error as? BackendError, case .freeLimit(let perDay) = backendError { return .freeLimit(perDay: perDay) }
+        if let backendError = error as? BackendError, case .planLimit(let until) = backendError { return .planLimit(until: until) }
         return .serviceTrouble
     }
 

@@ -168,6 +168,23 @@ final class BackendSoundMatcherTests: XCTestCase {
         }
     }
 
+    func testTheSubscriptionsMonthlyLimitComesWithItsDate() async {
+        StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
+        StubServer.routes["/v1/analyze"] = { _ in
+            (429, ["error": "used up", "code": "plan_limit", "resetsAt": "2027-01-01T00:00:00.000Z"])
+        }
+        do {
+            _ = try await matcher().analyze(text: "hello", context: "")
+            XCTFail("Expected an error")
+        } catch BackendError.planLimit(let until) {
+            XCTAssertEqual(until, Date(timeIntervalSince1970: 1_798_761_600))
+        } catch {
+            XCTFail("Unexpected error \(error)")
+        }
+        XCTAssertEqual(BackendSoundMatcher.parseDate("2027-01-01T00:00:00Z"), Date(timeIntervalSince1970: 1_798_761_600))
+        XCTAssertNil(BackendSoundMatcher.parseDate("next month"))
+    }
+
     func testTheDailyLimitIsToldApartFromOtherRefusals() async {
         StubServer.routes["/v1/dev-session"] = { _ in (200, ["token": "T1", "expiresIn": 3600]) }
         StubServer.routes["/v1/analyze"] = { _ in (429, ["error": "daily limit reached", "code": "daily_limit"]) }

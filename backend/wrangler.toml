@@ -34,6 +34,15 @@ ALLOW_DEV_SESSIONS = "false"
 # Tokens a device may use per UTC day before AI calls get 429 "daily_limit"
 # (src/usage.ts). Far above normal use; it stops runaway or abused devices.
 DAILY_TOKEN_CAP = "1500000"
+# What the AI may cost, in US dollars (src/usage.ts), so the worst case stays
+# within what a subscription brings in. Per device per UTC day: a heavy
+# reading day is ~$0.04; past it, 429 "daily_limit". Per subscription per
+# UTC month, its phones and its family's together: about a yearly
+# subscription's monthly share after Apple's 15%; past it, 429 "plan_limit"
+# until the next month. In both cases keyword sounds and photographed books
+# still play. Provisional, like the free tier below.
+DEVICE_DAILY_BUDGET = "0.15"
+SUBSCRIPTION_MONTHLY_BUDGET = "3"
 # When a book is sent for improvement (docs/book-centered-design.md 5.4):
 # problems above this share of the sounds that should have played, or at
 # least IMPROVE_MIN_PROBLEMS; a rating of IMPROVE_LOW_RATING stars or fewer

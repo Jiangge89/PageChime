@@ -335,6 +335,18 @@ struct ReadingView: View {
                 return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Photographed books still play; it's back tomorrow."))
             }
             return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow."))
+        case .planLimit(let until):
+            let back = until.map { $0.formatted(date: .abbreviated, time: .omitted) }
+            if noKeywordsLanguage != nil {
+                if let back {
+                    return ("hourglass", String(localized: "This month's live analysis for your subscription is used up. Photographed books still play; it's back on \(back)."))
+                }
+                return ("hourglass", String(localized: "This month's live analysis for your subscription is used up. Photographed books still play; it's back next month."))
+            }
+            if let back {
+                return ("hourglass", String(localized: "This month's live analysis for your subscription is used up. Keyword sounds and photographed books still play; it's back on \(back)."))
+            }
+            return ("hourglass", String(localized: "This month's live analysis for your subscription is used up. Keyword sounds and photographed books still play; it's back next month."))
         case .freeLimit(let perDay):
             if let perDay {
                 return ("hourglass", String(localized: "Today's free live analysis without a book is used up (\(perDay) a day). Keyword sounds still play. Photograph just the cover next time for much better sounds; a subscription has no limit."))

@@ -358,12 +358,14 @@ final class BookPreparer {
         } catch {
             guard generation == self.generation, pages[number - 1].text == text, pictures[number] == picture else { return }
             if again { return }
-            let limit: Bool = { if case .dailyLimit = error as? BackendError { return true } else { return false } }()
-            update(number, generation) {
-                $0.status = .failed(limit
-                    ? String(localized: "Today's analysis on this phone is used up. Tap Try again tomorrow.")
-                    : String(localized: "Couldn't find this page's sounds"))
-            }
+            let reason: String = {
+                switch error as? BackendError {
+                case .dailyLimit: return String(localized: "Today's analysis on this phone is used up. Tap Try again tomorrow.")
+                case .planLimit: return String(localized: "This month's analysis for your subscription is used up. Tap Try again next month.")
+                default: return String(localized: "Couldn't find this page's sounds")
+                }
+            }()
+            update(number, generation) { $0.status = .failed(reason) }
             onPageFailed?(pages[number - 1], error)
         }
     }

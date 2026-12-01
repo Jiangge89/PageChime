@@ -125,7 +125,17 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing, ReadingTagging {
         guard status != 200 else { return }
         if status == 429, json["code"] as? String == "daily_limit" { throw BackendError.dailyLimit }
         if status == 429, json["code"] as? String == "free_limit" { throw BackendError.freeLimit(perDay: json["perDay"] as? Int) }
+        if status == 429, json["code"] as? String == "plan_limit" {
+            throw BackendError.planLimit(until: (json["resetsAt"] as? String).flatMap(Self.parseDate))
+        }
         throw BackendError.http(status)
+    }
+
+    /// The server's dates: ISO 8601, with or without milliseconds.
+    static func parseDate(_ text: String) -> Date? {
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return withFraction.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
 
     static func parse(_ json: [String: Any]) throws -> SoundAnalysis {

@@ -35,6 +35,23 @@ export interface TokenUsage {
  */
 export const DEFAULT_DAILY_TOKEN_CAP = 1_500_000;
 
+/**
+ * What one device may spend on AI per UTC day, in US dollars. A heavy
+ * reading day (three new books and a few readings without a book) is about
+ * $0.04; this stops a modified app or a runaway loop at about $4.50 a month.
+ * Set DEVICE_DAILY_BUDGET in wrangler.toml to change it.
+ */
+export const DEFAULT_DEVICE_DAILY_BUDGET = 0.15;
+
+/**
+ * What one subscription may spend on AI per UTC month, in US dollars, all
+ * its phones and its family's together: about what a yearly subscription
+ * brings in after Apple's commission ($39.99 less 15%, a month's share). A
+ * family of six who read every night spends about $3. Set
+ * SUBSCRIPTION_MONTHLY_BUDGET in wrangler.toml to change it.
+ */
+export const DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET = 3;
+
 /** US dollars per million tokens: input, cached input, output. */
 const PRICES: Record<string, { input: number; cached: number; output: number }> = {
   "gpt-4o-mini": { input: 0.15, cached: 0.075, output: 0.6 },
@@ -53,6 +70,26 @@ export function estimateCost(model: string, usage: TokenUsage, batch = false): n
   const uncached = Math.max(0, usage.prompt - usage.cached);
   const cost = (uncached * price.input + usage.cached * price.cached + usage.output * price.output) / 1_000_000;
   return batch ? cost * BATCH_DISCOUNT : cost;
+}
+
+/** For a model without a known price: the dearer of the small models, so the budgets don't undercount. */
+const FALLBACK_PRICE = PRICES["gpt-4.1-mini"];
+
+/** What the entries cost, in millionths of a dollar (rounded up), for the budgets. */
+export function costMicros(entries: UsageEntry[]): number {
+  let dollars = 0;
+  for (const { endpoint, model, usage } of entries) {
+    const batch = isBatchEndpoint(endpoint);
+    const known = estimateCost(model, usage, batch);
+    if (known !== null) {
+      dollars += known;
+    } else {
+      const uncached = Math.max(0, usage.prompt - usage.cached);
+      const cost = (uncached * FALLBACK_PRICE.input + usage.cached * FALLBACK_PRICE.cached + usage.output * FALLBACK_PRICE.output) / 1_000_000;
+      dollars += batch ? cost * BATCH_DISCOUNT : cost;
+    }
+  }
+  return Math.ceil(dollars * 1_000_000);
 }
 
 /** OpenAI's Batch API costs half the list price. */
@@ -81,6 +118,21 @@ const SCHEMA = [
     tokens INTEGER NOT NULL,
     PRIMARY KEY (day, device)
   )`,
+  // What each device spent per day, and each subscription per month, in
+  // millionths of a dollar (the budgets). Subscriptions are App Store
+  // original transaction ids, as in plans.ts.
+  `CREATE TABLE IF NOT EXISTS usage_spend (
+    day TEXT NOT NULL,
+    device TEXT NOT NULL,
+    micros INTEGER NOT NULL,
+    PRIMARY KEY (day, device)
+  )`,
+  `CREATE TABLE IF NOT EXISTS usage_subscription_spend (
+    month TEXT NOT NULL,
+    subscription TEXT NOT NULL,
+    micros INTEGER NOT NULL,
+    PRIMARY KEY (month, subscription)
+  )`,
 ];
 
 const schemaReady = new WeakMap<UsageDatabase, Promise<void>>();
@@ -102,6 +154,10 @@ export function dayOf(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
+export function monthOf(now: Date): string {
+  return now.toISOString().slice(0, 7);
+}
+
 /** A device as the dashboard sees it: a short hash of its session subject. */
 export async function deviceHash(subject: string): Promise<string> {
   return toBase64Url((await sha256(textEncoder.encode(`usage-device:${subject}`))).slice(0, 12));
@@ -113,17 +169,32 @@ export interface UsageEntry {
   usage: TokenUsage;
 }
 
-/** Adds one request's calls to the day's totals and to the device's. */
-export async function recordUsage(db: UsageDatabase, entries: UsageEntry[], subject: string, now = new Date()): Promise<void> {
+/**
+ * Adds one request's calls to the day's totals and to the device's, and
+ * what they cost to the subscription the device reads with, if any.
+ */
+export async function recordUsage(
+  db: UsageDatabase,
+  entries: UsageEntry[],
+  subject: string,
+  now = new Date(),
+  subscription: string | null = null,
+): Promise<void> {
   if (entries.length === 0) return;
-  await recordUsageForDevice(db, entries, await deviceHash(subject), now);
+  await recordUsageForDevice(db, entries, await deviceHash(subject), now, subscription);
 }
 
 /**
  * The same, for a device known only by its hash (work done later, without
  * the device's session: the batch jobs of improve.ts).
  */
-export async function recordUsageForDevice(db: UsageDatabase, entries: UsageEntry[], device: string, now = new Date()): Promise<void> {
+export async function recordUsageForDevice(
+  db: UsageDatabase,
+  entries: UsageEntry[],
+  device: string,
+  now = new Date(),
+  subscription: string | null = null,
+): Promise<void> {
   if (entries.length === 0) return;
   await ensureSchema(db);
   const day = dayOf(now);
@@ -147,6 +218,23 @@ export async function recordUsageForDevice(db: UsageDatabase, entries: UsageEntr
     )
     .bind(day, device, entries.length, tokens)
     .run();
+  const micros = costMicros(entries);
+  if (micros <= 0) return;
+  await db
+    .prepare(
+      `INSERT INTO usage_spend (day, device, micros) VALUES (?1, ?2, ?3)
+       ON CONFLICT (day, device) DO UPDATE SET micros = micros + ?3`,
+    )
+    .bind(day, device, micros)
+    .run();
+  if (!subscription) return;
+  await db
+    .prepare(
+      `INSERT INTO usage_subscription_spend (month, subscription, micros) VALUES (?1, ?2, ?3)
+       ON CONFLICT (month, subscription) DO UPDATE SET micros = micros + ?3`,
+    )
+    .bind(monthOf(now), subscription, micros)
+    .run();
 }
 
 /** Tokens the device has used today. */
@@ -157,6 +245,29 @@ export async function tokensToday(db: UsageDatabase, subject: string, now = new 
     .bind(dayOf(now), await deviceHash(subject))
     .all<{ tokens: number }>();
   return Number(results[0]?.tokens ?? 0);
+}
+
+/** What the device has used today: tokens, and dollars spent. */
+export async function deviceToday(db: UsageDatabase, subject: string, now = new Date()): Promise<{ tokens: number; spent: number }> {
+  await ensureSchema(db);
+  const { results } = await db
+    .prepare(
+      `SELECT (SELECT tokens FROM usage_devices WHERE day = ?1 AND device = ?2) AS tokens,
+              (SELECT micros FROM usage_spend WHERE day = ?1 AND device = ?2) AS micros`,
+    )
+    .bind(dayOf(now), await deviceHash(subject))
+    .all<{ tokens: number | null; micros: number | null }>();
+  return { tokens: Number(results[0]?.tokens ?? 0), spent: Number(results[0]?.micros ?? 0) / 1_000_000 };
+}
+
+/** Dollars a subscription (with its family) has spent this UTC month. */
+export async function subscriptionSpentThisMonth(db: UsageDatabase, subscription: string, now = new Date()): Promise<number> {
+  await ensureSchema(db);
+  const { results } = await db
+    .prepare("SELECT micros FROM usage_subscription_spend WHERE month = ?1 AND subscription = ?2")
+    .bind(monthOf(now), subscription)
+    .all<{ micros: number }>();
+  return Number(results[0]?.micros ?? 0) / 1_000_000;
 }
 
 export interface UsageReport {

@@ -18369,6 +18369,266 @@
         }
       }
     },
+    "This month's analysis for your subscription is used up. Tap Try again next month." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Analyse deines Abos ist für diesen Monat aufgebraucht. Tippe nächsten Monat auf Erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El análisis de tu suscripción de este mes se agotó. Toca Reintentar el mes que viene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’analyse de votre abonnement est épuisée pour ce mois. Touchez Réessayer le mois prochain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "今月のサブスクリプションの分析回数は使い切りました。来月「再試行」をタップしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이번 달 구독의 분석을 다 썼어요. 다음 달에 ‘다시 시도’를 탭하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A análise da sua assinatura acabou neste mês. Toque em Tentar de novo no mês que vem."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月订阅的分析次数用完了，下个月点「重试」"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月訂閱的分析次數用完了，下個月點「重試」"
+          }
+        }
+      }
+    },
+    "This month's live analysis for your subscription is used up. Keyword sounds and photographed books still play; it's back next month." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Live-Analyse deines Abos ist für diesen Monat aufgebraucht. Stichwort-Geräusche und fotografierte Bücher spielen weiter; nächsten Monat ist sie wieder da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El análisis en directo de tu suscripción de este mes se agotó. Los sonidos por palabras clave y los libros fotografiados siguen sonando; vuelve el mes que viene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’analyse en direct de votre abonnement est épuisée pour ce mois. Les sons par mots-clés et les livres photographiés jouent toujours ; elle revient le mois prochain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "今月のサブスクリプションのリアルタイム分析を使い切りました。キーワードの効果音と撮影した本は引き続き再生されます。来月に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이번 달 구독의 실시간 분석을 다 썼어요. 키워드 효과음과 촬영한 책은 계속 재생돼요. 다음 달에 다시 돼요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A análise ao vivo da sua assinatura acabou neste mês. Sons por palavra-chave e livros fotografados continuam tocando; ela volta no mês que vem."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月订阅的实时分析已用完。关键词音效和拍过的书照常播放，下个月恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月訂閱的即時分析已用完。關鍵詞音效和拍過的書照常播放，下個月恢復。"
+          }
+        }
+      }
+    },
+    "This month's live analysis for your subscription is used up. Keyword sounds and photographed books still play; it's back on %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Live-Analyse deines Abos ist für diesen Monat aufgebraucht. Stichwort-Geräusche und fotografierte Bücher spielen weiter; sie ist am %@ wieder da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El análisis en directo de tu suscripción de este mes se agotó. Los sonidos por palabras clave y los libros fotografiados siguen sonando; vuelve el %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’analyse en direct de votre abonnement est épuisée pour ce mois. Les sons par mots-clés et les livres photographiés jouent toujours ; elle revient le %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "今月のサブスクリプションのリアルタイム分析を使い切りました。キーワードの効果音と撮影した本は引き続き再生されます。%@ に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이번 달 구독의 실시간 분석을 다 썼어요. 키워드 효과음과 촬영한 책은 계속 재생돼요. %@에 다시 돼요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A análise ao vivo da sua assinatura acabou neste mês. Sons por palavra-chave e livros fotografados continuam tocando; ela volta em %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月订阅的实时分析已用完。关键词音效和拍过的书照常播放，%@ 恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月訂閱的即時分析已用完。關鍵詞音效和拍過的書照常播放，%@ 恢復。"
+          }
+        }
+      }
+    },
+    "This month's live analysis for your subscription is used up. Photographed books still play; it's back next month." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Live-Analyse deines Abos ist für diesen Monat aufgebraucht. Fotografierte Bücher spielen weiter; nächsten Monat ist sie wieder da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El análisis en directo de tu suscripción de este mes se agotó. Los libros fotografiados siguen sonando; vuelve el mes que viene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’analyse en direct de votre abonnement est épuisée pour ce mois. Les livres photographiés jouent toujours ; elle revient le mois prochain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "今月のサブスクリプションのリアルタイム分析を使い切りました。撮影した本は引き続き再生されます。来月に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이번 달 구독의 실시간 분석을 다 썼어요. 촬영한 책은 계속 재생돼요. 다음 달에 다시 돼요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A análise ao vivo da sua assinatura acabou neste mês. Livros fotografados continuam tocando; ela volta no mês que vem."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月订阅的实时分析已用完。拍过的书照常有音效，下个月恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月訂閱的即時分析已用完。拍過的書照常有音效，下個月恢復。"
+          }
+        }
+      }
+    },
+    "This month's live analysis for your subscription is used up. Photographed books still play; it's back on %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Live-Analyse deines Abos ist für diesen Monat aufgebraucht. Fotografierte Bücher spielen weiter; sie ist am %@ wieder da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El análisis en directo de tu suscripción de este mes se agotó. Los libros fotografiados siguen sonando; vuelve el %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’analyse en direct de votre abonnement est épuisée pour ce mois. Les livres photographiés jouent toujours ; elle revient le %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "今月のサブスクリプションのリアルタイム分析を使い切りました。撮影した本は引き続き再生されます。%@ に戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이번 달 구독의 실시간 분석을 다 썼어요. 촬영한 책은 계속 재생돼요. %@에 다시 돼요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A análise ao vivo da sua assinatura acabou neste mês. Livros fotografados continuam tocando; ela volta em %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月订阅的实时分析已用完。拍过的书照常有音效，%@ 恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月訂閱的即時分析已用完。拍過的書照常有音效，%@ 恢復。"
+          }
+        }
+      }
+    },
     "This page comes from a plan other families shared. Its words aren't on this phone, but PageChime still knows which words start each sound." : {
       "localizations" : {
         "de" : {

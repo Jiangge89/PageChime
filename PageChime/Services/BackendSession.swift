@@ -12,6 +12,9 @@ enum BackendError: Error, CustomStringConvertible {
     /// The free plan's live analysis without a book is used up for today
     /// (`perDay` readings a day, when the server says).
     case freeLimit(perDay: Int?)
+    /// This month's AI for the subscription (with its family) is used up,
+    /// until `until` (the next month) when the server says.
+    case planLimit(until: Date?)
 
     var description: String {
         switch self {
@@ -21,6 +24,7 @@ enum BackendError: Error, CustomStringConvertible {
         case .invalidResponse: return "invalid backend response"
         case .dailyLimit: return "daily AI limit reached"
         case .freeLimit: return "free live analysis used up for today"
+        case .planLimit: return "this month's AI for the subscription is used up"
         }
     }
 }

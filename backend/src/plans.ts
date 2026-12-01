@@ -197,10 +197,16 @@ function ensureSchema(db: UsageDatabase): Promise<void> {
 }
 
 export interface Subscription {
+  /** The App Store original transaction id. Not sent to the app: a family member shouldn't see the subscriber's. */
+  id: string;
   productId: string;
   environment: string;
   expiresAt: number;
   trial: boolean;
+}
+
+function subscriptionFrom(row: { id: string; product_id: string; environment: string; expires_at: number; trial: number } | undefined): Subscription | null {
+  return row ? { id: row.id, productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;
 }
 
 /** The owner's subscription, if active now. */
@@ -208,14 +214,13 @@ export async function activeSubscription(db: UsageDatabase, owner: string, now =
   await ensureSchema(db);
   const { results } = await db
     .prepare(
-      `SELECT s.product_id, s.environment, s.expires_at, s.trial FROM subscription_owners o
+      `SELECT s.original_transaction_id AS id, s.product_id, s.environment, s.expires_at, s.trial FROM subscription_owners o
        JOIN subscriptions s ON s.original_transaction_id = o.original_transaction_id
        WHERE o.owner = ?1 AND s.revoked = 0 AND s.expires_at > ?2 AND o.seen_at > ?3`,
     )
     .bind(owner, now.getTime(), now.getTime() - DEVICE_LINK_DAYS * 86_400_000)
-    .all<{ product_id: string; environment: string; expires_at: number; trial: number }>();
-  const row = results[0];
-  return row ? { productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;
+    .all<{ id: string; product_id: string; environment: string; expires_at: number; trial: number }>();
+  return subscriptionFrom(results[0]);
 }
 
 export type LinkResult = { ok: true } | { ok: false; reason: "too_many_devices" };
@@ -336,15 +341,14 @@ export async function activeSubscriptionOfAccounts(db: UsageDatabase, accounts: 
   const marks = accounts.map((_, i) => `?${i + 2}`).join(", ");
   const { results } = await db
     .prepare(
-      `SELECT s.product_id, s.environment, s.expires_at, s.trial FROM subscription_accounts a
+      `SELECT s.original_transaction_id AS id, s.product_id, s.environment, s.expires_at, s.trial FROM subscription_accounts a
        JOIN subscriptions s ON s.original_transaction_id = a.original_transaction_id
        WHERE a.account_id IN (${marks}) AND s.revoked = 0 AND s.expires_at > ?1 AND a.seen_at > ?${accounts.length + 2}
        ORDER BY s.expires_at DESC LIMIT 1`,
     )
     .bind(now.getTime(), ...accounts, now.getTime() - ACCOUNT_LINK_DAYS * 86_400_000)
-    .all<{ product_id: string; environment: string; expires_at: number; trial: number }>();
-  const row = results[0];
-  return row ? { productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;
+    .all<{ id: string; product_id: string; environment: string; expires_at: number; trial: number }>();
+  return subscriptionFrom(results[0]);
 }
 
 /** A deleted account no longer brings its subscription to a family. */
@@ -505,7 +509,7 @@ export async function allowLiveReading(db: UsageDatabase, owner: string, reading
 
 export interface Plan {
   subscribed: boolean;
-  subscription: Subscription | null;
+  subscription: Omit<Subscription, "id"> | null;
   /** "family": someone else in this account's family subscribes. */
   through: "own" | "family" | null;
   /** Product ids the app offers. */
@@ -588,7 +592,7 @@ export async function currentPlan(
   const enforced = limitsEnforced(env);
   return {
     subscribed: subscription !== null,
-    subscription,
+    subscription: subscription && { productId: subscription.productId, environment: subscription.environment, expiresAt: subscription.expiresAt, trial: subscription.trial },
     through: own ? "own" : family ? "family" : null,
     products: productIds(env),
     free: {

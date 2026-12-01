@@ -2,7 +2,18 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/index";
-import { DEFAULT_DAILY_TOKEN_CAP, estimateCost, recordUsage, tokensToday, usageReport } from "../src/usage";
+import {
+  costMicros,
+  DEFAULT_DAILY_TOKEN_CAP,
+  DEFAULT_DEVICE_DAILY_BUDGET,
+  DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET,
+  deviceToday,
+  estimateCost,
+  recordUsage,
+  subscriptionSpentThisMonth,
+  tokensToday,
+  usageReport,
+} from "../src/usage";
 import { testEnv } from "./helpers";
 
 /** D1's prepare/bind/run/all on an in-memory SQLite, so the real SQL runs. */
@@ -119,6 +130,56 @@ describe("usage", () => {
     expect((await post(env, other, "/v1/analyze", { text: "Once upon a time." })).status).toBe(200);
     const library = await handleRequest(new Request("https://api.test/v1/library", { headers: auth }), env);
     expect(library.status).toBe(200);
+  });
+
+  it("counts what calls cost, batch at half price and unknown models at a small model's price", () => {
+    const usage = { prompt: 1_000_000, cached: 0, output: 0 };
+    expect(costMicros([{ endpoint: "analyze", model: "gpt-4o-mini", usage }])).toBe(150_000);
+    expect(costMicros([{ endpoint: "improve-batch", model: "gpt-4o-mini", usage }])).toBe(75_000);
+    // gpt-4.1-mini's $0.40 / M input, so an unpriced model isn't free.
+    expect(costMicros([{ endpoint: "analyze", model: "some-new-model", usage }])).toBe(400_000);
+    expect(costMicros([])).toBe(0);
+  });
+
+  it("adds up dollars by device per day and by subscription per month", async () => {
+    const db = new SqliteDatabase();
+    const now = new Date("2026-11-28T10:00:00Z");
+    const usage = { prompt: 10_000, cached: 0, output: 1000 }; // $0.0021 with gpt-4o-mini
+    await recordUsage(db, [{ endpoint: "analyze", model: "gpt-4o-mini", usage }], "device-a", now, "sub-1");
+    await recordUsage(db, [{ endpoint: "analyze", model: "gpt-4o-mini", usage }], "device-b", now, "sub-1");
+    await recordUsage(db, [{ endpoint: "analyze", model: "gpt-4o-mini", usage }], "device-c", now);
+    await recordUsage(db, [{ endpoint: "analyze", model: "gpt-4o-mini", usage }], "device-a", new Date("2026-11-30T23:00:00Z"), "sub-1");
+
+    expect(await deviceToday(db, "device-a", now)).toEqual({ tokens: 11_000, spent: 0.0021 });
+    expect(await deviceToday(db, "device-z", now)).toEqual({ tokens: 0, spent: 0 });
+    expect(await subscriptionSpentThisMonth(db, "sub-1", now)).toBeCloseTo(0.0063);
+    // A new month starts over.
+    expect(await subscriptionSpentThisMonth(db, "sub-1", new Date("2026-12-01T00:00:00Z"))).toBe(0);
+    expect(await subscriptionSpentThisMonth(db, "sub-2", now)).toBe(0);
+  });
+
+  it("stops a device for the day once it has spent its budget, before the token cap", async () => {
+    const db = new SqliteDatabase();
+    // Each call: 220 new + 1280 cached input, 40 output tokens = $0.000153.
+    const env = testEnv({ ALLOW_DEV_SESSIONS: "true", USAGE: db, DEVICE_DAILY_BUDGET: "0.0003" });
+    const auth = await session(env);
+    const fetchMock = stubOpenAI({ sounds: [] });
+    expect((await post(env, auth, "/v1/analyze", { text: "Once upon a time." })).status).toBe(200);
+    expect((await post(env, auth, "/v1/analyze", { text: "There was a bear." })).status).toBe(200);
+    const refused = await post(env, auth, "/v1/analyze", { text: "The bear growled." });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ code: "daily_limit" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Another device has its own budget.
+    expect((await post(env, await session(env), "/v1/analyze", { text: "Once upon a time." })).status).toBe(200);
+  });
+
+  it("has budgets far above a heavy reading day, and a subscription's about what it brings in", () => {
+    // A heavy day is ~$0.04 (three new books, a few readings without one).
+    expect(DEFAULT_DEVICE_DAILY_BUDGET).toBeGreaterThanOrEqual(0.1);
+    // A yearly subscription brings in ~$2.83 a month after Apple's 15%.
+    expect(DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET).toBeGreaterThanOrEqual(2.5);
+    expect(DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET).toBeLessThanOrEqual(4.24);
   });
 
   it("has a generous default cap", () => {

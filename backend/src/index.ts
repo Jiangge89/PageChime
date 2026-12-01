@@ -52,7 +52,7 @@ import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
 import { APPLE_APP_ATTEST_ROOT_PEM, APPLE_ROOT_CA_G3_PEM } from "./appleRoot";
 import { TransactionError, verifyNotification, verifyTransaction } from "./appStore";
-import { plusFor } from "./entitlement";
+import { plusFor, type Plus } from "./entitlement";
 import { deviceCheckClient, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
 import {
   allowBookScan,
@@ -63,6 +63,7 @@ import {
   currentPlan,
   freeTier,
   limitsEnforced,
+  nextMonth,
   ownerOf,
   productIds,
   saveSubscription,
@@ -99,9 +100,12 @@ import { FILE_PATTERN, loadManifest, mergedCatalog, SOUND_PREFIX, type ObjectSto
 import { createChallenge, createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
 import {
   DEFAULT_DAILY_TOKEN_CAP,
+  DEFAULT_DEVICE_DAILY_BUDGET,
+  DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET,
   deviceHash,
+  deviceToday,
   recordUsage,
-  tokensToday,
+  subscriptionSpentThisMonth,
   usagePage,
   usageReport,
   type UsageDatabase,
@@ -157,6 +161,10 @@ export interface Env extends ImproveEnv, PlanEnv {
   USAGE?: UsageDatabase;
   /** Tokens a device may use per UTC day; defaults to DEFAULT_DAILY_TOKEN_CAP. */
   DAILY_TOKEN_CAP?: string;
+  /** Dollars a device may spend on AI per UTC day; defaults to DEFAULT_DEVICE_DAILY_BUDGET. */
+  DEVICE_DAILY_BUDGET?: string;
+  /** Dollars a subscription (with its family) may spend per UTC month; defaults to DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET. */
+  SUBSCRIPTION_MONTHLY_BUDGET?: string;
   /** Opens the cost dashboard. Without it the dashboard doesn't exist. */
   ADMIN_TOKEN?: string;
   /** D1 database of post-reading improvement (src/improve.ts). Optional: without it nothing is improved. */
@@ -279,27 +287,67 @@ function dailyCap(env: Env): number {
   return Number.isFinite(cap) && cap > 0 ? cap : DEFAULT_DAILY_TOKEN_CAP;
 }
 
-/** 429 when the device has used its tokens for today. Fails open if D1 does. */
-async function overDailyCap(env: Env, session: Session): Promise<Response | null> {
-  if (!env.USAGE) return null;
+function budget(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return value !== undefined && value.trim() !== "" && Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** One lookup of a session's Plus per request: several checks ask. */
+const plusOfSession = new WeakMap<Session, Promise<Plus | null>>();
+function plusOf(env: Env, session: Session): Promise<Plus | null> {
+  let plus = plusOfSession.get(session);
+  if (!plus) {
+    plus = plusFor(env, session);
+    plusOfSession.set(session, plus);
+  }
+  return plus;
+}
+
+interface AIAllowance {
+  /** 429 when this device or its subscription has used its AI for now. */
+  refused: Response | null;
+  /** The subscription whose monthly budget this request's cost counts toward. */
+  subscription: string | null;
+}
+
+/**
+ * Whether the device may call the AI now: under today's token cap and
+ * dollar budget, and, with Plus, its subscription under this month's
+ * budget (shared with the family). Fails open if D1 does.
+ */
+async function aiAllowance(env: Env, session: Session, now = new Date()): Promise<AIAllowance> {
+  if (!env.USAGE) return { refused: null, subscription: null };
   try {
-    if ((await tokensToday(env.USAGE, session.sub)) < dailyCap(env)) return null;
+    const today = await deviceToday(env.USAGE, session.sub, now);
+    if (today.tokens >= dailyCap(env) || today.spent >= budget(env.DEVICE_DAILY_BUDGET, DEFAULT_DEVICE_DAILY_BUDGET)) {
+      return { refused: json({ error: "daily limit reached", code: "daily_limit" }, 429), subscription: null };
+    }
+    const subscription = (await plusOf(env, session))?.subscription.id ?? null;
+    if (
+      subscription &&
+      (await subscriptionSpentThisMonth(env.USAGE, subscription, now)) >= budget(env.SUBSCRIPTION_MONTHLY_BUDGET, DEFAULT_SUBSCRIPTION_MONTHLY_BUDGET)
+    ) {
+      return {
+        refused: json({ error: "this month's AI for the subscription is used up", code: "plan_limit", resetsAt: nextMonth(now) }, 429),
+        subscription,
+      };
+    }
+    return { refused: null, subscription };
   } catch (e) {
     console.warn("usage lookup failed", e instanceof Error ? e.message : e);
-    return null;
+    return { refused: null, subscription: null };
   }
-  return json({ error: "daily limit reached", code: "daily_limit" }, 429);
 }
 
 /** Collects one request's token counts and stores them after the response. */
-function usageMeter(env: Env, options: RequestOptions, session: Session, endpoint: string) {
+function usageMeter(env: Env, options: RequestOptions, session: Session, endpoint: string, subscription: string | null) {
   const entries: UsageEntry[] = [];
   return {
     onUsage: (usage: UsageEntry["usage"], model: string) => {
       entries.push({ endpoint, model, usage });
     },
     flush: async () => {
-      if (env.USAGE && entries.length) await background(options, recordUsage(env.USAGE, entries, session.sub), "usage");
+      if (env.USAGE && entries.length) await background(options, recordUsage(env.USAGE, entries, session.sub, new Date(), subscription), "usage");
     },
   };
 }
@@ -561,11 +609,11 @@ export async function handleRequest(request: Request, env: Env, options: Request
       const analyzeBody = await readJson(request);
       const analyzeRequest = parseAnalyzeRequest(analyzeBody);
       if (!analyzeRequest) return error(400, "text is required");
-      const capped = await overDailyCap(env, session);
-      if (capped) return capped;
+      const allowance = await aiAllowance(env, session);
+      if (allowance.refused) return allowance.refused;
       const refused = await liveReadingRefused(env, session, analyzeBody?.reading);
       if (refused) return refused;
-      const meter = usageMeter(env, options, session, "analyze");
+      const meter = usageMeter(env, options, session, "analyze", allowance.subscription);
 
       try {
         const { missing, ...result } = await analyzeWithOpenAI(analyzeRequest, {
@@ -597,11 +645,11 @@ export async function handleRequest(request: Request, env: Env, options: Request
       const pageBody = await readJson(request, MAX_PAGE_BODY_BYTES);
       const pageRequest = parsePageRequest(pageBody);
       if (!pageRequest) return error(400, "text or image is required");
-      const capped = await overDailyCap(env, session);
-      if (capped) return capped;
+      const allowance = await aiAllowance(env, session);
+      if (allowance.refused) return allowance.refused;
       const pictureSkipped = await skipPictureIfUsedUp(env, options, session, pageBody?.scan, pageRequest);
       if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
-      const meter = usageMeter(env, options, session, "analyze-page");
+      const meter = usageMeter(env, options, session, "analyze-page", allowance.subscription);
 
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
@@ -633,9 +681,10 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!overviewRequest) return error(400, "pages are required");
       const isbn = typeof body?.isbn === "string" && isValidISBN(body.isbn) ? body.isbn : null;
       const language = bookLanguage(body?.language);
-      const capped = (await overDailyCap(env, session)) ?? (await freeDailyRefused(env, session, "overviews"));
+      const allowance = await aiAllowance(env, session);
+      const capped = allowance.refused ?? (await freeDailyRefused(env, session, "overviews"));
       if (capped) return capped;
-      const meter = usageMeter(env, options, session, "book-overview");
+      const meter = usageMeter(env, options, session, "book-overview", allowance.subscription);
 
       try {
         const overview = await overviewWithOpenAI(overviewRequest, {
@@ -665,9 +714,10 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!(await env.DEVICE_LIMITER.limit({ key: session.sub })).success) return error(429, "rate limited");
       const coverRequest = parseCoverRequest(await readJson(request, MAX_PAGE_BODY_BYTES));
       if (!coverRequest) return error(400, "title or image is required");
-      const capped = (await overDailyCap(env, session)) ?? (await freeDailyRefused(env, session, "coverGuesses"));
+      const allowance = await aiAllowance(env, session);
+      const capped = allowance.refused ?? (await freeDailyRefused(env, session, "coverGuesses"));
       if (capped) return capped;
-      const meter = usageMeter(env, options, session, "book-predict");
+      const meter = usageMeter(env, options, session, "book-predict", allowance.subscription);
       try {
         return json(
           await predictFromCoverWithOpenAI(coverRequest, {
@@ -701,11 +751,11 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (!isValidISBN(bookPath[1]) || !language || !pageRequest?.pageNumber) {
         return error(400, "a valid ISBN, language, page number and text or image are required");
       }
-      const capped = await overDailyCap(env, session);
-      if (capped) return capped;
+      const allowance = await aiAllowance(env, session);
+      if (allowance.refused) return allowance.refused;
       const pictureSkipped = await skipPictureIfUsedUp(env, options, session, body?.scan, pageRequest);
       if (pictureSkipped && !pageRequest.text.trim()) return json(NOTHING_ON_THE_PAGE);
-      const meter = usageMeter(env, options, session, "book-page");
+      const meter = usageMeter(env, options, session, "book-page", allowance.subscription);
       try {
         const { missing, ...result } = await analyzePageWithOpenAI(pageRequest, {
           apiKey: env.OPENAI_API_KEY,
@@ -773,8 +823,8 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
     }
     case "/v1/improve/upload": {
       // Improvement is paid for like any analysis: not past today's cap.
-      const capped = await overDailyCap(env, session);
-      if (capped) return capped;
+      const allowance = await aiAllowance(env, session);
+      if (allowance.refused) return allowance.refused;
       const upload = parseUpload(await readJson(request, MAX_UPLOAD_BYTES));
       if (!upload) return error(400, "a book, readings and a retention are required");
       return json(await storeUpload(db, owner, upload, config, new Date(), await privateLimits(env, session)));
@@ -886,7 +936,7 @@ async function planResponse(env: Env, options: RequestOptions, session: Session,
 async function limitedOwner(env: Env, session: Session): Promise<string | null> {
   if (!env.USAGE || !limitsEnforced(env)) return null;
   try {
-    return (await plusFor(env, session)) ? null : await ownerOf(session);
+    return (await plusOf(env, session)) ? null : await ownerOf(session);
   } catch (e) {
     console.warn("plan lookup failed", e instanceof Error ? e.message : e);
     return null;

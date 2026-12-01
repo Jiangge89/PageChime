@@ -1390,6 +1390,20 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.analysisLogs.contains { $0.note == "daily limit: no live analysis" })
     }
 
+    func testAtTheSubscriptionsMonthlyLimitLiveAnalysisStopsUntilItsDate() async throws {
+        let until = Date().addingTimeInterval(3 * 86_400)
+        llm.error = BackendError.planLimit(until: until)
+        speech.send("Something made a strange noise up in the attic")
+        try await waitUntil { self.viewModel.notice == .planLimit(until: until) }
+        let asked = llm.calls.count
+        llm.error = nil
+
+        speech.send("Something made a strange noise up in the attic. Then the dog barked and something else happened in the night")
+        try await waitUntil { self.player.playedIDs.contains("dog_bark") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(llm.calls.count, asked, "No live analysis until the budget is back")
+    }
+
     func testStuckRecognitionIsShownUntilWordsComeBack() async throws {
         speech.onNote?(SpeechNote(kind: .restarting, text: "hearing a voice but no words"))
         try await waitUntil { self.viewModel.notice == .listeningAgain }
