@@ -2,7 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "NSCameraUsageDescription" : {
-      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "comment" : "Permission prompt. The English is here and in project.yml (INFOPLIST_KEY_…): without it here, English phones show the key's name. Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -52,11 +52,17 @@
             "state" : "translated",
             "value" : "PageChime 會拍下你要讀的書，讀到哪裡，音效就在哪裡響起。文字在手機上辨識；每頁的縮圖會傳去分析，不會儲存，可以在設定裡關閉。"
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime photographs the book you're about to read so its sounds play the moment you reach them. The text is read on your device. A small copy of each page is sent for analysis and not kept; you can turn this off in Settings."
+          }
         }
       }
     },
     "NSMicrophoneUsageDescription" : {
-      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "comment" : "Permission prompt. The English is here and in project.yml (INFOPLIST_KEY_…): without it here, English phones show the key's name. Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -106,11 +112,17 @@
             "state" : "translated",
             "value" : "PageChime 會聽你講故事，播放相應的音效。你的聲音只在朗讀時處理，不會儲存。"
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime listens to your storytelling to play matching sound effects. Your voice is processed during the reading session and is never saved."
+          }
         }
       }
     },
     "NSSpeechRecognitionUsageDescription" : {
-      "comment" : "Permission prompt; the English is in project.yml (INFOPLIST_KEY_…). Update both when it changes.",
+      "comment" : "Permission prompt. The English is here and in project.yml (INFOPLIST_KEY_…): without it here, English phones show the key's name. Update both when it changes.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -159,6 +171,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PageChime 用語音辨識跟上你的朗讀、播放故事裡的聲音。沒拍過的頁，聽到的文字會邊讀邊傳去分析，分析完不保存。每次朗讀的記錄保存在這部手機上，可以在設定裡刪除。只有你打開讀後改進時，才會把朗讀記錄傳到伺服器改進這本書，改進完立即刪除。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PageChime uses speech recognition to follow your reading and play the story's sounds. Where a page hasn't been photographed, the words it hears are sent for analysis as you read and aren't kept. A record of each reading stays on this phone, and you can delete it in Settings. Only if you turn it on, a record is sent to improve the book and deleted from our server once that's done."
           }
         }
       }
