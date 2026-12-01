@@ -210,9 +210,9 @@ export async function activeSubscription(db: UsageDatabase, owner: string, now =
     .prepare(
       `SELECT s.product_id, s.environment, s.expires_at, s.trial FROM subscription_owners o
        JOIN subscriptions s ON s.original_transaction_id = o.original_transaction_id
-       WHERE o.owner = ?1 AND s.revoked = 0 AND s.expires_at > ?2`,
+       WHERE o.owner = ?1 AND s.revoked = 0 AND s.expires_at > ?2 AND o.seen_at > ?3`,
     )
-    .bind(owner, now.getTime())
+    .bind(owner, now.getTime(), now.getTime() - DEVICE_LINK_DAYS * 86_400_000)
     .all<{ product_id: string; environment: string; expires_at: number; trial: number }>();
   const row = results[0];
   return row ? { productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;
@@ -232,6 +232,33 @@ export async function saveSubscription(
   devicesAllowed: number,
   now = new Date(),
 ): Promise<LinkResult> {
+  await updateSubscription(db, transaction, now);
+  const id = transaction.originalTransactionId;
+  const recent = now.getTime() - DEVICE_LINK_DAYS * 86_400_000;
+  const { results } = await db
+    .prepare(
+      `SELECT COUNT(*) AS devices FROM subscription_owners
+       WHERE original_transaction_id = ?1 AND seen_at > ?2 AND owner != ?3`,
+    )
+    .bind(id, recent, owner)
+    .all<{ devices: number }>();
+  if (Number(results[0]?.devices ?? 0) >= devicesAllowed) return { ok: false, reason: "too_many_devices" };
+  await db
+    .prepare(
+      `INSERT INTO subscription_owners (owner, original_transaction_id, seen_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT (owner) DO UPDATE SET original_transaction_id = ?2, seen_at = ?3`,
+    )
+    .bind(owner, id, now.getTime())
+    .run();
+  return { ok: true };
+}
+
+/**
+ * Stores a verified transaction without linking anyone to it: from a
+ * phone, or from the App Store's own notification (a renewal, a refund).
+ * The newest signed copy wins.
+ */
+export async function updateSubscription(db: UsageDatabase, transaction: VerifiedTransaction, now = new Date()): Promise<void> {
   await ensureSchema(db);
   const id = transaction.originalTransactionId;
   await db
@@ -255,25 +282,21 @@ export async function saveSubscription(
       now.getTime(),
     )
     .run();
-
-  const recent = now.getTime() - 30 * 86_400_000;
-  const { results } = await db
-    .prepare(
-      `SELECT COUNT(*) AS devices FROM subscription_owners
-       WHERE original_transaction_id = ?1 AND seen_at > ?2 AND owner != ?3`,
-    )
-    .bind(id, recent, owner)
-    .all<{ devices: number }>();
-  if (Number(results[0]?.devices ?? 0) >= devicesAllowed) return { ok: false, reason: "too_many_devices" };
-  await db
-    .prepare(
-      `INSERT INTO subscription_owners (owner, original_transaction_id, seen_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT (owner) DO UPDATE SET original_transaction_id = ?2, seen_at = ?3`,
-    )
-    .bind(owner, id, now.getTime())
-    .run();
-  return { ok: true };
 }
+
+/**
+ * A device counts toward a subscription, and has it, while it's been seen
+ * with it in the last 30 days: the app sends its transaction at every
+ * launch, so a phone in use never notices, and a leaked transaction can't
+ * keep adding phones that stay subscribed.
+ */
+export const DEVICE_LINK_DAYS = 30;
+/**
+ * An account a subscribed phone was signed in to keeps bringing Plus to its
+ * family for 90 days after that phone last opened the app, so the family
+ * doesn't lose it when the subscriber reads less.
+ */
+export const ACCOUNT_LINK_DAYS = 90;
 
 /** Accounts one subscription can cover: a family's worth of Apple IDs. */
 export const ACCOUNTS_PER_SUBSCRIPTION = 6;
@@ -291,7 +314,7 @@ export async function linkAccountSubscription(db: UsageDatabase, owner: string, 
     .all<{ id: string }>();
   const id = results[0]?.id;
   if (!id) return;
-  const recent = now.getTime() - 30 * 86_400_000;
+  const recent = now.getTime() - ACCOUNT_LINK_DAYS * 86_400_000;
   const { results: counted } = await db
     .prepare("SELECT COUNT(*) AS n FROM subscription_accounts WHERE original_transaction_id = ?1 AND seen_at > ?2 AND account_id != ?3")
     .bind(id, recent, accountId)
@@ -315,10 +338,10 @@ export async function activeSubscriptionOfAccounts(db: UsageDatabase, accounts: 
     .prepare(
       `SELECT s.product_id, s.environment, s.expires_at, s.trial FROM subscription_accounts a
        JOIN subscriptions s ON s.original_transaction_id = a.original_transaction_id
-       WHERE a.account_id IN (${marks}) AND s.revoked = 0 AND s.expires_at > ?1
+       WHERE a.account_id IN (${marks}) AND s.revoked = 0 AND s.expires_at > ?1 AND a.seen_at > ?${accounts.length + 2}
        ORDER BY s.expires_at DESC LIMIT 1`,
     )
-    .bind(now.getTime(), ...accounts)
+    .bind(now.getTime(), ...accounts, now.getTime() - ACCOUNT_LINK_DAYS * 86_400_000)
     .all<{ product_id: string; environment: string; expires_at: number; trial: number }>();
   const row = results[0];
   return row ? { productId: row.product_id, environment: row.environment, expiresAt: Number(row.expires_at), trial: Number(row.trial) === 1 } : null;

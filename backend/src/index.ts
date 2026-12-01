@@ -51,7 +51,7 @@ import { handleFamilyRequest } from "./familyRoutes";
 import type { AccountDatabase } from "./accounts";
 import { analyzeWithOpenAI, parseAnalyzeRequest, SoundCatalog, UpstreamError } from "./analyze";
 import { APPLE_APP_ATTEST_ROOT_PEM, APPLE_ROOT_CA_G3_PEM } from "./appleRoot";
-import { TransactionError, verifyTransaction } from "./appStore";
+import { TransactionError, verifyNotification, verifyTransaction } from "./appStore";
 import { plusFor } from "./entitlement";
 import { deviceCheckClient, type DeviceCheck, type DeviceCheckEnvironment } from "./deviceCheck";
 import {
@@ -66,6 +66,7 @@ import {
   ownerOf,
   productIds,
   saveSubscription,
+  updateSubscription,
   type PlanEnv,
 } from "./plans";
 import { fromBase64, pemToDer, sha256, textEncoder, toBase64Url } from "./encoding";
@@ -506,6 +507,32 @@ export async function handleRequest(request: Request, env: Env, options: Request
       const linked = await saveSubscription(env.USAGE, await ownerOf(session), transaction, freeTier(env).devicesPerSubscription);
       if (!linked.ok) return json({ error: "this subscription is in use on too many devices", code: linked.reason }, 409);
       return planResponse(env, options, session, body.deviceToken);
+    }
+
+    case "/v1/appstore/notifications": {
+      // App Store Server Notifications V2 (set this URL in App Store
+      // Connect): renewals, expiries, refunds and revocations, so a refunded
+      // subscription stops even if no phone tells us.
+      if (request.method !== "POST") return error(404, "not found");
+      if (!(await env.AUTH_LIMITER.limit({ key: clientIp(request) })).success) return error(429, "rate limited");
+      if (!env.USAGE) return error(503, "subscriptions unavailable");
+      const body = await readJson(request, MAX_TRANSACTION_BYTES * 3);
+      if (typeof body?.signedPayload !== "string") return error(400, "signedPayload is required");
+      let notification;
+      try {
+        notification = await verifyNotification(body.signedPayload, {
+          rootCertificate: options.appStoreRoot ?? APPLE_STORE_ROOT_DER,
+          bundleId: bundleId(env),
+          allowXcode: env.ALLOW_DEV_SESSIONS === "true",
+        });
+      } catch (e) {
+        if (e instanceof TransactionError) return error(400, `notification rejected: ${e.message}`);
+        throw e;
+      }
+      const transaction = notification.transaction;
+      if (transaction && productIds(env).includes(transaction.productId)) await updateSubscription(env.USAGE, transaction);
+      console.log(`app store notification ${notification.type}${notification.subtype ? `/${notification.subtype}` : ""}`);
+      return json({ ok: true });
     }
 
     case "/v1/analyze": {

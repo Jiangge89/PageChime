@@ -270,6 +270,52 @@ describe("subscription", () => {
     expect((await phone.plan()).body.subscribed).toBe(true);
   });
 
+  it("learns of a refund from the App Store's notification, with no phone involved", async () => {
+    const e = env();
+    const phone = await device(e);
+    await phone.subscribe(await signTransaction(authority, fresh()));
+    expect((await phone.plan()).body.subscribed).toBe(true);
+
+    const notify = async (payload, options = {}) => {
+      const response = await handleRequest(
+        new Request("https://api.test/v1/appstore/notifications", { method: "POST", body: JSON.stringify({ signedPayload: payload }) }),
+        e,
+        { appStoreRoot: authority.rootDer, ...options },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const refunded = await signTransaction(authority, fresh({ signedDate: Date.now(), revocationDate: Date.now() - 500 }));
+    const notification = (data) =>
+      signTransaction(authority, {
+        notificationType: "REFUND",
+        notificationUUID: "6f0c6c35-2b2a-4f4b-9e5e-0d1b2c3d4e5f",
+        signedDate: Date.now(),
+        version: "2.0",
+        data: { bundleId: "com.cliffdao.pagechime", environment: "Sandbox", signedTransactionInfo: refunded, ...data },
+      });
+
+    // Someone else's app, or a payload not signed by Apple: refused, nothing changes.
+    expect((await notify(await notification({ bundleId: "com.example.other" }))).status).toBe(400);
+    const otherAuthority = await createStoreAuthority();
+    const forged = await signTransaction(otherAuthority, JSON.parse(atob((await notification({})).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))));
+    expect((await notify(forged)).status).toBe(400);
+    expect((await phone.plan()).body.subscribed).toBe(true);
+
+    expect(await notify(await notification({}))).toEqual({ status: 200, body: { ok: true } });
+    expect((await phone.plan()).body.subscribed).toBe(false);
+  });
+
+  it("stops counting a phone that hasn't been seen with the subscription for 30 days", async () => {
+    const e = env();
+    const phone = await device(e);
+    await phone.subscribe(await signTransaction(authority, fresh({ expiresDate: Date.now() + 365 * 86_400_000 })));
+    e.USAGE.db.prepare("UPDATE subscription_owners SET seen_at = ?1").run(Date.now() - 31 * 86_400_000);
+    expect((await phone.plan()).body.subscribed).toBe(false);
+    // Opening the app sends the transaction again.
+    await phone.subscribe(await signTransaction(authority, fresh({ expiresDate: Date.now() + 365 * 86_400_000 })));
+    expect((await phone.plan()).body.subscribed).toBe(true);
+  });
+
   it("keeps the daily token cap for subscribers", async () => {
     const usage = { prompt_tokens: 5000, completion_tokens: 10 };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"sounds":[]}' } }], usage }))));
