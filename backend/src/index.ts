@@ -724,6 +724,9 @@ async function serveImprove(request: Request, env: Env, pathname: string): Promi
       return json(await checkBook(db, owner, check, config, new Date(), await privateLimits(env, session)));
     }
     case "/v1/improve/upload": {
+      // Improvement is paid for like any analysis: not past today's cap.
+      const capped = await overDailyCap(env, session);
+      if (capped) return capped;
       const upload = parseUpload(await readJson(request, MAX_UPLOAD_BYTES));
       if (!upload) return error(400, "a book, readings and a retention are required");
       return json(await storeUpload(db, owner, upload, config, new Date(), await privateLimits(env, session)));

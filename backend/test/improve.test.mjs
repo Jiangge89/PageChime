@@ -227,7 +227,11 @@ describe("the 5.4 rule", () => {
       minProblems: 5,
       lowRating: 2,
       monthlyCap: 1,
+      maxWaiting: 20,
+      maxPerDay: 30,
     });
+    expect(improveConfig({ IMPROVE_MAX_WAITING: "5", IMPROVE_MAX_PER_DAY: "8" })).toMatchObject({ maxWaiting: 5, maxPerDay: 8 });
+    expect(improveConfig({ IMPROVE_MAX_WAITING: "0", IMPROVE_MAX_PER_DAY: "1.5" })).toEqual(DEFAULT_IMPROVE_CONFIG);
     expect(improveConfig({ IMPROVE_PROBLEM_SHARE: "lots", IMPROVE_MIN_PROBLEMS: "0", IMPROVE_LOW_RATING: "9" })).toEqual(DEFAULT_IMPROVE_CONFIG);
     const strict = improveConfig({ IMPROVE_LOW_RATING: "2" });
     expect(decideImprovement([{ ...ok, rating: 3 }], 0, strict).improve).toBe(false);
@@ -482,6 +486,43 @@ describe("improvement end to end", () => {
       await handleScheduled(env);
       await handleScheduled(env);
     }
+  });
+
+  it("limits how many improvements one phone has waiting and starts a day, shared or not", async () => {
+    const db = new SqliteDatabase();
+    const config = { ...DEFAULT_IMPROVE_CONFIG, maxWaiting: 3, maxPerDay: 5 };
+    const bookId = (n) => `0B8E2C9A-1F3D-4E5A-9B6C-7D8E9F0A1B${String(n).padStart(2, "0")}`;
+    const send = (n, owner = "owner", now = new Date("2026-12-01T10:00:00Z")) =>
+      storeUpload(db, owner, parseUpload(upload({ book: { ...upload().book, id: bookId(n) }, share: true })), config, now);
+
+    for (const n of [1, 2, 3]) expect((await send(n)).status).toBe("queued");
+    // A fourth book waits on the phone.
+    expect(await send(4)).toMatchObject({ status: "kept", busy: true });
+    // Readings of a book already waiting are still added to it.
+    expect((await send(2)).status).toBe("queued");
+    // Another phone isn't affected.
+    expect((await send(4, "other")).status).toBe("queued");
+
+    // Once two are done, two more fit, up to five started today.
+    db.db.prepare("UPDATE improve_jobs SET status = 'done' WHERE id IN (1, 2)").run();
+    expect((await send(4)).status).toBe("queued");
+    expect((await send(5)).status).toBe("queued");
+    db.db.prepare("UPDATE improve_jobs SET status = 'done'").run();
+    expect(await send(6)).toMatchObject({ status: "kept", busy: true });
+    // Tomorrow there's room again.
+    expect((await send(6, "owner", new Date("2026-12-02T10:00:00Z"))).status).toBe("queued");
+  });
+
+  it("refuses an upload once the phone has used today's analysis", async () => {
+    const env = improveEnv({ DAILY_TOKEN_CAP: "1000" });
+    const headers = await session(env);
+    const { recordUsage } = await import("../src/usage");
+    await recordUsage(env.USAGE, [{ endpoint: "analyze", model: "gpt-4o-mini", usage: { prompt: 900, cached: 0, output: 200 } }], "dev:simulator-1");
+    const response = await post(env, "/v1/improve/upload", headers, upload());
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ code: "daily_limit" });
+    // Nothing was stored.
+    expect(env.IMPROVE.db.prepare("SELECT name FROM sqlite_master WHERE name = 'improve_jobs'").all()).toHaveLength(0);
   });
 
   it("adds readings to a book waiting for its batch even when the free improvements are used up", async () => {

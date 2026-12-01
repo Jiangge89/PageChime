@@ -43,6 +43,10 @@ IMPROVE_PROBLEM_SHARE = "0.15"
 IMPROVE_MIN_PROBLEMS = "3"
 IMPROVE_LOW_RATING = "3"
 IMPROVE_MONTHLY_CAP = "2"
+# Per phone, whatever the reason: books waiting for a batch at once, and
+# improvements started per day. Past either, the phone keeps the readings.
+IMPROVE_MAX_WAITING = "20"
+IMPROVE_MAX_PER_DAY = "30"
 # Free tier and subscription (src/plans.ts; design doc section 10).
 # PROVISIONAL numbers (section 15, item 1): the doc's suggestions, to be set
 # once the cost dashboard shows real users. Changing them needs a deploy,

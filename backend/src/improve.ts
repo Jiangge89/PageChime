@@ -75,15 +75,21 @@ export interface ImproveConfig {
   lowRating: number;
   /** Rule 3 only: improvements per book per calendar month (UTC). */
   monthlyCap: number;
+  /** Any reason: books one phone may have waiting for a batch at once. */
+  maxWaiting: number;
+  /** Any reason: improvements one phone may start per day (UTC). */
+  maxPerDay: number;
 }
 
-export const DEFAULT_IMPROVE_CONFIG: ImproveConfig = { problemShare: 0.15, minProblems: 3, lowRating: 3, monthlyCap: 2 };
+export const DEFAULT_IMPROVE_CONFIG: ImproveConfig = { problemShare: 0.15, minProblems: 3, lowRating: 3, monthlyCap: 2, maxWaiting: 20, maxPerDay: 30 };
 
 export interface ImproveEnv extends SharingEnv {
   IMPROVE_PROBLEM_SHARE?: string;
   IMPROVE_MIN_PROBLEMS?: string;
   IMPROVE_LOW_RATING?: string;
   IMPROVE_MONTHLY_CAP?: string;
+  IMPROVE_MAX_WAITING?: string;
+  IMPROVE_MAX_PER_DAY?: string;
 }
 
 export function improveConfig(env: ImproveEnv): ImproveConfig {
@@ -97,6 +103,8 @@ export function improveConfig(env: ImproveEnv): ImproveConfig {
     minProblems: number(env.IMPROVE_MIN_PROBLEMS, d.minProblems, (n) => n >= 1),
     lowRating: number(env.IMPROVE_LOW_RATING, d.lowRating, (n) => n >= 0 && n <= 5),
     monthlyCap: number(env.IMPROVE_MONTHLY_CAP, d.monthlyCap, (n) => n >= 0),
+    maxWaiting: number(env.IMPROVE_MAX_WAITING, d.maxWaiting, (n) => Number.isInteger(n) && n >= 1),
+    maxPerDay: number(env.IMPROVE_MAX_PER_DAY, d.maxPerDay, (n) => Number.isInteger(n) && n >= 1),
   };
 }
 
@@ -611,7 +619,27 @@ export async function checkBook(
 
 export type UploadOutcome =
   | { status: "queued"; reason: ImproveReason; job: number }
-  | { status: "kept"; capped: boolean; freeLimit?: ImproveDecision["freeLimit"] };
+  | { status: "kept"; capped: boolean; freeLimit?: ImproveDecision["freeLimit"]; busy?: true };
+
+/**
+ * Whether this phone may start another improvement: a few books waiting at
+ * once and a few a day, whatever the reason or sharing (a phone that sends
+ * far more isn't a family reading). Readings for a book already waiting
+ * are added to it instead and don't count.
+ */
+async function ownerHasRoom(db: ImproveDatabase, owner: string, config: ImproveConfig, now: Date): Promise<boolean> {
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+  const { results } = await db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN j.status IN ('queued', 'submitted') THEN 1 ELSE 0 END), 0) AS waiting,
+              COALESCE(SUM(CASE WHEN j.created_at >= ?2 THEN 1 ELSE 0 END), 0) AS today
+       FROM improve_jobs j JOIN improve_books b ON b.id = j.book WHERE b.owner = ?1`,
+    )
+    .bind(owner, since)
+    .all<{ waiting: number; today: number }>();
+  const row = results[0];
+  return Number(row?.waiting ?? 0) < config.maxWaiting && Number(row?.today ?? 0) < config.maxPerDay;
+}
 
 async function waitingJob(db: ImproveDatabase, book: number): Promise<{ id: number; reason: ImproveReason; upload: string } | null> {
   const { results } = await db
@@ -642,6 +670,8 @@ export async function storeUpload(
   if (!decision.improve || !decision.reason) {
     return decision.freeLimit ? { status: "kept", capped: decision.capped, freeLimit: decision.freeLimit } : { status: "kept", capped: decision.capped };
   }
+  // The phone keeps the readings and sends them again later.
+  if (!waiting && !(await ownerHasRoom(db, owner, config, now))) return { status: "kept", capped: false, busy: true };
 
   const expires = expiresAt(upload.retention, now);
   if (waiting) {
