@@ -681,8 +681,10 @@ export async function storeUpload(
     // A parent's own feedback outranks the automatic checks, and a job
     // with it doesn't count against the monthly cap.
     const reason = waiting.reason === "problems" ? decision.reason : waiting.reason;
+    // The earlier readings keep their own deadline: the whole upload goes
+    // when the first of them is due, never later than promised for any.
     await db
-      .prepare("UPDATE improve_jobs SET upload = ?2, reason = ?3, share = ?4, expires_at = ?5 WHERE id = ?1")
+      .prepare("UPDATE improve_jobs SET upload = ?2, reason = ?3, share = ?4, expires_at = MIN(COALESCE(expires_at, ?5), ?5) WHERE id = ?1")
       .bind(waiting.id, JSON.stringify(merged), reason, upload.share ? 1 : 0, expires)
       .run();
     return { status: "queued", reason: decision.reason, job: waiting.id };

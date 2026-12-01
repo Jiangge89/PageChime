@@ -538,6 +538,19 @@ describe("improvement end to end", () => {
     expect(b).toMatchObject({ status: "queued", job: a.job });
   });
 
+  it("doesn't keep earlier readings longer when more are added to the same upload", async () => {
+    const db = new SqliteDatabase();
+    const config = DEFAULT_IMPROVE_CONFIG;
+    const day0 = new Date("2026-12-01T10:00:00Z");
+    const day6 = new Date("2026-12-07T10:00:00Z");
+    await storeUpload(db, "owner", parseUpload(upload({ retention: "7d" })), config, day0);
+    await storeUpload(db, "owner", parseUpload({ ...upload({ retention: "7d" }), readings: [{ ...upload().readings[0], id: reading(2) }] }), config, day6);
+    const [job] = db.rows("improve_jobs");
+    expect(JSON.parse(job.upload).readings).toHaveLength(2);
+    // Due 7 days after the first reading, not after the second.
+    expect(job.expires_at).toBe(new Date(day0.getTime() + 7 * 86_400_000).toISOString());
+  });
+
   it("adds new readings to a book still waiting for its batch", async () => {
     const db = new SqliteDatabase();
     const config = DEFAULT_IMPROVE_CONFIG;
