@@ -114,6 +114,29 @@ final class SoundLibraryTests: XCTestCase {
         }
     }
 
+    /// A sound list that names one file twice used to crash the second pick.
+    func testASoundListingOneFileTwiceStillPlays() async throws {
+        var doubled = manifest
+        doubled["version"] = 8
+        doubled["sounds"] = [[
+            "id": "wolf_howl", "kind": "oneShot", "name": "wolf", "category": "animal", "description": "a lone wolf howling",
+            "variants": [
+                ["file": "wolf_howl.aaaa.m4a", "duration": 2.0, "bytes": 4],
+                ["file": "wolf_howl.aaaa.m4a", "duration": 2.0, "bytes": 4],
+            ],
+        ]]
+        StubServer.dataRoutes["/v1/library"] = { _ in (200, try! JSONSerialization.data(withJSONObject: doubled), ["ETag": "\"v8\""]) }
+        let library = makeLibrary()
+        await library.refresh()
+        _ = try await library.fetchFile(for: "wolf_howl")
+        for _ in 0..<3 {
+            XCTAssertEqual(library.localFile(for: "wolf_howl")?.lastPathComponent, "wolf_howl.aaaa.m4a")
+        }
+        // Everything is on the phone: fetching again returns it.
+        let again = try await library.fetchFile(for: "wolf_howl")
+        XCTAssertEqual(again.lastPathComponent, "wolf_howl.aaaa.m4a")
+    }
+
     func testConcurrentFetchesShareOneDownload() async throws {
         let library = makeLibrary()
         await library.refresh()

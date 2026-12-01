@@ -232,8 +232,10 @@ final class SoundLibrary: SoundCatalogProviding, CloudSoundSource, SoundPrefetch
         guard !downloaded.isEmpty else { return nil }
 
         let previous = lock.withLock { lastFile[soundID] }
-        let choices = downloaded.count > 1 ? downloaded.filter { $0.file != previous } : downloaded
-        let variant = choices.randomElement()!
+        // Not the one played last, when there's another (a list that names
+        // one file twice could leave none).
+        let others = downloaded.filter { $0.file != previous }
+        guard let variant = (others.isEmpty ? downloaded : others).randomElement() else { return nil }
         lock.withLock { lastFile[soundID] = variant.file }
         touch(fileURL(variant.file))
 
@@ -248,7 +250,10 @@ final class SoundLibrary: SoundCatalogProviding, CloudSoundSource, SoundPrefetch
         guard let sound = sound(soundID), !sound.variants.isEmpty else { throw BackendError.invalidResponse }
         let missing = sound.variants.filter { !fileManager.fileExists(atPath: fileURL($0.file).path) }
         guard let variant = missing.randomElement() else {
-            return localFile(for: soundID)!
+            // All on the phone, unless one was just evicted: then fetch it again.
+            if let local = localFile(for: soundID) { return local }
+            guard let any = sound.variants.randomElement() else { throw BackendError.invalidResponse }
+            return try await download(any.file)
         }
         return try await download(variant.file)
     }
