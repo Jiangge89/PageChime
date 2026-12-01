@@ -661,6 +661,8 @@ export async function storeUpload(
   config: ImproveConfig,
   now = new Date(),
   limits: PrivateLimits | null = null,
+  /** Another upload of the book got in first: this one is added to it. */
+  retried = false,
 ): Promise<UploadOutcome> {
   await ensureSchema(db);
   const book = await upsertBook(db, owner, upload.book, now);
@@ -689,13 +691,16 @@ export async function storeUpload(
       .run();
     return { status: "queued", reason: decision.reason, job: waiting.id };
   }
-  await db
+  // Only if no upload for the book is waiting by now: two at once make one job.
+  const inserted = await db
     .prepare(
       `INSERT INTO improve_jobs (book, reason, status, upload, share, month, created_at, expires_at)
-       VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7)`,
+       SELECT ?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7
+       WHERE NOT EXISTS (SELECT 1 FROM improve_jobs WHERE book = ?1 AND status = 'queued' AND upload IS NOT NULL)`,
     )
     .bind(book.id, decision.reason, JSON.stringify(upload), upload.share ? 1 : 0, monthOf(now), now.toISOString(), expires)
     .run();
+  if (!inserted.meta.changes && !retried) return storeUpload(db, owner, upload, config, now, limits, true);
   const { results: ids } = await db
     .prepare("SELECT MAX(id) AS id FROM improve_jobs WHERE book = ?1")
     .bind(book.id)

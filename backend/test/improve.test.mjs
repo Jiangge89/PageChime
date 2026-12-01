@@ -538,6 +538,19 @@ describe("improvement end to end", () => {
     expect(b).toMatchObject({ status: "queued", job: a.job });
   });
 
+  it("makes one job of two uploads of a book that arrive together", async () => {
+    const db = new SqliteDatabase();
+    const second = { ...upload(), readings: [{ ...upload().readings[0], id: reading(2) }] };
+    const outcomes = await Promise.all([
+      storeUpload(db, "owner", parseUpload(upload()), DEFAULT_IMPROVE_CONFIG),
+      storeUpload(db, "owner", parseUpload(second), DEFAULT_IMPROVE_CONFIG),
+    ]);
+    expect(outcomes.every((o) => o.status === "queued")).toBe(true);
+    const jobs = db.rows("improve_jobs");
+    expect(jobs).toHaveLength(1);
+    expect(JSON.parse(jobs[0].upload).readings).toHaveLength(2);
+  });
+
   it("doesn't keep earlier readings longer when more are added to the same upload", async () => {
     const db = new SqliteDatabase();
     const config = DEFAULT_IMPROVE_CONFIG;

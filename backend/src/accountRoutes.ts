@@ -47,8 +47,8 @@ import {
 import { textEncoder } from "./encoding";
 import { forgetAccountSubscription } from "./plans";
 import { forgetUploads, ownerOf as improveOwnerOf } from "./improve";
-import type { Env, RequestOptions } from "./index";
-import { createSessionToken, verifyChallenge, verifySessionToken, type Session } from "./tokens";
+import { useChallenge, type Env, type RequestOptions } from "./index";
+import { createSessionToken, verifySessionToken, type Session } from "./tokens";
 
 const MAX_AUTH_BODY_BYTES = 16 * 1024;
 /** A book's pages, text and plans, plus its cover thumbnail. */
@@ -197,7 +197,7 @@ export async function handleAccountRequest(
     if (typeof identityToken !== "string" || typeof challenge !== "string") {
       return error(400, "identityToken and challenge are required");
     }
-    if (!(await verifyChallenge(env.TOKEN_SECRET, challenge))) return error(401, "challenge invalid or expired");
+    if (!(await useChallenge(env, challenge))) return error(401, "challenge invalid or expired");
     let appleSub: string;
     try {
       ({ sub: appleSub } = await verifyIdentityToken(identityToken, {

@@ -224,6 +224,9 @@ async function setName(db: AccountDatabase, shelfId: string, accountId: string, 
   }
 }
 
+/** Whether account ?2 is in a family, for a conditional insert. */
+const IN_A_FAMILY = "SELECT 1 FROM shelf_members m JOIN shelves s ON s.id = m.shelf_id WHERE m.account_id = ?2 AND s.kind = 'family'";
+
 /** Creates a family with the account as its owner. */
 export async function createFamily(db: AccountDatabase, accountId: string, name: string | null, now = new Date()): Promise<string> {
   await ensureFamilySchema(db);
@@ -234,10 +237,18 @@ export async function createFamily(db: AccountDatabase, accountId: string, name:
     .prepare("INSERT INTO shelves (id, kind, owner_id, name, created_at) VALUES (?1, 'family', ?2, NULL, ?3)")
     .bind(id, accountId, timestamp)
     .run();
-  await db
-    .prepare("INSERT INTO shelf_members (shelf_id, account_id, role, joined_at) VALUES (?1, ?2, 'owner', ?3)")
+  // Only if not in a family by now: two taps at once make one family.
+  const added = await db
+    .prepare(
+      `INSERT INTO shelf_members (shelf_id, account_id, role, joined_at)
+       SELECT ?1, ?2, 'owner', ?3 WHERE NOT EXISTS (${IN_A_FAMILY})`,
+    )
     .bind(id, accountId, timestamp)
     .run();
+  if (!added.meta.changes) {
+    await db.prepare("DELETE FROM shelves WHERE id = ?1").bind(id).run();
+    throw new FamilyProblem("already_in_family");
+  }
   await setName(db, id, accountId, name);
   return id;
 }
@@ -315,16 +326,25 @@ export async function joinFamily(
   if (current?.id === invite.shelf_id) return current.id;
   if (current) throw new FamilyProblem("already_in_family");
   if ((await members(db, invite.shelf_id)).length >= limit) throw new FamilyProblem("family_full");
-  // Whoever deletes the invite first gets it.
-  const used = await db.prepare("DELETE FROM family_invites WHERE code_hash = ?1").bind(invite.code_hash).run();
-  if (!used.meta.changes) throw new FamilyProblem("invite_invalid");
-  await db
+  // One statement, so people joining at once can't pass the limit, and
+  // this account can't end up in two families.
+  const added = await db
     .prepare(
-      `INSERT INTO shelf_members (shelf_id, account_id, role, joined_at) VALUES (?1, ?2, 'member', ?3)
-       ON CONFLICT (shelf_id, account_id) DO NOTHING`,
+      `INSERT INTO shelf_members (shelf_id, account_id, role, joined_at)
+       SELECT ?1, ?2, 'member', ?3
+       WHERE (SELECT COUNT(*) FROM shelf_members WHERE shelf_id = ?1) < ?4 AND NOT EXISTS (${IN_A_FAMILY})`,
     )
-    .bind(invite.shelf_id, accountId, now.toISOString())
+    .bind(invite.shelf_id, accountId, now.toISOString(), limit)
     .run();
+  if (!added.meta.changes) {
+    throw new FamilyProblem((await familyOf(db, accountId)) ? "already_in_family" : "family_full");
+  }
+  // Whoever deletes the invite first gets it; the other joiner is taken out again.
+  const used = await db.prepare("DELETE FROM family_invites WHERE code_hash = ?1").bind(invite.code_hash).run();
+  if (!used.meta.changes) {
+    await db.prepare("DELETE FROM shelf_members WHERE shelf_id = ?1 AND account_id = ?2").bind(invite.shelf_id, accountId).run();
+    throw new FamilyProblem("invite_invalid");
+  }
   await setName(db, invite.shelf_id, accountId, name);
   return invite.shelf_id;
 }

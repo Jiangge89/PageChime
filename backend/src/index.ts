@@ -116,7 +116,19 @@ export interface RateLimiter {
 /** Subset of a KV namespace we use. */
 export interface KeyStore {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
+/**
+ * A challenge is good for one sign-in, attestation or assertion: a second
+ * use (a replayed request) is refused. Kept until it would have expired.
+ */
+export async function useChallenge(env: Pick<Env, "TOKEN_SECRET" | "DEVICE_KEYS">, challenge: string): Promise<boolean> {
+  if (!(await verifyChallenge(env.TOKEN_SECRET, challenge))) return false;
+  const key = `challenge-used:${challenge.split(".")[2]}`;
+  if (await env.DEVICE_KEYS.get(key)) return false;
+  await env.DEVICE_KEYS.put(key, "1", { expirationTtl: 600 });
+  return true;
 }
 
 export interface Env extends ImproveEnv, PlanEnv {
@@ -368,7 +380,12 @@ export async function handleRequest(request: Request, env: Env, options: Request
       return new Response(body, { headers });
     }
 
-    const file = decodeURIComponent(pathname.slice("/v1/sounds/".length));
+    let file: string;
+    try {
+      file = decodeURIComponent(pathname.slice("/v1/sounds/".length));
+    } catch {
+      return error(404, "not found"); // malformed percent-encoding
+    }
     if (!FILE_PATTERN.test(file)) return error(404, "not found");
     return serveSound(file, env);
   }
@@ -415,7 +432,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (typeof keyId !== "string" || typeof attestation !== "string" || typeof challenge !== "string") {
         return error(400, "keyId, attestation and challenge are required");
       }
-      if (!(await verifyChallenge(env.TOKEN_SECRET, challenge))) return error(401, "challenge invalid or expired");
+      if (!(await useChallenge(env, challenge))) return error(401, "challenge invalid or expired");
       if (await env.DEVICE_KEYS.get(keyStoreKey(keyId))) return error(409, "key already attested");
 
       let attested: AttestedKey;
@@ -442,7 +459,7 @@ export async function handleRequest(request: Request, env: Env, options: Request
       if (typeof keyId !== "string" || typeof assertion !== "string" || typeof challenge !== "string") {
         return error(400, "keyId, assertion and challenge are required");
       }
-      if (!(await verifyChallenge(env.TOKEN_SECRET, challenge))) return error(401, "challenge invalid or expired");
+      if (!(await useChallenge(env, challenge))) return error(401, "challenge invalid or expired");
 
       const stored = await env.DEVICE_KEYS.get(keyStoreKey(keyId));
       // 404 tells the app to generate and attest a new key.

@@ -551,3 +551,38 @@ describe("Plus for the whole family", () => {
     expect(env.USAGE.db.prepare("SELECT COUNT(*) AS n FROM subscription_accounts").get().n).toBe(6);
   });
 });
+
+describe("at the same time", () => {
+  it("makes one family from two taps, and lets only one more in when one place is left", async () => {
+    const env = appEnv({ FAMILY_MAX_MEMBERS: "2" });
+    const mum = await signedIn(env, "mum-phone-0001", "001111.mum.0001");
+    const created = await Promise.all([mum.request("POST", "/v1/family", { name: "Mum" }), mum.request("POST", "/v1/family", { name: "Mum" })]);
+    expect(created.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(env.ACCOUNTS.rows("shelves").filter((s) => s.kind === "family")).toHaveLength(1);
+
+    const dad = await signedIn(env, "dad-phone-0002", "002222.dad.0002");
+    const gran = await signedIn(env, "gran-phone-003", "003333.gran.003");
+    const first = (await mum.request("POST", "/v1/family/invites")).body.code;
+    const second = (await mum.request("POST", "/v1/family/invites")).body.code;
+    const joined = await Promise.all([
+      dad.request("POST", "/v1/family/join", { code: first }),
+      gran.request("POST", "/v1/family/join", { code: second }),
+    ]);
+    expect(joined.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await mum.family()).members).toHaveLength(2);
+  });
+
+  it("uses a challenge once: a replayed sign-in is refused", async () => {
+    const env = appEnv();
+    const phone = await parent(env, "mum-phone-0001", "001111.mum.0001");
+    const { body: c } = await phone.request("POST", "/v1/challenge");
+    const body = { identityToken: await identityToken({ sub: "001111.mum.0001", nonce: await nonceFor(c.challenge) }), challenge: c.challenge };
+    expect((await phone.request("POST", "/v1/auth/apple", body)).status).toBe(200);
+    expect((await phone.request("POST", "/v1/auth/apple", body)).status).toBe(401);
+  });
+
+  it("answers a malformed sound address with 404, not an error", async () => {
+    const phone = await parent(appEnv(), "mum-phone-0001", "001111.mum.0001");
+    expect((await phone.request("GET", "/v1/sounds/%E0")).status).toBe(404);
+  });
+});
