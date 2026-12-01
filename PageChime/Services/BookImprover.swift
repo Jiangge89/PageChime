@@ -29,8 +29,8 @@ struct ImprovementSettings: Codable, Equatable {
 
         func label(_ copy: Copy) -> String {
             switch self {
-            case .sevenDays: return copy("7 days", "7 天")
-            case .thirtyDays: return copy("30 days", "30 天")
+            case .sevenDays: return String(localized: "7 days")
+            case .thirtyDays: return String(localized: "30 days")
             }
         }
 

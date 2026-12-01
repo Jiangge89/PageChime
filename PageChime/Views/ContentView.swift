@@ -324,11 +324,11 @@ struct ContentView: View {
     }
 
     private var freeScansNote: String? {
-        if subscriptions.isSubscribed { return copy("Subscribed: every new book with its pictures", "订阅中：新书不限本数，都带图分析") }
+        if subscriptions.isSubscribed { return String(localized: "Subscribed: every new book with its pictures") }
         guard let left = subscriptions.freeScansLeft else { return nil }
         let total = subscriptions.freeScansPerMonth
-        if left == 0 { return copy("This month's \(total) free books are used up; back on the 1st", "本月 \(total) 本免费额度已用完，下月 1 日恢复") }
-        return copy("\(left) of \(total) free books left this month", "本月免费还能拍 \(left) 本（每月 \(total) 本）")
+        if left == 0 { return String(localized: "This month's \(total) free books are used up; back on the 1st") }
+        return String(localized: "\(left) of \(total) free books left this month")
     }
 
     /// After reading without photos: photograph the cover so next time is better.
@@ -375,10 +375,7 @@ struct ContentView: View {
             // It needed improving, but this month's free improvements that
             // aren't shared are used up: the readings wait on the phone.
             if !subscriptions.isSubscribed, improver.shouldOfferSubscription(after: outcomes) {
-                paywallReason = copy(
-                    "This book needs better sounds, but this month's free improvements are used up (\(subscriptions.freeImprovementsPerBook) per book, \(subscriptions.freeImprovementsPerMonth) in all, without sharing). Your readings are kept and sent next month. Plus improves after every reading that needs it; or turn on sharing in Settings, which has no limit for books with a barcode.",
-                    "这本书需要改进音效，但本月不分享时的免费改进已用完（每本书 \(subscriptions.freeImprovementsPerBook) 次、每月共 \(subscriptions.freeImprovementsPerMonth) 次）。这次的朗读记录会留在手机上，下个月再送去改进。订阅后每次需要都会改进；或者在设置里打开分享，有条码的书分享时不限次数。"
-                )
+                paywallReason = String(localized: "This book needs better sounds, but this month's free improvements are used up (\(subscriptions.freeImprovementsPerBook) per book, \(subscriptions.freeImprovementsPerMonth) in all, without sharing). Your readings are kept and sent next month. Plus improves after every reading that needs it; or turn on sharing in Settings, which has no limit for books with a barcode.")
                 showPaywall = true
             }
         }

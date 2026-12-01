@@ -336,11 +336,10 @@ struct ReadingView: View {
             }
             return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow."))
         case .freeLimit(let perDay):
-            let count = perDay.map { " (\($0) a day)" } ?? ""
-            let countZh = perDay.map { "（每天 \($0) 遍）" } ?? ""
-            return ("hourglass", copy(
-                "Today's free live analysis without a book is used up\(count). Keyword sounds still play. Photograph just the cover next time for much better sounds; a subscription has no limit.",
-                "今天不拍书直接读的免费实时分析用完了\(countZh)，现在只按关键词响。下次拍一下封面，效果会好很多；订阅不限次数。"))
+            if let perDay {
+                return ("hourglass", String(localized: "Today's free live analysis without a book is used up (\(perDay) a day). Keyword sounds still play. Photograph just the cover next time for much better sounds; a subscription has no limit."))
+            }
+            return ("hourglass", String(localized: "Today's free live analysis without a book is used up. Keyword sounds still play. Photograph just the cover next time for much better sounds; a subscription has no limit."))
         case .listeningAgain:
             return ("arrow.clockwise", String(localized: "Recognition got stuck, restarting it. Just keep reading."))
         case .noSoundYet(let phrase):

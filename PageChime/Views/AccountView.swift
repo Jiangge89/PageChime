@@ -14,12 +14,12 @@ struct AccountSection: View {
             Section {
                 if account.isSignedIn {
                     HStack {
-                        Label(copy("Signed in with Apple", "已通过 Apple 登录"), systemImage: "apple.logo")
+                        Label(String(localized: "Signed in with Apple"), systemImage: "apple.logo")
                         Spacer()
                     }
                     .accessibilityIdentifier("accountSignedIn")
                     HStack {
-                        Text(account.family != nil ? copy("Family bookshelf", "家庭书架") : copy("Bookshelf", "书架"))
+                        Text(account.family != nil ? String(localized: "Family bookshelf") : String(localized: "Bookshelf"))
                         Spacer()
                         Text(syncText).foregroundStyle(.secondary)
                             .accessibilityIdentifier("accountSyncState")
@@ -27,20 +27,17 @@ struct AccountSection: View {
                     FamilyRow(copy: copy, account: account)
                     // Presentations hang off the rows: on a Form section they
                     // would be spread over every row.
-                    Button(copy("Sign out", "退出登录")) { confirmingSignOut = true }
+                    Button(String(localized: "Sign out")) { confirmingSignOut = true }
                         .accessibilityIdentifier("signOut")
-                        .confirmationDialog(copy("Sign out?", "退出登录？"), isPresented: $confirmingSignOut, titleVisibility: .visible) {
-                            Button(copy("Sign out", "退出登录")) {
+                        .confirmationDialog(String(localized: "Sign out?"), isPresented: $confirmingSignOut, titleVisibility: .visible) {
+                            Button(String(localized: "Sign out")) {
                                 Task { await account.signOut() }
                             }
                             .accessibilityIdentifier("confirmSignOut")
                         } message: {
-                            Text(copy(
-                                "The books on this phone stay here and stop syncing. Your books on the server stay too; sign in again to get them back.",
-                                "这台手机上的书会留在手机上，不再同步。服务器上的书也会保留，再次登录就能找回。"
-                            ))
+                            Text(String(localized: "The books on this phone stay here and stop syncing. Your books on the server stay too; sign in again to get them back."))
                         }
-                    Button(copy("Delete account", "删除账号"), role: .destructive) { showDelete = true }
+                    Button(String(localized: "Delete account"), role: .destructive) { showDelete = true }
                         .accessibilityIdentifier("deleteAccount")
                         .sheet(isPresented: $showDelete) {
                             DeleteAccountView(copy: copy, account: account)
@@ -49,29 +46,20 @@ struct AccountSection: View {
                     NavigationLink {
                         SignInView(copy: copy)
                     } label: {
-                        Label(copy("Sign in with Apple", "通过 Apple 登录"), systemImage: "apple.logo")
+                        Label(String(localized: "Sign in with Apple"), systemImage: "apple.logo")
                             .foregroundStyle(Theme.text)
                     }
                     .accessibilityIdentifier("openSignIn")
                     FamilyRow(copy: copy, account: account)
                 }
             } header: {
-                Text(copy("Account", "账号"))
+                Text(String(localized: "Account"))
             } footer: {
                 Text(account.family != nil
-                    ? copy(
-                        "Your family shares this bookshelf: books anyone adds appear on everyone's phones.",
-                        "你和家人共用这个书架：谁加的书，大家的手机上都有。"
-                    )
+                    ? String(localized: "Your family shares this bookshelf: books anyone adds appear on everyone's phones.")
                     : account.isSignedIn
-                    ? copy(
-                        "Your books are kept on the PageChime server and appear on every iPhone and iPad signed in with this Apple ID.",
-                        "你的书存在 PageChime 服务器上，用这个 Apple ID 登录的 iPhone 和 iPad 都能看到。"
-                    )
-                    : copy(
-                        "Optional. Sign in to keep your bookshelf when you change phones. Everything works without it.",
-                        "可选。登录后换手机书架也不会丢。不登录也能用全部功能。"
-                    ))
+                    ? String(localized: "Your books are kept on the PageChime server and appear on every iPhone and iPad signed in with this Apple ID.")
+                    : String(localized: "Optional. Sign in to keep your bookshelf when you change phones. Everything works without it."))
             }
             .listRowBackground(Theme.surface)
         }
@@ -79,10 +67,10 @@ struct AccountSection: View {
 
     private var syncText: String {
         switch account.syncState {
-        case .idle: return copy("Synced", "已同步")
-        case .syncing: return copy("Syncing…", "正在同步…")
-        case .synced: return copy("Synced", "已同步")
-        case .failed: return copy("Will sync when online", "联网后会自动同步")
+        case .idle: return String(localized: "Synced")
+        case .syncing: return String(localized: "Syncing…")
+        case .synced: return String(localized: "Synced")
+        case .failed: return String(localized: "Will sync when online")
         }
     }
 }
@@ -99,38 +87,23 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(copy("Keep your bookshelf", "把书架存起来"))
+                Text(String(localized: "Keep your bookshelf"))
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("signInTitle")
 
                 VStack(alignment: .leading, spacing: 14) {
-                    benefit("iphone.and.arrow.forward", copy(
-                        "Change phones or reinstall without losing a book.",
-                        "换手机、重装 App，书都不会丢。"
-                    ))
-                    benefit("ipad.and.iphone", copy(
-                        "Every iPhone and iPad signed in with your Apple ID shares the same bookshelf.",
-                        "用同一个 Apple ID 登录的 iPhone、iPad 共用一个书架。"
-                    ))
-                    benefit("person.2", copy(
-                        "Create a family and share one bookshelf with the people you read with.",
-                        "可以建一个家庭，和一起读书的家人共用一个书架。"
-                    ))
-                    benefit("hand.raised", copy(
-                        "We don't ask for your email. Sharing your name is up to you; only your family sees it.",
-                        "不需要你的邮箱。名字给不给由你决定，只有家人能看到。"
-                    ))
+                    benefit("iphone.and.arrow.forward", String(localized: "Change phones or reinstall without losing a book."))
+                    benefit("ipad.and.iphone", String(localized: "Every iPhone and iPad signed in with your Apple ID shares the same bookshelf."))
+                    benefit("person.2", String(localized: "Create a family and share one bookshelf with the people you read with."))
+                    benefit("hand.raised", String(localized: "We don't ask for your email. Sharing your name is up to you; only your family sees it."))
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(copy("What's kept on the server", "服务器上会存什么"))
+                    Text(String(localized: "What's kept on the server"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
-                    Text(copy(
-                        "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you, and your family if you make one, can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone, unless you turn on \u{201C}Improve books after reading\u{201D}; then they're deleted from the server once the book is improved.",
-                        "书架上的每本书：书名、ISBN、每页的文字、音效方案、封面小图和你标的「不对」。只有你（建了家庭的话还有家人）能看到，删除这本书或删除账号时一起删掉。读书时听到的文字只留在这台手机上；开启「读后改进」时会上传，改进完立即从服务器删除。"
-                    ))
+                    Text(String(localized: "Each book on your shelf: its title, ISBN, the words of each page, its sound plan, a small cover picture and the sounds you marked wrong. Only you, and your family if you make one, can see them, and they're deleted with the book or the account. The words heard while reading stay on this phone, unless you turn on \u{201C}Improve books after reading\u{201D}; then they're deleted from the server once the book is improved."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
@@ -152,7 +125,7 @@ struct SignInView: View {
                 if working {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text(copy("Signing in…", "正在登录…")).foregroundStyle(.secondary)
+                        Text(String(localized: "Signing in…")).foregroundStyle(.secondary)
                     }
                 }
                 if let failure {
@@ -162,17 +135,14 @@ struct SignInView: View {
                         .accessibilityIdentifier("signInError")
                 }
 
-                Text(copy(
-                    "You don't have to sign in: PageChime works fully without an account, with your books kept on this phone only.",
-                    "不登录也能用全部核心功能，书只存在这台手机上。"
-                ))
+                Text(String(localized: "You don't have to sign in: PageChime works fully without an account, with your books kept on this phone only."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
             .padding(20)
         }
         .background(Theme.night)
-        .navigationTitle(copy("Sign in with Apple", "通过 Apple 登录"))
+        .navigationTitle(String(localized: "Sign in with Apple"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await refreshChallenge() }
         .onChange(of: account.isSignedIn) { _, signedIn in
@@ -197,7 +167,7 @@ struct SignInView: View {
                     challenge = (value, Date())
                     failure = nil
                 } else if challenge == nil {
-                    failure = copy("Can't reach PageChime. Check the internet connection.", "连不上 PageChime，请检查网络。")
+                    failure = String(localized: "Can't reach PageChime. Check the internet connection.")
                 }
             }
             // Fetches only when missing or old, so checking often is cheap.
@@ -209,7 +179,7 @@ struct SignInView: View {
         switch result {
         case .failure(let error):
             if (error as? ASAuthorizationError)?.code == .canceled { return }
-            failure = copy("Sign in didn't work. Please try again.", "登录没有成功，请再试一次。")
+            failure = String(localized: "Sign in didn't work. Please try again.")
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential, let challenge else { return }
             // Each challenge is used once.
@@ -220,7 +190,7 @@ struct SignInView: View {
                 do {
                     try await account.signIn(with: credential, challenge: challenge.value)
                 } catch {
-                    failure = copy("Sign in didn't work. Please try again.", "登录没有成功，请再试一次。")
+                    failure = String(localized: "Sign in didn't work. Please try again.")
                 }
                 // The challenge loop in `.task` fetches a new one.
                 working = false
@@ -241,37 +211,32 @@ struct DeleteAccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(copy("Delete your account?", "删除账号？"))
+                    Text(String(localized: "Delete your account?"))
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Theme.text)
                         .accessibilityIdentifier("deleteAccountTitle")
 
-                    group(copy("Deleted from the server", "会从服务器上删除"), [
-                        copy("Every book on your cloud shelf: the words of its pages, its sound plan, its cover picture and what you marked wrong",
-                             "云端书架上的每本书：每页的文字、音效方案、封面小图和你标的「不对」"),
-                        copy("The account, the phones and iPads signed in to it, and PageChime's access to your Apple ID",
-                             "账号本身、登录过的手机和 iPad，以及 PageChime 使用你 Apple ID 的授权"),
+                    group(String(localized: "Deleted from the server"), [
+                        String(localized: "Every book on your cloud shelf: the words of its pages, its sound plan, its cover picture and what you marked wrong"),
+                        String(localized: "The account, the phones and iPads signed in to it, and PageChime's access to your Apple ID"),
                     ], icon: "trash", tint: .red)
 
-                    group(copy("Stays", "会保留"), [
-                        copy("The books on this phone stay here, as if you'd never signed in.",
-                             "这台手机上的书会留在手机上，和没登录时一样。"),
-                        copy("Sound plans shared by ISBN stay: they hold only which sounds go where and unreadable hashes, never the text or photos, can't be traced to you, and other families reading the same book rely on them.",
-                             "按 ISBN 分享出去的音效方案会保留：里面只有哪里配什么音效和不可读的哈希，没有文字和照片，也看不出是谁分享的；其他家庭读同一本书时要用到。"),
+                    group(String(localized: "Stays"), [
+                        String(localized: "The books on this phone stay here, as if you'd never signed in."),
+                        String(localized: "Sound plans shared by ISBN stay: they hold only which sounds go where and unreadable hashes, never the text or photos, can't be traced to you, and other families reading the same book rely on them."),
                     ], icon: "checkmark.circle", tint: Theme.gold)
 
                     if let family = account.family {
-                        group(copy("Your family", "你的家庭"), [familyDeletionNote(family, copy: copy)], icon: "person.2", tint: Theme.gold)
+                        group(String(localized: "Your family"), [familyDeletionNote(family, copy: copy)], icon: "person.2", tint: Theme.gold)
                             .accessibilityIdentifier("deleteAccountFamily")
                     }
 
-                    Text(copy("This can't be undone.", "删除后不能恢复。"))
+                    Text(String(localized: "This can't be undone."))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
 
                     if failed {
-                        Text(copy("Couldn't delete the account. Check the internet connection and try again.",
-                                  "没能删除账号，请检查网络后再试。"))
+                        Text(String(localized: "Couldn't delete the account. Check the internet connection and try again."))
                             .font(.footnote)
                             .foregroundStyle(.orange)
                             .accessibilityIdentifier("deleteAccountError")
@@ -282,7 +247,7 @@ struct DeleteAccountView: View {
                     } label: {
                         HStack {
                             if working { ProgressView().tint(.white) }
-                            Text(copy("Delete account", "删除账号")).fontWeight(.semibold)
+                            Text(String(localized: "Delete account")).fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -297,7 +262,7 @@ struct DeleteAccountView: View {
             .background(Theme.night)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(copy("Cancel", "取消")) { dismiss() }
+                    Button(String(localized: "Cancel")) { dismiss() }
                         .disabled(working)
                 }
             }

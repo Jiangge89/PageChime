@@ -254,7 +254,7 @@ struct HomeView: View {
         let pages = String(localized: "\(book.pages.count) pages")
         // Improved from readings (BookImprover).
         if let version = book.planVersion, version > 1 {
-            return (pages + " · " + copy("v\(version)", "第 \(version) 版"), true)
+            return (pages + " · " + String(localized: "v\(version)"), true)
         }
         return (pages, false)
     }

@@ -51,21 +51,18 @@ struct PaywallView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("paywallReason")
             }
-            Text(copy("PageChime Plus", "PageChime 订阅"))
+            Text(String(localized: "PageChime Plus"))
                 .font(Theme.serif(28, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
             Text(store.isEligibleForTrial
-                ? copy("Try everything free for 7 days. Cancel any time in the App Store.", "先免费试用 7 天，所有功能都能用。随时可以在 App Store 里取消。")
-                : copy("Every book, every reading, at its best.", "每本书、每次读，都是最好的效果。"))
+                ? String(localized: "Try everything free for 7 days. Cancel any time in the App Store.")
+                : String(localized: "Every book, every reading, at its best."))
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             PlanComparison(copy: copy, store: store)
-            Text(copy(
-                "Reading is never limited on the free plan; the limits are only on the AI work that costs money.",
-                "免费版读书不限本数，只限制真正花钱的 AI 分析。"
-            ))
+            Text(String(localized: "Reading is never limited on the free plan; the limits are only on the AI work that costs money."))
             .font(.system(size: 12))
             .foregroundStyle(Theme.faint)
             .fixedSize(horizontal: false, vertical: true)
@@ -86,17 +83,16 @@ struct PlanComparison: View {
         let perBook = store.freeImprovementsPerBook
         let perMonth = store.freeImprovementsPerMonth
         return [
-            (copy("Books and bookshelf", "读多少本、书架"), copy("Unlimited", "不限"), copy("Unlimited", "不限")),
-            (copy("Books another family shared", "有人分享过的书"), copy("Full sounds", "完整体验"), copy("Full sounds", "完整体验")),
-            (copy("New books, with their pictures", "新书整本带图分析"),
-             copy("\(scans) a month, then words only", "每月 \(scans) 本，之后只分析文字"), copy("Unlimited", "不限")),
-            (copy("Reading without photos", "不拍书直接读"),
-             copy("Live analysis for \(readings) readings a day, then keywords", "每天前 \(readings) 遍有实时分析，之后只按关键词"), copy("Unlimited", "不限")),
-            (copy("Better after each reading", "读后改进"),
-             copy("Unlimited when shared; otherwise \(perBook) per book and \(perMonth) in all a month",
-                  "分享给其他家庭时不限；不分享每本书每月 \(perBook) 次、每月共 \(perMonth) 次"),
-             copy("Unlimited, shared or not", "不限，分不分享都行")),
-            (copy("Family", "家庭"), copy("Join one", "可以加入别人的家庭"), copy("Create one: up to 6 people, all with Plus", "可以创建，最多 6 人，人人都有订阅")),
+            (String(localized: "Books and bookshelf"), String(localized: "Unlimited"), String(localized: "Unlimited")),
+            (String(localized: "Books another family shared"), String(localized: "Full sounds"), String(localized: "Full sounds")),
+            (String(localized: "New books, with their pictures"),
+             String(localized: "\(scans) a month, then words only"), String(localized: "Unlimited")),
+            (String(localized: "Reading without photos"),
+             String(localized: "Live analysis for \(readings) readings a day, then keywords"), String(localized: "Unlimited")),
+            (String(localized: "Better after each reading"),
+             String(localized: "Unlimited when shared; otherwise \(perBook) per book and \(perMonth) in all a month"),
+             String(localized: "Unlimited, shared or not")),
+            (String(localized: "Family"), String(localized: "Join one"), String(localized: "Create one: up to 6 people, all with Plus")),
         ]
     }
 
@@ -104,8 +100,8 @@ struct PlanComparison: View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
             GridRow {
                 Text("")
-                Text(copy("Free", "免费")).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.muted)
-                Text(copy("Plus", "订阅")).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.gold)
+                Text(String(localized: "Free")).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.muted)
+                Text(String(localized: "Plus")).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.gold)
             }
             ForEach(rows.indices, id: \.self) { index in
                 let row = rows[index]
@@ -145,47 +141,42 @@ struct FreeScansUsedUpView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
-                    Text(copy("This month's \(scansPerMonth) free books are used up", "本月 \(scansPerMonth) 本免费整本分析用完了"))
+                    Text(String(localized: "This month's \(scansPerMonth) free books are used up"))
                         .font(Theme.serif(24, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    CircleIconButton(systemName: "xmark", label: copy("Close", "关闭")) { dismiss() }
+                    CircleIconButton(systemName: "xmark", label: String(localized: "Close")) { dismiss() }
                 }
-                Text(copy(
-                    "You can still add this book and read it with sounds. Pick a way, or start the free trial. Back to \(scansPerMonth) on the 1st of next month.",
-                    "这本书照样能加、能带音效读。选一种方式，或者开始免费试用。下个月 1 日恢复 \(scansPerMonth) 本。"
-                ))
+                Text(String(localized: "You can still add this book and read it with sounds. Pick a way, or start the free trial. Back to \(scansPerMonth) on the 1st of next month."))
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 4)
 
                 option(.barcodeFirst, symbol: "barcode.viewfinder",
-                       title: copy("Photograph the barcode first", "先拍封底条码"),
-                       detail: copy(
-                        "Then every page. If another family shared this book it doesn't count and is as good as ever; if not, the pages are analyzed from their words.",
-                        "再拍每一页。有人分享过这本书：不占额度，效果和拍整本一样；没人分享过：只分析每页的文字。"),
+                       title: String(localized: "Photograph the barcode first"),
+                       detail: String(localized: "Then every page. If another family shared this book it doesn't count and is as good as ever; if not, the pages are analyzed from their words."),
                        identifier: "usedUpBarcode")
                 option(.coverOnly, symbol: "rectangle.portrait",
-                       title: copy("Just the cover", "只拍封面"),
-                       detail: copy("A few seconds; sounds guessed from the cover.", "几秒钟，按封面推测音效。"),
+                       title: String(localized: "Just the cover"),
+                       detail: String(localized: "A few seconds; sounds guessed from the cover."),
                        identifier: "usedUpCover")
                 option(.wordsOnly, symbol: "doc.plaintext",
-                       title: copy("Every page, words only", "拍整本，只分析文字"),
-                       detail: copy("A sound for every line it reads; sounds only drawn in the pictures are missed.", "每句字都有音效；只画在图里的声音会漏掉。"),
+                       title: String(localized: "Every page, words only"),
+                       detail: String(localized: "A sound for every line it reads; sounds only drawn in the pictures are missed."),
                        identifier: "usedUpWordsOnly")
 
                 Button {
                     choose(.subscribe)
                 } label: {
-                    Text(trialAvailable ? copy("Start the 7-day free trial", "免费试用 7 天") : copy("Subscribe", "订阅"))
+                    Text(trialAvailable ? String(localized: "Start the 7-day free trial") : String(localized: "Subscribe"))
                 }
                 .buttonStyle(GoldButtonStyle(height: 54))
                 .padding(.top, 8)
                 .accessibilityIdentifier("usedUpTrial")
-                Text(copy("Subscribed, every new book is analyzed with its pictures.", "订阅后，所有新书都带图分析。"))
+                Text(String(localized: "Subscribed, every new book is analyzed with its pictures."))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity)

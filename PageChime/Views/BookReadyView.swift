@@ -143,23 +143,22 @@ struct BookReadyView: View {
         guard let book = improvement else { return nil }
         let version = book.planVersion ?? 1
         if book.awaitingImprovement == true {
-            return copy("Being improved from your last readings: ready next time you open it.", "正在根据最近的朗读改进，下次打开就能用")
+            return String(localized: "Being improved from your last readings: ready next time you open it.")
         }
         guard version > 1 else { return nil }
         if let c = book.improvementChanges, c.added + c.removed > 0 {
-            return copy("Version \(version): improved from your readings, \(c.added) sounds added, \(c.removed) taken out",
-                        "第 \(version) 版：根据朗读改进，新增 \(c.added) 个音效，去掉 \(c.removed) 个")
+            return String(localized: "Version \(version): improved from your readings, \(c.added) sounds added, \(c.removed) taken out")
         }
-        return copy("Version \(version): improved from your readings", "第 \(version) 版：根据朗读改进")
+        return String(localized: "Version \(version): improved from your readings")
     }
 
     /// Thanks to the families who improved the shared plan (anonymous).
     private var creditsLine: String? {
         guard let shared = improvement?.sharedImprovements, shared.families > 0 else { return nil }
         let n = shared.families
-        let thanks = copy("\(n) \(n == 1 ? "family" : "families") helped make this book better", "\(n) 个家庭帮这本书变得更好")
+        let thanks = String(localized: "\(n) \(n == 1 ? "family" : "families") helped make this book better")
         guard shared.version > 1 else { return thanks }
-        return copy("Shared plan v\(shared.version): ", "共享方案第 \(shared.version) 版：") + thanks
+        return String(localized: "Shared plan v\(shared.version): ") + thanks
     }
 
     /// Whether this family's own improvements were shared.
@@ -167,15 +166,13 @@ struct BookReadyView: View {
         guard let book = improvement, book.isbn != nil else { return nil }
         let shared = book.sharedImprovements
         if let accepted = shared?.accepted, accepted > 0 {
-            return copy("Your improvements were shared with other families (\(accepted) \(accepted == 1 ? "change" : "changes")). Thank you!",
-                        "你的改进已分享给其他家庭（采用了 \(accepted) 处），谢谢！")
+            return String(localized: "Your improvements were shared with other families (\(accepted) \(accepted == 1 ? "change" : "changes")). Thank you!")
         }
         if sharingImprovements, let pending = shared?.pending, pending > 0 {
-            return copy("Your improvement goes into the shared plan once another family makes the same change.",
-                        "你的改进已提交分享：另一个家庭也这么改时，就会用进共享方案")
+            return String(localized: "Your improvement goes into the shared plan once another family makes the same change.")
         }
         if !sharingImprovements, (book.planVersion ?? 1) > 1 {
-            return copy("Sharing is off: this book's improvements stay yours.", "分享已关闭：这本书的改进只给你自己用")
+            return String(localized: "Sharing is off: this book's improvements stay yours.")
         }
         return nil
     }

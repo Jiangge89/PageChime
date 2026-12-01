@@ -59,8 +59,7 @@ struct RecapView: View {
                         improvePrompt(onAskImprovement)
                     } else if improvementOn {
                         Label(
-                            copy("Improving this book is on: if tonight's reading needs it, it's sent when you leave.",
-                                 "读后改进已开启：如果这次需要改进，离开这一页时会自动上传。"),
+                            String(localized: "Improving this book is on: if tonight's reading needs it, it's sent when you leave."),
                             systemImage: "sparkles"
                         )
                         .font(.system(size: 13))
@@ -190,17 +189,14 @@ struct RecapView: View {
     /// "Make this book better next time", until the family answers.
     private func improvePrompt(_ action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(copy("Make this book better next time", "让这本书下次更好"))
+            Text(String(localized: "Make this book better next time"))
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text(copy(
-                "When a reading goes wrong, PageChime can send it to be analyzed and fix the book's sounds for next time.",
-                "读得不顺的时候，PageChime 可以把这次的记录送去分析，下次读时音效更准。"
-            ))
+            Text(String(localized: "When a reading goes wrong, PageChime can send it to be analyzed and fix the book's sounds for next time."))
             .font(.system(size: 14))
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
-            Button(copy("See what it does", "看看会做什么"), action: action)
+            Button(String(localized: "See what it does"), action: action)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.gold)
                 .frame(maxWidth: .infinity, minHeight: 46)

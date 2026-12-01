@@ -72,14 +72,8 @@ final class SpeechRecognizerService: SpeechRecognizing {
         speechRecognizer = findAvailableRecognizer(for: language)
 
         guard let speechRecognizer, speechRecognizer.isAvailable else {
-            let supported = SFSpeechRecognizer.supportedLocales()
-                .map(\.identifier)
-                .filter { language.speechLocales.contains($0.replacingOccurrences(of: "_", with: "-")) }
-                .joined(separator: ", ")
-            let hint = supported.isEmpty
-                ? "Try adding \(language.displayName) in Settings → General → Keyboard → Keyboards."
-                : "Available: \(supported)"
-            updateState(.error("Speech recognizer unavailable for \(language.displayName). \(hint)"))
+            note("no recognizer for \(language.speechLocales.joined(separator: ", ")) is available")
+            updateState(.error(String(localized: "Speech recognition isn't available for \(language.displayName) on this phone. Try adding it in Settings → General → Keyboard → Keyboards.")))
             throw SpeechError.recognizerUnavailable
         }
 
@@ -209,7 +203,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
             consecutiveRestarts += 1
             if consecutiveRestarts > 5 {
                 note("no words for a long time, giving up")
-                updateState(.error("Speech recognition not responding. Please stop and restart."))
+                updateState(.error(String(localized: "Speech recognition stopped responding.")))
                 return
             }
             restartIfNeeded()
@@ -369,7 +363,7 @@ final class SpeechRecognizerService: SpeechRecognizing {
             } catch {
                 self.isRestarting = false
                 self.note("couldn't restart: \(error.localizedDescription)")
-                self.updateState(.error("Failed to restart recognition: \(error.localizedDescription)"))
+                self.updateState(.error(String(localized: "Couldn't restart speech recognition.")))
             }
         }
     }

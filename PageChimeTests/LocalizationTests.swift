@@ -53,6 +53,38 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(try bundle("de").localizedString(forKey: "Dog bark", value: nil, table: nil), "Hundebellen")
     }
 
+    private func keys(_ localization: String) throws -> Set<String> {
+        let lproj = try bundle(localization)
+        var keys = Set<String>()
+        for (name, type) in [("Localizable", "strings"), ("Localizable", "stringsdict")] {
+            if let path = lproj.path(forResource: name, ofType: type), let table = NSDictionary(contentsOfFile: path) {
+                keys.formUnion(table.allKeys.compactMap { $0 as? String })
+            }
+        }
+        return keys
+    }
+
+    /// Every language has every string the Chinese has: none shows English
+    /// (accounts, families, subscription and improvement used to).
+    func testEveryLanguageHasEveryString() throws {
+        let reference = try keys("zh-Hans")
+        XCTAssertGreaterThan(reference.count, 400)
+        for localization in ["zh-Hant", "es", "fr", "de", "ja", "ko", "pt"] {
+            let missing = reference.subtracting(try keys(localization))
+            XCTAssertTrue(missing.isEmpty, "\(localization) is missing \(missing.sorted().prefix(10))")
+        }
+        let samples = [
+            ("de", "Delete your account?", "Dein Konto löschen?"),
+            ("ja", "Create a family", "家族を作成"),
+            ("es", "Improve books after reading", "Mejorar los libros tras leer"),
+            ("ko", "Manage subscription", "구독 관리"),
+            ("fr", "Speech recognition stopped responding.", "La reconnaissance vocale ne répond plus."),
+        ]
+        for (localization, key, expected) in samples {
+            XCTAssertEqual(try bundle(localization).localizedString(forKey: key, value: nil, table: nil), expected, localization)
+        }
+    }
+
     func testCopyNotYetInTheCatalogFollowsTheAppLanguage() {
         XCTAssertEqual(Copy.language(for: "en"), .english)
         // Languages with the whole UI in the catalog fall back to English for the rest.
