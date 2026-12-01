@@ -3,6 +3,34 @@ import SwiftUI
 
 /// Language, volume and the developer log, out of the way of reading.
 struct SettingsView: View {
+    /// What leaves the phone while reading. Words heard on a page that
+    /// wasn't photographed go to live analysis (not kept): say so.
+    static func privacyFooter(improving: Bool) -> String {
+        let copy = Copy()
+        let kept = copy(
+            "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone for up to 30 days.",
+            "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方保存在这台手机上，最多 30 天。"
+        )
+        let live = copy(
+            "On a page that wasn't photographed (reading without a book, or a book with only its cover), the words heard are sent for analysis as you read and aren't kept.",
+            "没拍过的页（不拍书直接读，或只拍了封面的书），听到的文字会边读边发去分析，分析完不保存。"
+        )
+        let upload = improving
+            ? copy(
+                "With \u{201C}Improve books after reading\u{201D} on, a book's readings are uploaded when they need it (see above).",
+                "开启了「读后改进」时，需要改进的书的朗读记录会上传（见上方）。"
+            )
+            : copy(
+                "Reading records aren't uploaded.",
+                "朗读记录不会上传。"
+            )
+        let photos = copy(
+            "Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
+            "书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
+        )
+        return [kept, live, upload, photos].joined(separator: copy(" ", ""))
+    }
+
     @ObservedObject var viewModel: ReadingSessionViewModel
     /// Opens the first-launch guide again.
     var onShowGuide: () -> Void = {}
@@ -115,14 +143,7 @@ struct SettingsView: View {
                 } header: {
                     Text(String(localized: "Privacy"))
                 } footer: {
-                    Text(copy(
-                        improver.settings.enabled
-                            ? "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone for up to 30 days; with \u{201C}Improve books after reading\u{201D} on, a book's readings are uploaded when they need it (see above). Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}."
-                            : "Your voice is never recorded. The words heard while reading, which sounds played and what you marked wrong are kept on this phone only, for up to 30 days, to make each book better here; they aren't uploaded. Page photos are read on this phone; a small copy is sent for analysis and not kept, unless you turn off \u{201C}Use the pictures too\u{201D}.",
-                        improver.settings.enabled
-                            ? "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方保存在这台手机上，最多 30 天；开启了「读后改进」时，需要改进的书的朗读记录会上传（见上方）。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
-                            : "你的声音不会被录下。读书时听到的文字、响了哪些音效、你说不对的地方，只保存在这台手机上，最多 30 天，用来让这本书在这台手机上越读越好，不会上传。书页照片在手机上识别文字；缩小版会发去分析但不保存，可在上方关掉「也分析图画」。"
-                    ))
+                    Text(Self.privacyFooter(improving: improver.settings.enabled))
                 }
                 .listRowBackground(Theme.surface)
                 .confirmationDialog(String(localized: "Delete all reading records?"), isPresented: $confirmingDelete, titleVisibility: .visible) {

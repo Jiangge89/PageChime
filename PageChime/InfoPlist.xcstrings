@@ -116,49 +116,49 @@
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "PageChime nutzt die Spracherkennung, um deinem Lesen zu folgen und die Geräusche der Geschichte abzuspielen. Die gehörten Wörter bleiben als Leseprotokoll auf diesem Telefon, das du in den Einstellungen löschen kannst. Nur wenn du es einschaltest, wird ein Leseprotokoll gesendet, um das Buch zu verbessern, und danach auf unserem Server gelöscht."
+            "value" : "PageChime nutzt die Spracherkennung, um deinem Lesen zu folgen und die Geräusche der Geschichte abzuspielen. Bei Seiten, die nicht fotografiert wurden, werden die gehörten Wörter beim Lesen zur Analyse gesendet und nicht gespeichert. Ein Protokoll jeder Lesung bleibt auf diesem Telefon; du kannst es in den Einstellungen löschen. Nur wenn du es einschaltest, wird ein Leseprotokoll gesendet, um das Buch zu verbessern, und danach auf unserem Server gelöscht."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "PageChime usa el reconocimiento de voz para seguir tu lectura y reproducir los sonidos del cuento. Las palabras que oye se guardan en este teléfono como registro de la lectura, que puedes borrar en Ajustes. Solo si lo activas, se envía un registro para mejorar el libro y se borra de nuestro servidor en cuanto está mejorado."
+            "value" : "PageChime usa el reconocimiento de voz para seguir tu lectura y reproducir los sonidos del cuento. En las páginas que no has fotografiado, las palabras que oye se envían para analizarlas mientras lees y no se guardan. Un registro de cada lectura se queda en este teléfono y puedes borrarlo en Ajustes. Solo si lo activas, se envía un registro para mejorar el libro y se borra de nuestro servidor en cuanto está mejorado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "PageChime utilise la reconnaissance vocale pour suivre votre lecture et jouer les sons de l’histoire. Les mots entendus restent sur ce téléphone comme historique de lecture, que vous pouvez supprimer dans Réglages. Seulement si vous l’activez, un historique est envoyé pour améliorer le livre, puis supprimé de notre serveur dès que c’est fait."
+            "value" : "PageChime utilise la reconnaissance vocale pour suivre votre lecture et jouer les sons de l’histoire. Pour les pages non photographiées, les mots entendus sont envoyés pour analyse pendant la lecture et ne sont pas conservés. Un historique de chaque lecture reste sur ce téléphone ; vous pouvez le supprimer dans Réglages. Seulement si vous l’activez, un historique est envoyé pour améliorer le livre, puis supprimé de notre serveur dès que c’est fait."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "PageChime は音声認識で読み聞かせについていき、物語の効果音を鳴らします。聞き取った言葉はこの端末に読み聞かせの記録として保存され、設定で削除できます。オンにした場合だけ、本をよくするために記録を送り、改善が終わるとサーバーから削除します。"
+            "value" : "PageChime は音声認識で読み聞かせについていき、物語の効果音を鳴らします。撮影していないページでは、聞き取った言葉を読みながら分析に送り、分析後は保存しません。読み聞かせごとの記録はこの端末に残り、設定で削除できます。オンにした場合だけ、本をよくするために記録を送り、改善が終わるとサーバーから削除します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "PageChime은 음성 인식으로 읽는 것을 따라가며 이야기의 소리를 재생해요. 들은 말은 이 휴대폰에 읽기 기록으로 저장되고, 설정에서 지울 수 있어요. 직접 켠 경우에만 책을 더 좋게 만들기 위해 기록을 보내고, 개선이 끝나면 서버에서 바로 지워요."
+            "value" : "PageChime은 음성 인식으로 읽는 것을 따라가며 이야기의 소리를 재생해요. 사진을 찍지 않은 페이지에서는 들은 말을 읽는 동안 분석하려고 보내고, 분석 후에는 저장하지 않아요. 읽을 때마다 기록은 이 휴대폰에 남고, 설정에서 지울 수 있어요. 직접 켠 경우에만 책을 더 좋게 만들기 위해 기록을 보내고, 개선이 끝나면 서버에서 바로 지워요."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "O PageChime usa o reconhecimento de fala para acompanhar sua leitura e tocar os sons da história. As palavras ouvidas ficam neste telefone como registro da leitura, que você pode apagar em Ajustes. Só se você ativar, um registro é enviado para melhorar o livro e apagado do nosso servidor assim que ele é melhorado."
+            "value" : "O PageChime usa o reconhecimento de fala para acompanhar sua leitura e tocar os sons da história. Nas páginas que não foram fotografadas, as palavras ouvidas são enviadas para análise enquanto você lê e não são guardadas. Um registro de cada leitura fica neste telefone, e você pode apagá-lo em Ajustes. Só se você ativar, um registro é enviado para melhorar o livro e apagado do nosso servidor assim que ele é melhorado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PageChime 用语音识别跟上你的朗读、播放故事里的声音。听到的文字作为朗读记录保存在这台手机上，可以在设置里删除。只有你打开读后改进时，才会把朗读记录发到服务器改进这本书，改进完立即删除。"
+            "value" : "PageChime 用语音识别跟上你的朗读、播放故事里的声音。没拍过的页，听到的文字会边读边发去分析，分析完不保存。每次朗读的记录保存在这台手机上，可以在设置里删除。只有你打开读后改进时，才会把朗读记录发到服务器改进这本书，改进完立即删除。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PageChime 用語音辨識跟上你的朗讀、播放故事裡的聲音。聽到的文字作為朗讀記錄保存在這部手機上，可以在設定裡刪除。只有你打開讀後改進時，才會把朗讀記錄傳到伺服器改進這本書，改進完立即刪除。"
+            "value" : "PageChime 用語音辨識跟上你的朗讀、播放故事裡的聲音。沒拍過的頁，聽到的文字會邊讀邊傳去分析，分析完不保存。每次朗讀的記錄保存在這部手機上，可以在設定裡刪除。只有你打開讀後改進時，才會把朗讀記錄傳到伺服器改進這本書，改進完立即刪除。"
           }
         }
       }
