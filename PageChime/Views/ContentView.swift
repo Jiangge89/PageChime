@@ -252,9 +252,10 @@ struct ContentView: View {
         if scanTarget == .cover {
             screen = .cover
             Task {
-                await viewModel.prepareFromCover(images)
-                // Someone shared this book: it's ready page by page.
-                if !viewModel.bookPages.isEmpty { screen = .book }
+                let current = await viewModel.prepareFromCover(images)
+                // Someone shared this book: it's ready page by page. Not if
+                // the reader went back or opened another book meanwhile.
+                if current, screen == .cover, !viewModel.bookPages.isEmpty { screen = .book }
             }
             return
         }

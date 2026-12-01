@@ -508,7 +508,9 @@ final class ReadingSessionViewModel: ObservableObject {
                 if let jpeg = BookStore.coverThumbnail(from: cover) { bookStore.saveCover(jpeg, for: id) }
             }
         }
+        let generation = bookGeneration
         let pagePhotos = await bookPreparer.separateBarcodes(images)
+        guard generation == bookGeneration else { return }
         bookISBN = bookPreparer.isbn
         let work = bookPreparer.append(pagePhotos)
         tracker = PageTracker(book: bookPages, language: language)
@@ -586,11 +588,16 @@ final class ReadingSessionViewModel: ObservableObject {
     /// another family shared this book, it's ready to read just as if every
     /// page had been photographed; otherwise its sounds are guessed from the
     /// cover and downloaded, and reading relies on keywords and live analysis.
-    func prepareFromCover(_ images: [UIImage]) async {
+    @discardableResult
+    func prepareFromCover(_ images: [UIImage]) async -> Bool {
         closeBook()
         beginStory()
         coverState = .working
+        let generation = bookGeneration
+        // False once the reader went back or opened another book meanwhile.
+        var current: Bool { generation == bookGeneration }
         let photos = await bookPreparer.separateBarcodes(images)
+        guard current else { return false }
         let isbn = bookPreparer.isbn
         bookISBN = isbn
         let cover = photos.first
@@ -599,6 +606,7 @@ final class ReadingSessionViewModel: ObservableObject {
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             words = text
         }
+        guard current else { return false }
         let title = words.flatMap { text in
             StoredBook.title(from: [BookPage(number: 1, text: text)], language: language, date: currentTime())
         }
@@ -606,13 +614,15 @@ final class ReadingSessionViewModel: ObservableObject {
         if let isbn, let onShelf = shelf.first(where: { $0.isbn == isbn && $0.language == language }) {
             openStoredBook(onShelf.id)
             appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: \(isbn) is on the shelf")
-            return
+            return true
         }
         guard let pageAnalyzer else {
             coverState = .failed
-            return
+            return true
         }
-        if let isbn, let plan = try? await pageAnalyzer.sharedPlan(isbn: isbn, language: language), !plan.pages.isEmpty {
+        let shared = isbn == nil ? nil : try? await pageAnalyzer.sharedPlan(isbn: isbn!, language: language)
+        guard current else { return false }
+        if let isbn, let plan = shared, !plan.pages.isEmpty {
             let id = UUID()
             openBookID = id
             bookCreatedAt = currentTime()
@@ -628,12 +638,13 @@ final class ReadingSessionViewModel: ObservableObject {
             showPage(1)
             prefetcher?.prefetch((bookPreparer.overview?.sounds ?? []) + bookPages.flatMap(\.soundIDs))
             appendLog(text: "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: shared plan for \(isbn), \(plan.pages.count) pages")
-            return
+            return true
         }
         var picture: Data?
         if analyzesPictures, let cover { picture = await PagePicture.jpeg(from: cover) }
         do {
             let guess = try await pageAnalyzer.predictFromCover(title: words ?? "", picture: picture, language: language)
+            guard current else { return false }
             let sounds = guess.sounds.filter { catalog.info(for: $0) != nil }
             let ambience = guess.ambience.filter { catalog.info(for: $0)?.isAmbience == true }
             coverState = .prediction(title: title ?? "", sounds: sounds, ambience: ambience)
@@ -641,9 +652,11 @@ final class ReadingSessionViewModel: ObservableObject {
             shelveCoverOnly(cover: cover, title: title, isbn: isbn, guess: CoverGuess(sounds: sounds, ambience: ambience))
             appendLog(text: words ?? "", method: .page, waitMs: 0, analysisMs: 0, soundIDs: sounds, note: "cover: guessed \(sounds.count) sounds")
         } catch {
+            guard current else { return false }
             coverState = .failed
             appendLog(text: "", method: .error, waitMs: 0, analysisMs: 0, soundIDs: [], note: "cover: \(error)")
         }
+        return true
     }
 
     /// Puts a book known only by its cover on the shelf, with its guessed
@@ -768,7 +781,13 @@ final class ReadingSessionViewModel: ObservableObject {
         shelf = bookStore?.all() ?? []
     }
 
+    /// Changes whenever the open book does, so a slow cover lookup or barcode
+    /// scan that finishes after the reader went back, or opened another book,
+    /// doesn't take over the screen.
+    private(set) var bookGeneration = 0
+
     func closeBook() {
+        bookGeneration &+= 1
         bookPreparer.reset()
         openBookID = nil
         bookISBN = nil

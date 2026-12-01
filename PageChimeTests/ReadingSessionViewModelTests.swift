@@ -976,6 +976,29 @@ final class ReadingSessionViewModelTests: XCTestCase {
         viewModel.endStory()
     }
 
+    /// The reader went back from the cover and opened a book on the shelf
+    /// while the cover was still being looked at: the late answer is dropped.
+    func testALateCoverAnswerDoesntTakeOverTheBookOpenedMeanwhile() async throws {
+        pages.prediction = CoverPrediction(sounds: ["owl_hoot"], ambience: ["night_ambience"])
+        recognizer.texts = ["The Owl Who Was Afraid of the Dark"]
+        await viewModel.prepareFromCover([Self.photo()])
+        let onShelf = try XCTUnwrap(viewModel.shelf.first)
+        viewModel.resetStory()
+
+        pages.prediction = CoverPrediction(sounds: ["dog_bark"], ambience: [])
+        pages.predictionDelay = 300_000_000
+        recognizer.texts = ["A Dog Called Pip"]
+        let late = Task { await self.viewModel.prepareFromCover([Self.photo()]) }
+        try await waitUntil { self.pages.predictions.count == 2 }
+        viewModel.openStoredBook(onShelf.id)
+
+        let current = await late.value
+        XCTAssertFalse(current)
+        XCTAssertEqual(viewModel.openBookID, onShelf.id, "The book opened meanwhile stays open")
+        XCTAssertEqual(viewModel.coverState, .prediction(title: onShelf.title, sounds: ["owl_hoot"], ambience: ["night_ambience"]))
+        XCTAssertEqual(viewModel.shelf.count, 1, "The late guess isn't shelved")
+    }
+
     func testACoverOnlyBookGoesOnTheShelfAndOpensWithoutAI() async throws {
         pages.prediction = CoverPrediction(sounds: ["owl_hoot"], ambience: ["night_ambience"])
         recognizer.texts = ["The Owl Who Was Afraid of the Dark"]
@@ -1430,8 +1453,10 @@ private final class FakePageAnalyzer: PageAnalyzing, @unchecked Sendable {
     var shared: SharedBookPlan?
     var prediction = CoverPrediction(sounds: [], ambience: [])
     private(set) var predictions: [(title: String, picture: Data?)] = []
+    var predictionDelay: UInt64 = 0
     func predictFromCover(title: String, picture: Data?, language _: ReadingLanguage) async throws -> CoverPrediction {
         predictions.append((title, picture))
+        if predictionDelay > 0 { try await Task.sleep(nanoseconds: predictionDelay) }
         return prediction
     }
     private(set) var sharedLookups: [String] = []
