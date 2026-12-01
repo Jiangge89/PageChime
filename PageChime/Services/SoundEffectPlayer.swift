@@ -34,6 +34,7 @@ final class SoundEffectPlayer: SoundEffectPlaying {
     /// Ambience requested but still downloading, with when the request expires.
     private var pendingAmbience: [String: (event: StoryEvent, holdUntil: Date)] = [:]
     private var cloudBuffers = CloudBufferCache(limit: 24)
+    private let decodeQueue = DispatchQueue(label: "com.pagechime.player.decode", qos: .userInitiated)
     var onDownload: ((SoundDownload) -> Void)?
 
     /// Format of cloud library files (see backend/scripts/build-library.mjs).
@@ -237,13 +238,13 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         let soundID = event.soundID
 
         // Prefer a downloaded cloud variant: that's where the variety is.
-        if let cloud, let url = cloud.localFile(for: soundID), let buffer = cloudBuffer(url) {
-            startVoice(in: cloudVoices, buffer: buffer, event: event)
+        if let cloud, let url = cloud.localFile(for: soundID) {
+            playFile(url, event: event)
             return
         }
         // The copy shipped with the app plays at full quality right away.
-        if let url = AudioBufferCache.bundledFile(for: soundID), let buffer = cloudBuffer(url) {
-            startVoice(in: cloudVoices, buffer: buffer, event: event)
+        if let url = AudioBufferCache.bundledFile(for: soundID) {
+            playFile(url, event: event)
             if let cloud, cloud.hasCloudVariants(soundID) {
                 Task { _ = try? await cloud.fetchFile(for: soundID) }
             }
@@ -300,6 +301,31 @@ final class SoundEffectPlayer: SoundEffectPlaying {
             }
         }
         voice.node.play()
+    }
+
+    /// Plays a file on the phone: at once when it's decoded already;
+    /// otherwise it's decoded off the main thread (the first time a variant
+    /// plays, decoding took the screen with it) and then played.
+    private func playFile(_ url: URL, event: StoryEvent) {
+        if let cached = cloudBuffers.get(url) {
+            startVoice(in: cloudVoices, buffer: cached, event: event)
+            return
+        }
+        let generation = playbackGeneration
+        let format = Self.cloudFormat
+        // One queue, so sounds asked for in a row play in that order.
+        decodeQueue.async { [weak self] in
+            let buffer = AudioBufferCache.decode(url, to: format)
+            DispatchQueue.main.async {
+                guard let self, self.playbackGeneration == generation else { return }
+                if let buffer {
+                    self.cloudBuffers.set(url, buffer)
+                    self.startVoice(in: self.cloudVoices, buffer: buffer, event: event)
+                } else if let bundled = self.buffers.buffer(for: event.soundID) {
+                    self.startVoice(in: self.bundledVoices, buffer: bundled, event: event)
+                }
+            }
+        }
     }
 
     private func cloudBuffer(_ url: URL) -> AVAudioPCMBuffer? {

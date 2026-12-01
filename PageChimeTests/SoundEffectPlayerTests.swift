@@ -197,8 +197,12 @@ final class SoundEffectPlayerTests: XCTestCase {
         let downloads = DownloadRecorder(player)
         player.play(event: event("wolf_howl"))
         player.play(event: event("thunder"))
-        XCTAssertEqual(player.recentOneShots, ["wolf_howl", "thunder"])
+        // Decoded off the main thread the first time, in the order asked.
+        try await waitUntil(timeout: 1) { player.recentOneShots == ["wolf_howl", "thunder"] }
         XCTAssertTrue(downloads.phases.isEmpty)
+        // Decoded already: plays at once.
+        player.play(event: event("wolf_howl"))
+        XCTAssertEqual(player.recentOneShots.last, "wolf_howl")
     }
 
     func testCloudOneShotIsSkippedWhenDownloadIsTooSlow() async throws {
@@ -223,7 +227,7 @@ final class SoundEffectPlayerTests: XCTestCase {
         defer { player.stopAll() }
 
         player.play(event: event("thunder"))
-        XCTAssertEqual(player.recentOneShots, ["thunder"], "Bundled version plays immediately")
+        try await waitUntil(timeout: 1) { player.recentOneShots == ["thunder"] }
         try await waitUntil { cloud.downloaded.contains("thunder") }
     }
 
