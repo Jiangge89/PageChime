@@ -100,3 +100,19 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         TEST_TARGET_NAME: PageChime
 
+schemes:
+  # Real-device acceptance: purchases go to Apple's sandbox (no StoreKit
+  # configuration file, so sign in to a sandbox tester on the phone) and the
+  # Release build talks to the deployed server, which only accepts Apple-signed
+  # transactions. Regenerating the project keeps these settings.
+  PageChime Sandbox:
+    build:
+      targets:
+        PageChime: all
+    run:
+      config: Release
+    profile:
+      config: Release
+    archive:
+      config: Release
+
