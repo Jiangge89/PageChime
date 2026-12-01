@@ -34,6 +34,27 @@ final class SoundEffectPlayerTests: XCTestCase {
         XCTAssertEqual(player.activeAmbienceIDs, ["ocean_waves"], "Old beds should be fading out")
     }
 
+    /// After a phone call or Siri the engine has stopped: the background
+    /// sound comes back when the interruption ends, or when it's asked for.
+    func testAmbienceComesBackAfterAnInterruption() {
+        let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
+        defer { player.stopAll() }
+        player.setAmbience([event("forest_ambience")])
+        XCTAssertTrue(player.isEngineRunning)
+
+        player.stopEngineForTesting()
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(),
+            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue]
+        )
+        XCTAssertTrue(player.isEngineRunning)
+        XCTAssertEqual(player.activeAmbienceIDs, ["forest_ambience"])
+
+        player.stopEngineForTesting()
+        player.setAmbience([event("forest_ambience")])
+        XCTAssertTrue(player.isEngineRunning, "Asking for the same scene again restarts it")
+    }
+
     func testAmbienceIsCappedAtMaxBeds() {
         let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
         defer { player.stopAll() }

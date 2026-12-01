@@ -99,6 +99,19 @@ final class ReadingSessionViewModelTests: XCTestCase {
                        "LLM result must not replay a sound the keyword path already played")
     }
 
+    /// Pausing or finishing gives the audio back, so the music a parent
+    /// paused for the story carries on.
+    func testStoppingGivesTheAudioBackToOtherApps() async throws {
+        var released = 0
+        viewModel.releaseAudio = { released += 1 }
+        viewModel.pauseReading()
+        XCTAssertEqual(released, 1)
+        viewModel.resumeReading()
+        try await waitUntil { self.viewModel.state == .listening }
+        viewModel.endStory()
+        XCTAssertEqual(released, 2)
+    }
+
     /// Phrases heard while reading that the cache remembered are reading
     /// records too: "Delete all reading records" deletes them.
     func testDeletingReadingRecordsForgetsRememberedPhrases() async throws {

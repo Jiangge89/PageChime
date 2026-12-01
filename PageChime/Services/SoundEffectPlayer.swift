@@ -23,6 +23,7 @@ final class SoundEffectPlayer: SoundEffectPlaying {
     private var cloudVoices: [Voice] = []
     private var beds: [Bed] = []
     private var fadeTimer: Timer?
+    private var interruptionObserver: NSObjectProtocol?
     private var configObserver: NSObjectProtocol?
 
     private var volume: Float = 0.4
@@ -131,7 +132,21 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         ) { [weak self] _ in
             self?.handleConfigurationChange()
         }
+        // A call or Siri stops the engine; when it ends, the beds come back.
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            self?.handleConfigurationChange()
+        }
     }
+
+    /// Whether the engine is running (for tests).
+    var isEngineRunning: Bool { engine.isRunning }
+
+    /// Stops the engine the way an interruption does (for tests).
+    func stopEngineForTesting() { engine.stop() }
 
     private func makeVoice(format: AVAudioFormat) -> Voice {
         let voice = Voice()
@@ -145,6 +160,7 @@ final class SoundEffectPlayer: SoundEffectPlaying {
     deinit {
         fadeTimer?.invalidate()
         if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         engine.stop()
     }
 
@@ -302,6 +318,8 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         if let bed = beds.first(where: { $0.soundID == soundID }) {
             bed.lastRequested = Date()
             bed.target = 1
+            // Stopped meanwhile (an interruption): start it again.
+            if !engine.isRunning { handleConfigurationChange() }
             startFadeTimerIfNeeded()
             return
         }

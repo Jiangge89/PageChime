@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import SwiftUI
@@ -189,6 +190,11 @@ final class ReadingSessionViewModel: ObservableObject {
     private let soundPlayer: SoundEffectPlaying
     private let llmService: SoundMatching
     private let soundCache: SoundCache
+    /// Gives the audio back to other apps once nothing is listening or
+    /// playing (replaced in tests).
+    var releaseAudio: () -> Void = {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
     private let catalog: SoundCatalogProviding
     private let prefetcher: SoundPrefetching?
     private let pageAnalyzer: PageAnalyzing?
@@ -1181,6 +1187,8 @@ final class ReadingSessionViewModel: ObservableObject {
         llmTasks.removeAll()
         speechService.stop()
         soundPlayer.stopAll()
+        // Let the music or podcast paused for the reading carry on.
+        releaseAudio()
         eventEngine.reset()
         soundCache.flush()
         cooldowns.removeAll()
