@@ -80,7 +80,7 @@ final class FamilyUITests: XCTestCase {
         XCTAssertTrue(other.waitForExistence(timeout: 5))
         XCTAssertTrue(other.label.contains("Family member 2"), other.label)
         app.buttons["removeMember-2"].tap()
-        XCTAssertTrue(app.staticTexts["They stop seeing the family's shelf. The books already on their phone stay there."].waitForExistence(timeout: 5))
+        XCTAssertTrue(text("They stop seeing the family's shelf. The books already on their phone stay there. They can't join a different family for 12 months.", in: app).waitForExistence(timeout: 5))
         app.buttons["confirmRemoveMember"].firstMatch.tap()
         XCTAssertTrue(other.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["familyMember-1"].exists)
