@@ -426,7 +426,7 @@ describe("deleting an account in a family", () => {
     expect((await dad.request("GET", `/v1/shelves/${shelf}/books/${bookId}`)).body.book.title).toBe("Mum's photo");
     // Nothing on the server points at the deleted account any more.
     const mumId = mum.account.id;
-    for (const table of ["accounts", "shelves", "shelf_members", "shelf_books", "family_invites", "family_names", "account_devices"]) {
+    for (const table of ["accounts", "shelves", "shelf_members", "shelf_books", "family_invites", "family_names", "family_departures", "account_devices"]) {
       expect(JSON.stringify(env.ACCOUNTS.rows(table))).not.toContain(mumId);
     }
   });
@@ -455,6 +455,55 @@ describe("deleting an account in a family", () => {
     const env = appEnv();
     const solo = await signedIn(env, "solo-0006", "006666.solo.0006");
     expect((await solo.request("DELETE", "/v1/account")).body).toMatchObject({ deleted: true, family: null });
+  });
+});
+
+describe("switching families", () => {
+  const year = 365 * 86_400_000;
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+
+  it("waits 12 months after leaving before joining a different family, but can go back", async () => {
+    const { env, mum, dad, shelf } = await familyOfTwo();
+    const aunt = await signedIn(env, "aunt-phone-004", "004444.aunt.004");
+    expect((await aunt.request("POST", "/v1/family", { name: "Aunt" })).status).toBe(200);
+    const inviteTo = async (owner) => (await owner.request("POST", "/v1/family/invites")).body.code;
+
+    expect((await dad.request("POST", "/v1/family/leave")).body.outcome).toBe("left");
+    const refused = await dad.request("POST", "/v1/family/join", { code: await inviteTo(aunt) });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("switched_recently");
+    expect(Date.parse(refused.body.until)).toBeGreaterThan(Date.now() + year - 60_000);
+    expect(await dad.family()).toBeNull();
+
+    // Back into the family he left: fine.
+    const back = await dad.request("POST", "/v1/family/join", { code: await inviteTo(mum) });
+    expect(back.status).toBe(200);
+    expect(back.body.family.id).toBe(shelf);
+
+    // Taken out by the owner counts too; a year on, he may join another.
+    const dadHandle = (await mum.family()).members.find((m) => m.role === "member").id;
+    expect((await mum.request("DELETE", `/v1/family/members/${dadHandle}`)).status).toBe(200);
+    expect((await dad.request("POST", "/v1/family/join", { code: await inviteTo(aunt) })).body.code).toBe("switched_recently");
+    env.ACCOUNTS.db.prepare("UPDATE family_departures SET left_at = ?1").run(ago(year + 86_400_000));
+    expect((await dad.request("POST", "/v1/family/join", { code: await inviteTo(aunt) })).status).toBe(200);
+  });
+
+  it("doesn't count leaving a family you were alone in, and forgets a deleted account", async () => {
+    const env = appEnv();
+    const solo = await signedIn(env, "solo-0006", "006666.solo.0006");
+    const aunt = await signedIn(env, "aunt-phone-004", "004444.aunt.004");
+    await aunt.request("POST", "/v1/family", { name: "Aunt" });
+    await solo.request("POST", "/v1/family", {});
+    expect((await solo.request("POST", "/v1/family/leave")).body.outcome).toBe("dissolved");
+    const invite = (await aunt.request("POST", "/v1/family/invites")).body.code;
+    expect((await solo.request("POST", "/v1/family/join", { code: invite })).status).toBe(200);
+
+    // Leaving with others staying is remembered, until the account is deleted.
+    await solo.request("POST", "/v1/family/leave");
+    expect(env.ACCOUNTS.rows("family_departures")).toHaveLength(1);
+    await aunt.request("POST", "/v1/family/leave");
+    expect((await solo.request("DELETE", "/v1/account")).status).toBe(200);
+    expect(env.ACCOUNTS.rows("family_departures").map((r) => r.account_id)).not.toContain(solo.account.id);
   });
 });
 
@@ -535,7 +584,9 @@ describe("Plus for the whole family", () => {
     expect((await mum.request("POST", "/v1/family", { name: "Mum" })).status).toBe(200);
     const { body: again } = await mum.request("POST", "/v1/family/invites");
     await gran.request("POST", "/v1/family/leave");
-    await gran.request("POST", "/v1/family/join", { code: again.code });
+    // A year later (no joining a different family sooner).
+    env.ACCOUNTS.db.prepare("UPDATE family_departures SET left_at = ?1").run(new Date(Date.now() - 366 * 86_400_000).toISOString());
+    expect((await gran.request("POST", "/v1/family/join", { code: again.code })).status).toBe(200);
     expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(true);
     expect((await mum.request("DELETE", "/v1/account")).status).toBe(200);
     expect((await gran.request("POST", "/v1/plan")).body.subscribed).toBe(false);

@@ -326,6 +326,13 @@ final class FamilyPlusTests: XCTestCase {
         XCTAssertTrue(text.contains("PageChime Plus"), text)
     }
 
+    func testServerCodeForSwitchingFamiliesTooSoon() {
+        XCTAssertEqual(FamilyError(rawValue: "switched_recently"), .switchedRecently)
+        let text = familyFailureText(FamilyError.switchedRecently, copy: Copy())
+        XCTAssertTrue(text.contains("year"), text)
+        XCTAssertTrue(text.contains("go back"), text)
+    }
+
     func testPlanSaysWhenPlusComesThroughTheFamily() throws {
         let json = """
         {"subscribed": true, "through": "family", "subscription": {"productId": "com.cliffdao.pagechime.plus.yearly", "expiresAt": 1893456000000},

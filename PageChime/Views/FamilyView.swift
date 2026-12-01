@@ -187,7 +187,8 @@ struct FamilyView: View {
             }
             .accessibilityIdentifier("confirmRemoveMember")
         } message: { _ in
-            Text(String(localized: "They stop seeing the family's shelf. The books already on their phone stay there."))
+            Text(String(localized: "They stop seeing the family's shelf. The books already on their phone stay there.") + " "
+                + String(localized: "They can't join a different family for 12 months."))
         }
     }
 
@@ -255,13 +256,14 @@ struct FamilyView: View {
 
     private func leaveMessage(_ family: Family) -> String {
         let keep = String(localized: "The books on this phone stay here and sync with your own shelf again.")
+        let wait = " " + String(localized: "You can't join a different family for 12 months.")
         if family.isOwner, let heir = family.heir {
-            return String(localized: "The family passes to \(familyLabel(heir, copy: copy)), who joined first after you. ") + keep
+            return String(localized: "The family passes to \(familyLabel(heir, copy: copy)), who joined first after you. ") + keep + wait
         }
         if family.isOwner {
             return String(localized: "You're the only one in it: the family and its shelf on the server are deleted. ") + keep
         }
-        return keep
+        return keep + wait
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
@@ -300,6 +302,7 @@ func familyFailureText(_ error: Error, copy: Copy) -> String {
     case .notOwner: return String(localized: "Only whoever created the family can do this.")
     case .notInFamily: return String(localized: "You're no longer in this family.")
     case .subscriptionRequired: return String(localized: "A family comes with PageChime Plus. Once you subscribe, everyone in it has Plus too.")
+    case .switchedRecently: return String(localized: "You left a family less than a year ago, so you can't join a different one yet. You can go back to the family you left, or subscribe and create your own.")
     case nil: return String(localized: "That didn't work. Check the internet connection and try again.")
     }
 }
@@ -423,6 +426,8 @@ struct JoinFamilyView: View {
                         }
                         .disabled(normalized == nil || working)
                         .accessibilityIdentifier("joinFamily")
+                    } footer: {
+                        Text(String(localized: "If you leave a family later, you can't join a different one for 12 months."))
                     }
                     .listRowBackground(Theme.surface)
                 }

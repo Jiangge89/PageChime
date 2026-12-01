@@ -16,7 +16,9 @@
  *   GET    /join/<code>                → a page that opens the app (pagechime://join/<code>);
  *                                        new links point at INVITE_LINK_BASE's /join/ instead
  *
- * Problems come back as {error, code} with code one of FamilyError, or
+ * Problems come back as {error, code} with code one of FamilyError (with
+ * `until` for switched_recently: no joining a different family within 12
+ * months of leaving one), or
  * 402 "subscription_required": creating a family and inviting need Plus
  * (someone in the family subscribes; src/entitlement.ts). Joining doesn't.
  */
@@ -80,10 +82,14 @@ const STATUS: Record<FamilyError, number> = {
   too_many_invites: 409,
   invite_invalid: 404,
   not_found: 404,
+  switched_recently: 409,
 };
 
 function problem(e: unknown): Response {
-  if (e instanceof FamilyProblem) return error(STATUS[e.code], e.code.replace(/_/g, " "), e.code);
+  if (e instanceof FamilyProblem) {
+    if (e.until) return json({ error: e.code.replace(/_/g, " "), code: e.code, until: e.until }, STATUS[e.code]);
+    return error(STATUS[e.code], e.code.replace(/_/g, " "), e.code);
+  }
   throw e;
 }
 

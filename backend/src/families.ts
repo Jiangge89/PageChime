@@ -32,6 +32,13 @@ export const DEFAULT_FAMILY_MEMBERS = 6;
 export const MAX_OPEN_INVITES = 5;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_NAME_LENGTH = 40;
+/**
+ * After leaving a family (or being taken out of one), an account can't join
+ * a different family for this long, as with Apple's Family Sharing: a
+ * subscription covers a family, not a rotating group of strangers. Going
+ * back to the same family, or creating one (which needs Plus), is fine.
+ */
+export const FAMILY_SWITCH_DAYS = 365;
 
 /** No 0/O, 1/I/L: easy to read aloud and type. */
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -51,6 +58,12 @@ const SCHEMA = [
     account_id TEXT NOT NULL,
     name TEXT NOT NULL,
     PRIMARY KEY (shelf_id, account_id)
+  )`,
+  // The last family each account left while others stayed in it (FAMILY_SWITCH_DAYS).
+  `CREATE TABLE IF NOT EXISTS family_departures (
+    account_id TEXT PRIMARY KEY,
+    shelf_id TEXT NOT NULL,
+    left_at TEXT NOT NULL
   )`,
 ];
 
@@ -202,12 +215,42 @@ export async function familyView(db: AccountDatabase, accountId: string, limit: 
 
 // MARK: - Changing a family
 
-export type FamilyError = "already_in_family" | "not_in_family" | "not_owner" | "family_full" | "too_many_invites" | "invite_invalid" | "not_found";
+export type FamilyError =
+  | "already_in_family"
+  | "not_in_family"
+  | "not_owner"
+  | "family_full"
+  | "too_many_invites"
+  | "invite_invalid"
+  | "not_found"
+  | "switched_recently";
 
 export class FamilyProblem extends Error {
-  constructor(readonly code: FamilyError) {
+  /** For switched_recently: when the account may join a different family (ISO date). */
+  readonly until?: string;
+  constructor(
+    readonly code: FamilyError,
+    until?: string,
+  ) {
     super(code);
+    this.until = until;
   }
+}
+
+/**
+ * When the account may join this other family, if it left a different one
+ * within FAMILY_SWITCH_DAYS; null when it may join now.
+ */
+export async function switchBlockedUntil(db: AccountDatabase, accountId: string, shelfId: string, now = new Date()): Promise<string | null> {
+  await ensureFamilySchema(db);
+  const { results } = await db
+    .prepare("SELECT shelf_id, left_at FROM family_departures WHERE account_id = ?1")
+    .bind(accountId)
+    .all<{ shelf_id: string; left_at: string }>();
+  const departure = results[0];
+  if (!departure || departure.shelf_id === shelfId) return null;
+  const until = new Date(Date.parse(departure.left_at) + FAMILY_SWITCH_DAYS * 86_400_000);
+  return until > now ? until.toISOString() : null;
 }
 
 async function setName(db: AccountDatabase, shelfId: string, accountId: string, name: string | null) {
@@ -325,6 +368,8 @@ export async function joinFamily(
   const current = await familyOf(db, accountId);
   if (current?.id === invite.shelf_id) return current.id;
   if (current) throw new FamilyProblem("already_in_family");
+  const blocked = await switchBlockedUntil(db, accountId, invite.shelf_id, now);
+  if (blocked) throw new FamilyProblem("switched_recently", blocked);
   if ((await members(db, invite.shelf_id)).length >= limit) throw new FamilyProblem("family_full");
   // One statement, so people joining at once can't pass the limit, and
   // this account can't end up in two families.
@@ -372,12 +417,20 @@ async function dissolve(db: AccountDatabase, shelfId: string) {
  */
 export type LeaveOutcome = "left" | "handedOver" | "dissolved";
 
-async function removeMember(db: AccountDatabase, shelfId: string, accountId: string, role: string): Promise<LeaveOutcome> {
+async function removeMember(db: AccountDatabase, shelfId: string, accountId: string, role: string, now = new Date()): Promise<LeaveOutcome> {
   const others = (await members(db, shelfId)).filter((row) => row.account_id !== accountId);
   if (others.length === 0) {
     await dissolve(db, shelfId);
     return "dissolved";
   }
+  // Leaving a family others stay in starts the wait before joining another.
+  await db
+    .prepare(
+      `INSERT INTO family_departures (account_id, shelf_id, left_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT (account_id) DO UPDATE SET shelf_id = ?2, left_at = ?3`,
+    )
+    .bind(accountId, shelfId, now.toISOString())
+    .run();
   await db.prepare("DELETE FROM shelf_members WHERE shelf_id = ?1 AND account_id = ?2").bind(shelfId, accountId).run();
   await db.prepare("DELETE FROM family_names WHERE shelf_id = ?1 AND account_id = ?2").bind(shelfId, accountId).run();
   // Their invites go with them: nobody should join through someone who left.
@@ -394,6 +447,7 @@ async function removeMember(db: AccountDatabase, shelfId: string, accountId: str
  * are the family's); the account's own phones keep the copies they have.
  */
 export async function leaveFamily(db: AccountDatabase, accountId: string): Promise<LeaveOutcome | null> {
+  await ensureFamilySchema(db);
   const family = await familyOf(db, accountId);
   if (!family) return null;
   return removeMember(db, family.id, accountId, family.role);
@@ -401,6 +455,7 @@ export async function leaveFamily(db: AccountDatabase, accountId: string): Promi
 
 /** The owner takes a member out of the family. */
 export async function removeFromFamily(db: AccountDatabase, ownerId: string, memberId: string): Promise<void> {
+  await ensureFamilySchema(db);
   const family = await familyOf(db, ownerId);
   if (!family) throw new FamilyProblem("not_in_family");
   if (family.role !== "owner") throw new FamilyProblem("not_owner");
@@ -421,8 +476,10 @@ export async function removeFromFamily(db: AccountDatabase, ownerId: string, mem
 export async function leaveFamilyForDeletion(db: AccountDatabase, accountId: string): Promise<LeaveOutcome | null> {
   await ensureFamilySchema(db);
   const family = await familyOf(db, accountId);
-  if (!family) return null;
-  const outcome = await removeMember(db, family.id, accountId, family.role);
+  const outcome = family ? await removeMember(db, family.id, accountId, family.role) : null;
+  // The account is gone: nothing about it is kept, not even when it left a family.
+  await db.prepare("DELETE FROM family_departures WHERE account_id = ?1").bind(accountId).run();
+  if (!family || !outcome) return null;
   if (outcome !== "dissolved") {
     await db.prepare("UPDATE shelf_books SET added_by = '' WHERE shelf_id = ?1 AND added_by = ?2").bind(family.id, accountId).run();
   }

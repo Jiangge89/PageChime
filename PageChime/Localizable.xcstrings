@@ -7291,6 +7291,58 @@
         }
       }
     },
+    "If you leave a family later, you can't join a different one for 12 months." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn du eine Familie später verlässt, kannst du 12 Monate lang keiner anderen beitreten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si más adelante dejas una familia, no podrás unirte a otra durante 12 meses."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous quittez une famille plus tard, vous ne pourrez pas en rejoindre une autre pendant 12 mois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "あとで家族から抜けると、12 か月間は別の家族に参加できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "나중에 가족에서 나가면 12개월 동안 다른 가족에 참여할 수 없어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se você sair de uma família depois, não poderá entrar em outra por 12 meses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后如果离开家庭，12 个月内不能加入别的家庭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以後如果離開家庭，12 個月內不能加入別的家庭。"
+          }
+        }
+      }
+    },
     "If your words keep appearing but a sound doesn't play, PageChime heard you but found no sound for it. If they stop appearing while you read, recognition is stuck and restarts by itself. Anything else that keeps a sound from playing (downloading, no internet, no sound for it yet) is explained under the words.\n\nSpeech on this phone is faster and steadier, and works without internet. Turn it off if words are often misheard. Applies from the next reading." : {
       "localizations" : {
         "de" : {
@@ -18057,6 +18109,58 @@
         }
       }
     },
+    "They can't join a different family for 12 months." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Person kann 12 Monate lang keiner anderen Familie beitreten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No podrá unirse a otra familia durante 12 meses."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette personne ne pourra pas rejoindre une autre famille pendant 12 mois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "12 か月間は別の家族に参加できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "12개월 동안 다른 가족에 참여할 수 없어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Essa pessoa não poderá entrar em outra família por 12 meses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 个月内不能加入别的家庭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 個月內不能加入別的家庭。"
+          }
+        }
+      }
+    },
     "They stop seeing the family's shelf. The books already on their phone stay there." : {
       "localizations" : {
         "de" : {
@@ -21439,6 +21543,58 @@
         }
       }
     },
+    "You can't join a different family for 12 months." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Du kannst 12 Monate lang keiner anderen Familie beitreten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No podrás unirte a otra familia durante 12 meses."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous ne pourrez pas rejoindre une autre famille pendant 12 mois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "12 か月間は別の家族に参加できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "12개월 동안 다른 가족에 참여할 수 없어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você não poderá entrar em outra família por 12 meses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 个月内你不能加入别的家庭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 個月內你不能加入別的家庭。"
+          }
+        }
+      }
+    },
     "You don't have to sign in: PageChime works fully without an account, with your books kept on this phone only." : {
       "localizations" : {
         "de" : {
@@ -21539,6 +21695,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你會離開家庭。你放進家庭書架的書會留給家人。"
+          }
+        }
+      }
+    },
+    "You left a family less than a year ago, so you can't join a different one yet. You can go back to the family you left, or subscribe and create your own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Du hast vor weniger als einem Jahr eine Familie verlassen und kannst noch keiner anderen beitreten. Du kannst zu deiner früheren Familie zurückkehren oder ein Abo abschließen und eine eigene gründen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dejaste una familia hace menos de un año, así que todavía no puedes unirte a otra. Puedes volver a la familia que dejaste, o suscribirte y crear la tuya."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vous avez quitté une famille il y a moins d’un an : vous ne pouvez pas encore en rejoindre une autre. Vous pouvez revenir dans celle que vous avez quittée, ou vous abonner et créer la vôtre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "前の家族から抜けて 1 年たっていないため、まだ別の家族には参加できません。抜けた家族に戻るか、サブスクリプションに登録して自分の家族を作れます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "가족에서 나간 지 1년이 안 돼서 아직 다른 가족에 참여할 수 없어요. 나갔던 가족으로 돌아가거나, 구독하고 내 가족을 만들 수 있어요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Você saiu de uma família há menos de um ano, então ainda não pode entrar em outra. Você pode voltar para a família que deixou, ou assinar e criar a sua."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你离开上一个家庭还不到一年，暂时不能加入别的家庭。你可以回到原来的家庭，或者订阅后自己创建一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你離開上一個家庭還不到一年，暫時不能加入別的家庭。你可以回到原來的家庭，或者訂閱後自己建立一個。"
           }
         }
       }

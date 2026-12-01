@@ -57,6 +57,8 @@ enum FamilyError: String, Error {
     case inviteInvalid = "invite_invalid"
     /// Creating a family and inviting need PageChime Plus in the family (402).
     case subscriptionRequired = "subscription_required"
+    /// Left another family less than 12 months ago (families.ts FAMILY_SWITCH_DAYS).
+    case switchedRecently = "switched_recently"
 }
 
 /// What happened when someone left (LeaveOutcome in families.ts).
