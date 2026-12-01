@@ -4,33 +4,70 @@ struct CacheEntry: Codable {
     let trigger: String
     let soundIDs: [String]
     var lastUsed: Date
+    /// When the phrase was heard and remembered (older caches: lastUsed).
+    var created: Date?
 }
 
+/// Phrases heard while reading that live analysis matched to a sound, so
+/// the next time they play at once. They're words heard while reading, so
+/// they're kept like reading records: on this phone, out of backups, for
+/// 30 days at most, and deleted with the reading records.
 final class SoundCache {
+    static let keptFor: TimeInterval = 30 * 86_400
+
     private var buckets: [String: [CacheEntry]] = [:]
     private let fileURL: URL
+    private let now: () -> Date
     private let maxEntriesPerLanguage = 5_000
     private let saveDelay: TimeInterval = 2
     private let ioQueue = DispatchQueue(label: "com.pagechime.soundcache.io", qos: .utility)
     private var pendingSave: DispatchWorkItem?
 
-    init(fileURL: URL? = nil) {
-        self.fileURL = fileURL ?? FileManager.default
-            .urls(for: .documentDirectory, in: .userDomainMask)[0]
+    /// Where it's kept unless a test says otherwise: Application Support,
+    /// not Documents (where it used to be, backed up with the phone).
+    static var defaultURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("sound_cache.json")
+    }
+
+    init(fileURL: URL? = nil, now: @escaping () -> Date = Date.init) {
+        self.fileURL = fileURL ?? Self.defaultURL
+        self.now = now
+        if fileURL == nil {
+            // The old copy in Documents goes; this cache refills as you read.
+            let old = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("sound_cache.json")
+            try? FileManager.default.removeItem(at: old)
+        }
         load()
+        if pruneExpired() { scheduleSave() }
+    }
+
+    /// Drops phrases heard more than 30 days ago. True if any went.
+    @discardableResult
+    private func pruneExpired() -> Bool {
+        let cutoff = now().addingTimeInterval(-Self.keptFor)
+        var removed = false
+        for (key, bucket) in buckets {
+            let kept = bucket.filter { ($0.created ?? $0.lastUsed) > cutoff }
+            if kept.count != bucket.count {
+                buckets[key] = kept.isEmpty ? nil : kept
+                removed = true
+            }
+        }
+        return removed
     }
 
     func lookup(text: String, language: ReadingLanguage) -> [String] {
         let normalized = Self.normalize(text, language: language)
         guard !normalized.isEmpty else { return [] }
 
+        if pruneExpired() { scheduleSave() }
         let key = language.rawValue
         guard var bucket = buckets[key] else { return [] }
 
         var matchedSounds: [String] = []
         var seen = Set<String>()
-        let now = Date()
+        let now = self.now()
         var touched = false
 
         for i in bucket.indices {
@@ -55,7 +92,7 @@ final class SoundCache {
         let key = language.rawValue
         var bucket = buckets[key] ?? []
         var changed = false
-        let now = Date()
+        let now = self.now()
 
         for match in triggers {
             guard Self.isSpecific(match.trigger, language: language) else { continue }
@@ -63,11 +100,11 @@ final class SoundCache {
 
             if let idx = bucket.firstIndex(where: { $0.trigger == normalized }) {
                 if bucket[idx].soundIDs != [match.id] {
-                    bucket[idx] = CacheEntry(trigger: normalized, soundIDs: [match.id], lastUsed: now)
+                    bucket[idx] = CacheEntry(trigger: normalized, soundIDs: [match.id], lastUsed: now, created: now)
                     changed = true
                 }
             } else {
-                bucket.append(CacheEntry(trigger: normalized, soundIDs: [match.id], lastUsed: now))
+                bucket.append(CacheEntry(trigger: normalized, soundIDs: [match.id], lastUsed: now, created: now))
                 changed = true
             }
         }
@@ -146,7 +183,12 @@ final class SoundCache {
         let url = fileURL
         ioQueue.async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? data.write(to: url, options: .atomic)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var excluded = url
+            try? excluded.setResourceValues(values)
         }
     }
 }

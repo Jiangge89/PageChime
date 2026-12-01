@@ -99,6 +99,18 @@ final class ReadingSessionViewModelTests: XCTestCase {
                        "LLM result must not replay a sound the keyword path already played")
     }
 
+    /// Phrases heard while reading that the cache remembered are reading
+    /// records too: "Delete all reading records" deletes them.
+    func testDeletingReadingRecordsForgetsRememberedPhrases() async throws {
+        llm.responder = { _ in .sounds([LLMSoundMatch(id: "owl_hoot", trigger: "strange noise")]) }
+        speech.send("Something made a strange noise up in the attic")
+        try await waitUntil { self.llm.calls.count == 1 }
+        try await waitUntil(timeout: 4) { SoundCache(fileURL: self.cacheURL).count == 1 }
+
+        viewModel.deleteReadingRecords()
+        try await waitUntil(timeout: 2) { SoundCache(fileURL: self.cacheURL).count == 0 }
+    }
+
     func testStaleLLMResultSkipsOneShotsButKeepsAmbience() async throws {
         llm.responder = { _ in
             .sounds([LLMSoundMatch(id: "owl_hoot", trigger: "strange noise"),

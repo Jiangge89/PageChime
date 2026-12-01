@@ -486,6 +486,8 @@ final class ReadingSessionViewModel: ObservableObject {
     func deleteReadingRecords() {
         objectWillChange.send()
         recordStore?.removeAll()
+        // The phrases heard while reading that it remembered go too.
+        soundCache.reset()
     }
 
     /// Sounds marked wrong in this reading.
