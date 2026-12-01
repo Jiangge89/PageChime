@@ -162,6 +162,20 @@ final class BookImproverTests: XCTestCase {
         XCTAssertTrue(client.checked.isEmpty)
     }
 
+    /// "Make this book better next time", answered on the summary page:
+    /// the reading that prompted it is included.
+    func testTurningItOnAfterAReadingIncludesThatReading() async {
+        let shelved = book()
+        let improver = improver()
+        let earlier = reading(of: shelved, at: -500, rating: 1)
+        let tonight = reading(of: shelved, at: -100, rating: 1)
+        improver.answer(enable: true, retention: .sevenDays, share: true, including: tonight)
+        client.decision = ImprovementDecision(improve: true, reason: "rating", capped: false)
+        _ = await improver.processPending()
+        XCTAssertEqual(client.uploaded.first?.readings, [tonight.id])
+        XCTAssertNil(records.all().first { $0.id == earlier.id }?.sentForImprovement, "Readings before it still stay")
+    }
+
     func testReadingsStayOnThePhoneUntilTheServerSaysSoThenGoTogether() async {
         let shelved = book()
         let improver = improver()

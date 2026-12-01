@@ -71,7 +71,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showImprovement) {
             ImprovementSheet(copy: copy, settings: improver.settings) { enable, retention, share in
-                improver.answer(enable: enable, retention: retention, share: share)
+                improver.answer(enable: enable, retention: retention, share: share, including: viewModel.lastRecord)
                 showImprovement = false
             }
         }

@@ -374,14 +374,16 @@ final class BookImprover: ObservableObject {
     }
 
     /// The family's answer on the summary page (or a change in Settings).
-    func answer(enable: Bool, retention: ImprovementSettings.Retention, share: Bool) {
+    /// On the summary page, `including` is the reading just finished: the
+    /// sheet offers to make that book better, so it counts too.
+    func answer(enable: Bool, retention: ImprovementSettings.Retention, share: Bool, including reading: ReadingRecord? = nil) {
         var changed = settings
         changed.asked = true
         let sharingChanged = changed.share != share
         changed.share = share
         let retentionChanged = changed.retention != retention
         changed.retention = retention
-        if enable, !changed.enabled { changed.enabledAt = now() }
+        if enable, !changed.enabled { changed.enabledAt = min(now(), reading?.startedAt ?? .distantFuture) }
         changed.enabled = enable
         update(changed)
         if retentionChanged, let client {
