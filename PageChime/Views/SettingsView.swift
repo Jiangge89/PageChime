@@ -303,7 +303,7 @@ extension SettingsView {
     var sharingNote: String {
         let shared = viewModel.shelf.filter { ($0.sharedImprovements?.accepted ?? 0) > 0 }.count
         let thanks = shared > 0
-            ? String(localized: " Your improvements are in the shared plans of \(shared) \(shared == 1 ? "book" : "books"). Thank you!")
+            ? String(localized: " Your improvements are in the shared plans of \(shared) books. Thank you!")
             : ""
         return improver.settings.share
             ? String(localized: "A change goes into a book's shared plan once another family makes the same one, or when you marked that sound wrong yourself.") + thanks

@@ -156,7 +156,7 @@ struct BookReadyView: View {
     private var creditsLine: String? {
         guard let shared = improvement?.sharedImprovements, shared.families > 0 else { return nil }
         let n = shared.families
-        let thanks = String(localized: "\(n) \(n == 1 ? "family" : "families") helped make this book better")
+        let thanks = String(localized: "\(n) families helped make this book better")
         guard shared.version > 1 else { return thanks }
         return String(localized: "Shared plan v\(shared.version): ") + thanks
     }
@@ -166,7 +166,7 @@ struct BookReadyView: View {
         guard let book = improvement, book.isbn != nil else { return nil }
         let shared = book.sharedImprovements
         if let accepted = shared?.accepted, accepted > 0 {
-            return String(localized: "Your improvements were shared with other families (\(accepted) \(accepted == 1 ? "change" : "changes")). Thank you!")
+            return String(localized: "Your improvements were shared with other families (\(accepted) changes). Thank you!")
         }
         if sharingImprovements, let pending = shared?.pending, pending > 0 {
             return String(localized: "Your improvement goes into the shared plan once another family makes the same change.")

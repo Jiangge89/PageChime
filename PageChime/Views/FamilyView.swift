@@ -456,7 +456,7 @@ struct JoinFamilyView: View {
 
     private func previewText(_ preview: InvitePreview) -> String {
         if let inviter = preview.inviter {
-            return String(localized: "\(inviter) invited you. The family has \(preview.members) people.")
+            return String(localized: "\(inviter) invited you to a family of \(preview.members).")
         }
         return String(localized: "You're invited to a family of \(preview.members).")
     }

@@ -42,7 +42,28 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(format: japanese, 2, 5), "このページの効果音 5個中 2個")
     }
 
-    /// Stage K: machine translations, to be reviewed by native speakers.
+    /// Counted sentences are one catalog string each, so no English word is
+    /// pasted into another language and "1 family" agrees with its count.
+    func testCountedSentencesAgreeInEachLanguage() throws {
+        func say(_ key: String, in localization: String, _ arguments: CVarArg...) throws -> String {
+            let format = try bundle(localization).localizedString(forKey: key, value: nil, table: nil)
+            return String(format: format, locale: Locale(identifier: localization), arguments: arguments)
+        }
+        let families = "%lld families helped make this book better"
+        XCTAssertEqual(try say(families, in: "en", 1), "1 family helped make this book better")
+        XCTAssertEqual(try say(families, in: "en", 3), "3 families helped make this book better")
+        XCTAssertEqual(try say(families, in: "es", 1), "1 familia ayudó a mejorar este libro")
+        XCTAssertEqual(try say(families, in: "zh-Hans", 3), "3 个家庭帮这本书变得更好")
+        XCTAssertEqual(try say("%lld people", in: "en", 1), "1 person")
+        XCTAssertEqual(try say("%lld people", in: "de", 2), "2 Personen")
+        XCTAssertEqual(try say("%lld invites not used yet", in: "en", 1), "1 invite not used yet")
+        let invited = "%@ invited you to a family of %lld."
+        XCTAssertEqual(try say(invited, in: "en", "Ana", 1), "Ana invited you to a family of 1.")
+        XCTAssertEqual(try say(invited, in: "de", "Ana", 1), "Ana hat dich in eine Familie mit 1 Person eingeladen.")
+        XCTAssertEqual(try say(invited, in: "pt", "Ana", 4), "Ana convidou você para uma família de 4 pessoas.")
+    }
+
+    /// Stage K: machine translations, reviewed in December 2026.
     func testTheAppIsTranslatedIntoTheNewReadingLanguages() throws {
         let settings = ["es": "Ajustes", "fr": "Réglages", "de": "Einstellungen", "ja": "設定", "ko": "설정", "pt": "Ajustes"]
         for (localization, expected) in settings {

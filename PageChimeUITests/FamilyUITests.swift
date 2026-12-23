@@ -53,7 +53,7 @@ final class FamilyUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["inviteCode"].label, "K7MX-4QPA")
         XCTAssertTrue(app.buttons["shareInvite"].exists)
         app.buttons["inviteDone"].tap()
-        XCTAssertTrue(app.staticTexts["1 invites not used yet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 invite not used yet"].waitForExistence(timeout: 5))
 
         let leave = reveal(app.buttons["leaveFamily"], in: app)
         leave.tap()
