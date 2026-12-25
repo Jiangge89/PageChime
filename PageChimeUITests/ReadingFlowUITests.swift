@@ -503,7 +503,7 @@ final class ReadingFlowUITests: XCTestCase {
         let app = launch(speech: "El perro ladró, luego sonó un trueno y empezó a llover.", appLanguage: "es")
         app.buttons["Idioma de lectura: English"].tap()
         app.buttons["Español"].tap()
-        XCTAssertTrue(app.staticTexts["El menos eficaz en Español: aún no hay lista de palabras clave, así que la mayoría de los sonidos esperan a la IA y llegan tarde"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Menos eficaz en Español: aún no hay lista de palabras clave, así que la mayoría de los sonidos esperan a la IA y llegan tarde"].waitForExistence(timeout: 5))
         app.buttons["Leer sin fotografiar"].tap()
 
         XCTAssertTrue(app.staticTexts["noKeywordsNote"].waitForExistence(timeout: 5))
@@ -512,7 +512,7 @@ final class ReadingFlowUITests: XCTestCase {
         app.buttons["Terminar la lectura"].tap()
         XCTAssertTrue(app.staticTexts["Fin."].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "En Español, leer sin fotos")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "En Español, si lees sin fotos")).firstMatch.exists)
     }
 
     /// Japanese UI, reading in Japanese (no spaces, kanji and kana).

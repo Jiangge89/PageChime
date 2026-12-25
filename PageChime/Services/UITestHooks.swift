@@ -32,6 +32,11 @@ enum UITestHooks {
     /// The whole book as rendered photos, or the one page being retaken;
     /// nil when pages aren't scripted.
     static func bookPhotos(retaking page: Int?) -> [UIImage]? {
+        // Picture files on the Mac, for the App Store screenshots (StoreScreenshots).
+        if isActive, let files = environment["UITEST_PHOTOS"] {
+            let photos = files.components(separatedBy: "||").compactMap(UIImage.init(contentsOfFile:))
+            return page.map { [photos[min(max($0, 1), photos.count) - 1]] } ?? photos
+        }
         let pages = pageTexts
         guard !pages.isEmpty else { return nil }
         if let page { return [renderPage(pages[min(max(page, 1), pages.count) - 1])] }
