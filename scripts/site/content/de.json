@@ -1,0 +1,283 @@
+{
+ "home": {
+  "title": "PageChime: Geräusche zum Vorlesen",
+  "desc": "Lies ein Bilderbuch vor, und seine Geräusche ertönen genau an der richtigen Stelle: Regen, ein Hahn, eine knarrende Tür. Für iPhone und iPad.",
+  "nav": [
+   "So geht’s",
+   "Screenshots",
+   "Fragen"
+  ],
+  "language": "Sprache",
+  "offer": "Diese Seite auf Deutsch lesen",
+  "h1": "Lies vor. Hör die Geschichte.",
+  "lead": "Donner grollt, wenn das Gewitter losbricht. Die Tür knarrt genau dann, wenn du sie öffnest. Du hältst das Buch und dein Kind im Arm; das Handy liegt abgedunkelt daneben.",
+  "soon": "Bald im App Store",
+  "get": "Im App Store laden",
+  "facts": [
+   "iPhone und iPad",
+   "9 Lesesprachen",
+   "Ohne Konto"
+  ],
+  "demo": {
+   "h": "Probier eine Seite aus",
+   "p": "Tippe auf die markierten Wörter. In der App musst du nichts antippen: Jedes Geräusch ertönt, wenn du seine Worte vorliest.",
+   "story": [
+    "Der kleine Fuchs war fast zu Hause, da [thunder:rollte Donner] über den Himmel. [rain_light:Regen prasselte] auf die Bäume. „Schuhu!“, [owl_hoot:rief die Eule]. „Lauf!“",
+    "[door_knock:Klopf, klopf, klopf!], machte der Fuchs. Die alte [door_creak:Tür ging knarrend auf]. Drinnen [campfire:knisterte leise ein Feuer].",
+    "In der Ferne [wolf_howl:heulte ein Wolf] den Mond an. Doch der kleine Fuchs hatte es warm, und der Regen sang ihn in den Schlaf."
+   ]
+  },
+  "features": [
+   [
+    "Nur einmal fotografieren",
+    "Mach von jeder Seite eines gedruckten Buchs ein Foto. PageChime liest den Text, schaut sich die Bilder an und bereitet die Geräusche vor. Danach wartet das Buch in deinem Regal.",
+    "Wenig Zeit? Fotografiere nur das Cover und den Barcode. Hat eine andere Familie die Geräusche für dieses Buch schon geteilt, ist es in Sekunden bereit."
+   ],
+   [
+    "Das richtige Geräusch beim richtigen Wort",
+    "Lies in deinem Tempo, mit verstellter Stimme, Pausen und Zwischenfragen. Jedes Geräusch ertönt bei seinen Worten, und die Seiten blättern von selbst mit.",
+    "Ganz ohne Fotos? Lies einfach los, und PageChime findet beim Zuhören passende Geräusche."
+   ],
+   [
+    "Jeden Abend besser",
+    "Ein Geräusch passt nicht? Tippe beim Vorlesen auf „Falsch“, und es ertönt dort nicht mehr. Schalte „Bücher nach dem Lesen verbessern“ ein, und PageChime stimmt den Rest für den nächsten Abend ab.",
+    ""
+   ],
+   [
+    "Ein Regal für die ganze Familie",
+    "Melde dich mit Apple an, und deine Bücher bleiben dir beim Handywechsel erhalten. Lade deine Familie ein: Wer heute vorliest, findet dasselbe Regal vor, mit allen Verbesserungen.",
+    "Mit PageChime Plus haben in einer Familie bis zu 6 Personen Plus."
+   ]
+  ],
+  "gallery": [
+   "Ein Blick hinein",
+   "Echte Bilder aus der App, mit Bilderbüchern, die wir selbst erfunden haben. Wische zur Seite, um mehr zu sehen."
+  ],
+  "shots": [
+   [
+    "Beim Vorlesen",
+    "Vorlesebildschirm: der Donner von eben in einem leuchtenden Kreis, darunter der gelesene Satz."
+   ],
+   [
+    "Dein Bücherregal",
+    "Startbildschirm: das Bücherregal und die Wege, ein Buch hinzuzufügen."
+   ],
+   [
+    "Seiten fertig",
+    "Die Seiten eines Buchs, jede mit ihren fertigen Geräuschen."
+   ],
+   [
+    "Das Geräusch von eben",
+    "Vorlesebildschirm: Gerade hat eine Tür geknarrt, daneben ein Knopf für „Falsch“."
+   ],
+   [
+    "Ende",
+    "Nach dem Vorlesen: wie viele Geräusche zu hören waren, und Sterne für heute Abend."
+   ],
+   [
+    "Familie",
+    "Die Familienseite: Mitglieder und Einladungsknopf."
+   ]
+  ],
+  "langs": {
+   "h": "Lies in deiner Sprache",
+   "p": [
+    "Deutsch, Englisch, Mandarin, Kantonesisch, Spanisch, Französisch, Japanisch, Koreanisch und Portugiesisch.",
+    "Die ganze App wechselt in die Sprache, in der du vorliest. Du hättest sie lieber in einer anderen? Das geht in den Einstellungen: Eine Familie in Berlin kann chinesische Bücher lesen und die App auf Deutsch nutzen."
+   ],
+   "numbers": [
+    "Lesesprachen",
+    "verschiedene Geräusche",
+    "Personen pro Familie"
+   ]
+  },
+  "privacy": {
+   "h": "Was mit deiner Stimme passiert",
+   "cards": [
+    [
+     "Nie aufgenommen",
+     "iOS macht aus deinem Vorlesen Text. Wir nehmen keinen Ton auf, speichern keinen und laden keinen hoch."
+    ],
+    [
+     "Offen über KI",
+     "Kleine Kopien der Seiten gehen an eine KI (OpenAI), die die Geräusche auswählt, und werden nicht gespeichert. Du kannst das ausschalten."
+    ],
+    [
+     "Keine Werbung, kein Tracking",
+     "Wir zeigen keine Werbung, verkaufen keine Daten und verfolgen dich nicht in anderen Apps."
+    ]
+   ],
+   "link": "Datenschutzerklärung lesen"
+  },
+  "faq": [
+   "Fragen",
+   [
+    [
+     "Ist PageChime kostenlos?",
+     "Vorlesen ist kostenlos, ebenso die Analyse einiger neuer Bücher pro Monat mitsamt ihren Bildern. PageChime Plus analysiert deine neuen Bücher mit ihren Bildern, spielt Geräusche in Echtzeit, wenn du ohne Fotos liest, und umfasst eine Familie mit bis zu 6 Personen. Neue Abonnenten testen 1 Woche kostenlos. Für die KI-Funktionen gelten Grenzen der fairen Nutzung."
+    ],
+    [
+     "Mit welchen Büchern geht das?",
+     "Mit gedruckten Bilderbüchern in einer der neun Sprachen. PageChime liest den Text aus deinen Fotos, das Buch muss also in keinem Katalog stehen."
+    ],
+    [
+     "Muss ich jede Seite fotografieren?",
+     "So klappt es am besten, und du machst es nur einmal. Du kannst auch nur das Cover fotografieren oder gar nichts: Dann gibt es weniger Geräusche, und sie kommen manchmal etwas spät."
+    ],
+    [
+     "Gibt es eine Android-Version?",
+     "Noch nicht: PageChime gibt es für iPhone und iPad. Wenn du es dir für Android wünschst, {android:schreib uns} dein Land und dein Handymodell."
+    ],
+    [
+     "Etwas funktioniert nicht",
+     "Schau auf die {support:Hilfeseite} oder schreib an {mail}."
+    ]
+   ]
+  ],
+  "android": "PageChime für Android",
+  "closing": "Welches Buch heute Abend?",
+  "footer": [
+   "Hilfe und Support",
+   "Datenschutzerklärung"
+  ]
+ },
+ "support": [
+  "Hilfe",
+  "Etwas funktioniert nicht, oder ein Geräusch passt nicht? Schreib an {mail}. Nenn uns möglichst das Buch und die Seite. Wir antworten meist innerhalb von zwei Werktagen.",
+  [
+   [
+    "Die Geräusche folgen meinem Vorlesen nicht",
+    "Prüf, ob PageChime das Mikrofon und die Spracherkennung nutzen darf (iPhone-Einstellungen → PageChime). Lies in deinem gewohnten Tempo an einem ruhigen Ort. Ist ein Geräusch falsch, tippe auf „Falsch“, dann ertönt es dort nicht mehr."
+   ],
+   [
+    "Wie füge ich ein Buch hinzu?",
+    "Scanne den Barcode und das Cover, dann fotografiere die Seiten. Für beliebte Bücher gibt es vielleicht schon einen geteilten Plan, dann reicht das Cover."
+   ],
+   [
+    "Abos",
+    "PageChime Plus wird über Apple abgerechnet. Zum Kündigen oder Ändern öffne iPhone-Einstellungen → dein Name → Abonnements. Um einen Kauf auf einem neuen Handy wiederherzustellen, öffne die Abo-Seite in PageChime und tippe auf den Knopf zum Wiederherstellen von Käufen."
+   ],
+   [
+    "Familien",
+    "Melde dich mit Apple an, gründe unter Einstellungen → Konto eine Familie und verschick den Einladungslink oder -code. Eine Familie zu gründen gehört zu PageChime Plus, und dann haben alle in der Familie Plus, bis zu 6 Personen. Einer Familie beizutreten ist kostenlos. Alle teilen sich das Bücherregal und seine Verbesserungen. Nach dem Verlassen kannst du jederzeit in dieselbe Familie zurück, aber 12 Monate lang keiner anderen beitreten."
+   ],
+   [
+    "Deine Daten löschen",
+    "In den Einstellungen löschst du alle Leseprotokolle oder die hochgeladenen Vorleserunden. Unter Einstellungen → Konto löschst du dein Konto mitsamt Bücherregal. Was wie lange gespeichert wird, steht in der {privacy:Datenschutzerklärung}."
+   ]
+  ]
+ ],
+ "privacy": {
+  "title": "Datenschutzerklärung",
+  "date": "Gültig ab 30. November 2026",
+  "intro": [
+   "PageChime spielt Geräusche, die zur Geschichte passen, während du deinem Kind vorliest. Wir erheben nur, was dafür nötig ist. Wir zeigen keine Werbung, verkaufen keine Daten und verfolgen dich nicht in anderen Apps und auf anderen Websites.",
+   "PageChime wird von duftee herausgegeben, dem Verantwortlichen für die hier beschriebenen Daten. Bei Fragen schreib an {mail}."
+  ],
+  "phone": [
+   "Was auf deinem Handy bleibt",
+   [
+    [
+     "Deine Stimme.",
+     "Die Spracherkennung übernimmt iOS. Wir nehmen keinen Ton auf und laden keinen hoch."
+    ],
+    [
+     "Leseprotokolle.",
+     "Die gehörten Wörter, welche Geräusche ertönten und was du als falsch markiert hast, höchstens 30 Tage lang. Du kannst sie jederzeit in den Einstellungen löschen."
+    ],
+    [
+     "Fotos der Seiten.",
+     "Der Text wird auf deinem Handy gelesen, die Fotos werden nicht aufbewahrt."
+    ]
+   ]
+  ],
+  "server": [
+   "Was unseren Server erreicht",
+   [
+    "Daten",
+    "Wofür",
+    "Wie lange"
+   ],
+   [
+    [
+     "Eine kleine Kopie jeder Seite und die beim Vorlesen gehörten Wörter",
+     "Geräusche in Echtzeit auswählen",
+     "Nicht gespeichert: nach der Analyse verworfen"
+    ],
+    [
+     "Mit „Bücher nach dem Lesen verbessern“: Leseprotokolle und der Text des Buchs",
+     "Die Geräusche dieses Buchs verbessern",
+     "Gelöscht, sobald das Buch verbessert ist; sonst nach 7 oder 30 Tagen, wie du es wählst"
+    ],
+    [
+     "Wenn du angemeldet bist: dein Bücherregal (Titel, ISBN, Text der Seiten, Geräuschpläne, kleine Coverbilder, deine Rückmeldungen)",
+     "Damit deine Bücher dir und deiner Familie erhalten bleiben",
+     "Bis du das Buch oder das Konto löschst"
+    ],
+    [
+     "Dein Anzeigename in einer Familie",
+     "Damit deine Familie weiß, wer du bist",
+     "Bis du die Familie verlässt oder das Konto löschst"
+    ],
+    [
+     "Wann du zuletzt eine Familie verlassen hast, und welche",
+     "Ein Abo gilt für eine Familie: Nach dem Verlassen kannst du 12 Monate lang zurückkehren, aber keiner anderen beitreten",
+     "Bis du eine andere Familie verlässt oder das Konto löschst"
+    ],
+    [
+     "Deine Benutzer-ID von „Mit Apple anmelden“, nur als Hash gespeichert",
+     "Dein Konto erkennen",
+     "Bis du das Konto löschst"
+    ],
+    [
+     "Eine Gerätekennung (Hash eines App-Attest-Schlüssels) und die tägliche Zahl der KI-Nutzungen",
+     "Kostenlose Kontingente und Schutz vor Missbrauch",
+     "Bleibt gespeichert; nur Zahlen"
+    ],
+    [
+     "Transaktionsdaten des Abos",
+     "Dein Abo auf den Handys deiner Familie freischalten",
+     "Bleiben gespeichert"
+    ]
+   ]
+  ],
+  "shared": [
+   "Geteilte Pläne",
+   "Bei Büchern mit Barcode werden die gewählten Geräusche und die Hashes der auslösenden Wörter, die sich nicht in Text zurückverwandeln lassen, zu einem geteilten Plan zusammengeführt, den alle nutzen können. Geteilte Pläne enthalten keinen Buchtext und nichts über dich. Du kannst wählen, Verbesserungen nicht zu teilen."
+  ],
+  "who": [
+   "Wer sie außerdem verarbeitet",
+   [
+    [
+     "OpenAI",
+     "verarbeitet den Text für Echtzeitanalyse und Verbesserungen. Nach den API-Bedingungen von OpenAI wird er nicht zum Trainieren von Modellen verwendet."
+    ],
+    [
+     "Cloudflare",
+     "betreibt unseren Server und unsere Datenbanken."
+    ],
+    [
+     "Apple",
+     "übernimmt Anmeldung, App Attest und Abos."
+    ]
+   ]
+  ],
+  "children": [
+   "Kinder",
+   "PageChime richtet sich an Eltern. Beim Vorlesen können Worte eines Kindes zu hören sein. Deshalb werden Leseprotokolle nur hochgeladen, wenn du das einschaltest. Sie werden so kurz wie möglich aufbewahrt, und du kannst sie jederzeit löschen."
+  ],
+  "choices": [
+   "Was du tun kannst",
+   [
+    "In den Einstellungen kannst du alle Leseprotokolle löschen oder hochgeladene Vorleserunden, die noch nicht verwendet wurden.",
+    "Unter Einstellungen → Konto kannst du dein Konto löschen. Damit werden dein eigenes Bücherregal, dein Anzeigename in der Familie und die Vorleserunden dieses Handys, die noch auf eine Verbesserung warten, gelöscht, und „Mit Apple anmelden“ wird widerrufen. Bücher, die du ins Regal einer Familie gestellt hast, bleiben dort für die anderen (bist du allein in der Familie, werden auch sie und ihr Regal gelöscht); du kannst sie vorher aus dem Familienregal löschen. Von anderen Handys hochgeladene Vorleserunden werden gelöscht, sobald ihr Buch verbessert ist oder ihre Frist abläuft.",
+    "In der EU, im Vereinigten Königreich oder überall mit ähnlichen Gesetzen kannst du unter {mail} Auskunft über deine Daten, ihren Export oder ihre Löschung verlangen."
+   ]
+  ],
+  "changes": [
+   "Änderungen",
+   "Wir sagen dir in der App Bescheid, wenn sich diese Erklärung wesentlich ändert."
+  ],
+  "prevails": "Dies ist eine Übersetzung. Bei Abweichungen gilt die englische Fassung."
+ }
+}

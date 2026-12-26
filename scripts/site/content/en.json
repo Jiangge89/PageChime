@@ -1,0 +1,283 @@
+{
+ "home": {
+  "title": "PageChime: sounds for read-aloud stories",
+  "desc": "Read a picture book aloud, and its sounds play as you reach them: rain, a rooster, a door creaking shut. For iPhone and iPad.",
+  "nav": [
+   "How it works",
+   "Screenshots",
+   "Questions"
+  ],
+  "language": "Language",
+  "offer": "Read this page in English",
+  "h1": "Read aloud. Hear the story.",
+  "lead": "Thunder rolls when the storm breaks. The door creaks just as you open it. You hold the book and your child; the phone lies beside you, dimmed.",
+  "soon": "Coming soon to the App Store",
+  "get": "Download on the App Store",
+  "facts": [
+   "iPhone and iPad",
+   "9 reading languages",
+   "No account needed"
+  ],
+  "demo": {
+   "h": "Try a page",
+   "p": "Tap the marked words. In the app you don’t tap anything: each sound plays when you read its words aloud.",
+   "story": [
+    "Little Fox was almost home when [thunder:thunder rolled] across the sky. [rain_light:Rain began to pour] on the trees. “Whooo,” [owl_hoot:hooted the owl]. “Run!”",
+    "[door_knock:Knock, knock, knock!] went Little Fox. The old [door_creak:door creaked open]. Inside, [campfire:a fire crackled] softly.",
+    "Far away [wolf_howl:a wolf howled] at the moon. But Little Fox was warm and dry, and the rain sang him to sleep."
+   ]
+  },
+  "features": [
+   [
+    "Photograph it once",
+    "Take a picture of each page of a printed book. PageChime reads the words, looks at the pictures and gets the sounds ready. After that, the book waits on your shelf.",
+    "In a hurry? Photograph just the cover and the barcode. If another family has shared the sounds for that book, it’s ready in seconds."
+   ],
+   [
+    "The right sound, right on the word",
+    "Read at your own pace, with voices and pauses and questions in between. Each sound plays at the words it belongs to, and the pages follow your reading by themselves.",
+    "No photos at all? Just start reading, and PageChime listens for sounds as you go."
+   ],
+   [
+    "Better every night",
+    "A sound doesn’t fit? Tap Wrong while you read, and it won’t play there again. Turn on “Improve books after reading”, and PageChime tunes the rest for the next night.",
+    ""
+   ],
+   [
+    "One shelf for the family",
+    "Sign in with Apple, and your books stay with you when you change phones. Invite your family, and whoever reads tonight finds the same shelf, with every improvement.",
+    "With PageChime Plus, a family of up to 6 people all get Plus."
+   ]
+  ],
+  "gallery": [
+   "A look inside",
+   "Real screens from the app, with picture books we made up ourselves. Swipe to see more."
+  ],
+  "shots": [
+   [
+    "Reading",
+    "Reading screen: the word Thunder in a glowing circle, with the line just read below it."
+   ],
+   [
+    "Your shelf",
+    "Home screen: the bookshelf, and the ways to add a book."
+   ],
+   [
+    "Pages ready",
+    "A book’s pages, each with the sounds that are ready."
+   ],
+   [
+    "The sound that just played",
+    "Reading screen: a door creak has just played, with a button to mark it wrong."
+   ],
+   [
+    "The end",
+    "After reading: how many sounds played, and stars for tonight."
+   ],
+   [
+    "Family",
+    "The family page: its members and the invite button."
+   ]
+  ],
+  "langs": {
+   "h": "Read in your language",
+   "p": [
+    "English, Mandarin, Cantonese, Spanish, French, German, Japanese, Korean and Portuguese.",
+    "The whole app switches to the language you read in. If you’d rather keep it in another one, pick that in Settings: a family in Berlin can read Chinese books with the app in German."
+   ],
+   "numbers": [
+    "reading languages",
+    "different sounds",
+    "people in a family"
+   ]
+  },
+  "privacy": {
+   "h": "What happens to your voice",
+   "cards": [
+    [
+     "Never recorded",
+     "iOS turns your reading into words. We don’t record, save or upload any audio."
+    ],
+    [
+     "Clear about AI",
+     "Small copies of the pages go to AI (OpenAI) to choose the sounds, and aren’t kept. You can turn that off."
+    ],
+    [
+     "No ads, no tracking",
+     "We don’t show ads, sell data or follow you across other apps."
+    ]
+   ],
+   "link": "Read the privacy policy"
+  },
+  "faq": [
+   "Questions",
+   [
+    [
+     "Is it free?",
+     "Reading is free, and so are a few new books each month analyzed with their pictures. PageChime Plus adds picture analysis for your new books, live sounds when you read without photos, and a family of up to 6 people. New subscribers get a 1-week free trial. Fair-use limits apply to the AI features."
+    ],
+    [
+     "Which books work?",
+     "Printed picture books in any of the nine languages. PageChime reads the words from your photos, so the book doesn’t have to be in any catalog."
+    ],
+    [
+     "Do I have to photograph every page?",
+     "It gives the best result, and you only do it once. You can also photograph just the cover, or nothing at all: the sounds are then fewer and may come a little late."
+    ],
+    [
+     "Is there an Android version?",
+     "Not yet: PageChime is made for iPhone and iPad. If you’d like it on Android, {android:write to us} with your country and phone model."
+    ],
+    [
+     "Something isn’t working",
+     "See the {support:help page}, or write to {mail}."
+    ]
+   ]
+  ],
+  "android": "PageChime for Android",
+  "closing": "Which book tonight?",
+  "footer": [
+   "Help and Support",
+   "Privacy Policy"
+  ]
+ },
+ "support": [
+  "Support",
+  "Something not working, or a sound that doesn’t fit? Write to {mail}. Tell us the book and the page if you can. We usually reply within two working days.",
+  [
+   [
+    "The sounds don’t follow my reading",
+    "Check that PageChime may use the microphone and speech recognition (iPhone Settings → PageChime). Read at your usual pace in a quiet room. If a sound is wrong, tap Wrong, and it won’t play there again."
+   ],
+   [
+    "How do I add a book?",
+    "Scan the barcode and the cover, then photograph the pages. Popular books may already have a shared plan, so a cover is enough."
+   ],
+   [
+    "Subscriptions",
+    "PageChime Plus is billed by Apple. To cancel or change it, open iPhone Settings → your name → Subscriptions. To restore a purchase on a new phone, open the subscription page in PageChime and tap Restore Purchases."
+   ],
+   [
+    "Families",
+    "Sign in with Apple, create a family in Settings → Account, and send the invite link or code. Creating a family comes with PageChime Plus, and everyone in the family then has Plus too, up to 6 people. Joining a family is free. Everyone in the family shares the bookshelf and its improvements. After leaving a family, you can go back to it at any time, but you can’t join a different family for 12 months."
+   ],
+   [
+    "Deleting your data",
+    "In Settings, delete all reading records, or the readings you’ve uploaded. In Settings → Account, delete your account and its bookshelf. See the {privacy:privacy policy} for what’s kept and for how long."
+   ]
+  ]
+ ],
+ "privacy": {
+  "title": "Privacy Policy",
+  "date": "Effective November 30, 2026",
+  "intro": [
+   "PageChime plays sound effects that match the story while you read aloud to your child. We collect only what that needs. We don’t show ads, don’t sell data, and don’t track you across other apps and websites.",
+   "PageChime is published by duftee, the data controller for the data described here. Write to {mail} with any question."
+  ],
+  "phone": [
+   "What stays on your phone",
+   [
+    [
+     "Your voice.",
+     "Speech recognition is done by iOS. We don’t record or upload audio."
+    ],
+    [
+     "Reading records.",
+     "The words heard, which sounds played and what you marked wrong, kept for up to 30 days. You can delete them in Settings at any time."
+    ],
+    [
+     "Page photos.",
+     "The text is read on your phone, and the photos aren’t kept."
+    ]
+   ]
+  ],
+  "server": [
+   "What reaches our server",
+   [
+    "Data",
+    "Why",
+    "How long"
+   ],
+   [
+    [
+     "A small copy of each page, and the words heard while reading",
+     "To choose sounds in real time",
+     "Not kept: discarded once analyzed"
+    ],
+    [
+     "With “Improve books after reading” on: reading records and the book’s text",
+     "To improve that book’s sounds",
+     "Deleted as soon as the book is improved; otherwise after 7 or 30 days, as you choose"
+    ],
+    [
+     "When signed in: your bookshelf (titles, ISBNs, page text, sound plans, small cover pictures, your feedback)",
+     "So your books follow you and your family",
+     "Until you delete the book or the account"
+    ],
+    [
+     "Your display name in a family",
+     "So your family knows who you are",
+     "Until you leave the family or delete the account"
+    ],
+    [
+     "When you last left a family, and which one",
+     "A subscription covers one family: for 12 months after leaving, you can go back but not join a different family",
+     "Until you leave another family or delete the account"
+    ],
+    [
+     "Your Sign in with Apple user ID, stored only as a hash",
+     "To recognize your account",
+     "Until you delete the account"
+    ],
+    [
+     "A device identifier (a hash of an App Attest key) and daily AI usage counts",
+     "Free limits and preventing abuse",
+     "Kept; numbers only"
+    ],
+    [
+     "Subscription transaction details",
+     "To unlock your subscription on your family’s phones",
+     "Kept"
+    ]
+   ]
+  ],
+  "shared": [
+   "Shared plans",
+   "For books with a barcode, sound choices and hashed trigger phrases, which can’t be turned back into text, are combined into a shared plan that everyone can use. Shared plans contain no book text and nothing about you. You can choose not to share improvements."
+  ],
+  "who": [
+   "Who else processes it",
+   [
+    [
+     "OpenAI",
+     "processes the text for live analysis and improvements. Under OpenAI’s API terms, it isn’t used to train models."
+    ],
+    [
+     "Cloudflare",
+     "hosts our server and databases."
+    ],
+    [
+     "Apple",
+     "handles sign-in, App Attest and subscriptions."
+    ]
+   ]
+  ],
+  "children": [
+   "Children",
+   "PageChime is meant for parents. A child’s words may be heard while reading, so reading records aren’t uploaded unless you turn that on. They’re kept as briefly as possible, and you can delete them at any time."
+  ],
+  "choices": [
+   "Your choices",
+   [
+    "In Settings, you can delete all reading records, or delete readings you’ve uploaded that haven’t been used yet.",
+    "In Settings → Account, you can delete your account. This deletes your own bookshelf, your family display name and this phone’s readings still waiting for improvement, and revokes Sign in with Apple. Books you put on a family’s shelf stay there for the rest of your family (if you’re the only one in it, the family and its shelf are deleted too); you can delete them from the family’s shelf first. Readings other phones uploaded are deleted as soon as their book is improved, or when their time is up.",
+    "In the EU, the UK, or anywhere with similar laws, you can ask to access, export or delete your data at {mail}."
+   ]
+  ],
+  "changes": [
+   "Changes",
+   "We’ll tell you in the app if this policy changes in a meaningful way."
+  ],
+  "prevails": "This English version prevails over the translations."
+ }
+}

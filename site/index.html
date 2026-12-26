@@ -3,31 +3,157 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PageChime</title>
-<meta name="description" content="Sound effects that follow the story while you read aloud to your child.">
+<title>PageChime: sounds for read-aloud stories</title>
+<meta name="description" content="Read a picture book aloud, and its sounds play as you reach them: rain, a rooster, a door creaking shut. For iPhone and iPad.">
+<meta name="theme-color" content="#0f1430">
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="canonical" href="https://pagechime.cliffdao.com/">
+<link rel="alternate" hreflang="en" href="https://pagechime.cliffdao.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://pagechime.cliffdao.com/zh-hans/">
+<link rel="alternate" hreflang="zh-Hant" href="https://pagechime.cliffdao.com/zh-hant/">
+<link rel="alternate" hreflang="es" href="https://pagechime.cliffdao.com/es/">
+<link rel="alternate" hreflang="fr" href="https://pagechime.cliffdao.com/fr/">
+<link rel="alternate" hreflang="de" href="https://pagechime.cliffdao.com/de/">
+<link rel="alternate" hreflang="ja" href="https://pagechime.cliffdao.com/ja/">
+<link rel="alternate" hreflang="ko" href="https://pagechime.cliffdao.com/ko/">
+<link rel="alternate" hreflang="pt" href="https://pagechime.cliffdao.com/pt/">
+<link rel="alternate" hreflang="x-default" href="https://pagechime.cliffdao.com/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PageChime: sounds for read-aloud stories">
+<meta property="og:description" content="Read a picture book aloud, and its sounds play as you reach them: rain, a rooster, a door creaking shut. For iPhone and iPad.">
+<meta property="og:url" content="https://pagechime.cliffdao.com/">
+<meta property="og:image" content="https://pagechime.cliffdao.com/img/en/card.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<main>
-<header class="site">
-  <img src="/icon.png" alt="">
-  <a href="/">PageChime</a>
-  <nav><a href="/privacy/">Privacy</a><a href="/support/">Support</a></nav>
+<p class="offer" id="offer" hidden><a></a></p>
+<header class="bar">
+  <a class="brand" href="/"><img src="/icon.png" alt="" width="36" height="36">PageChime</a>
+  <nav><a href="#how">How it works</a><a href="#screens">Screenshots</a><a href="#faq">Questions</a></nav>
+  <details class="langs"><summary aria-label="Language">English</summary><ul><li><a href="/" lang="en" hreflang="en" aria-current="page">English</a></li><li><a href="/zh-hans/" lang="zh-Hans" hreflang="zh-Hans">简体中文</a></li><li><a href="/zh-hant/" lang="zh-Hant" hreflang="zh-Hant">繁體中文</a></li><li><a href="/es/" lang="es" hreflang="es">Español</a></li><li><a href="/fr/" lang="fr" hreflang="fr">Français</a></li><li><a href="/de/" lang="de" hreflang="de">Deutsch</a></li><li><a href="/ja/" lang="ja" hreflang="ja">日本語</a></li><li><a href="/ko/" lang="ko" hreflang="ko">한국어</a></li><li><a href="/pt/" lang="pt" hreflang="pt">Português</a></li></ul></details>
 </header>
-
+<main class="wrap">
 <div class="hero">
-  <img src="/icon.png" alt="PageChime">
-  <h1>PageChime</h1>
-  <p>Read aloud, and the story's sounds play as you reach them: rain, a rooster, a door creaking shut.</p>
-  <p lang="zh-Hans">给孩子读书时，故事里的声音随着你读到那里响起。</p>
-  <div class="android">
-    <p>PageChime is made for iPhone and iPad. Want it on Android? <a href="mailto:pagechime@cliffdao.com?subject=PageChime%20for%20Android">Write to us</a> with your country and phone model.</p>
-    <p lang="zh-Hans">PageChime 目前只有 iPhone 和 iPad 版。想要安卓版？<a href="mailto:pagechime@cliffdao.com?subject=PageChime%20%E5%AE%89%E5%8D%93%E7%89%88">写信告诉我们</a>，请写上你所在的国家或地区和手机型号。</p>
+  <div class="intro">
+    <h1><span>Read aloud.</span> <span>Hear the story.</span></h1>
+    <p class="lead">Thunder rolls when the storm breaks. The door creaks just as you open it. You hold the book and your child; the phone lies beside you, dimmed.</p>
+    <p class="cta"><span class="btn soon">Coming soon to the App Store</span></p>
+    <ul class="facts"><li>iPhone and iPad</li><li>9 reading languages</li><li>No account needed</li></ul>
   </div>
+  <div class="stage"><i class="ring"></i><i class="ring"></i><i class="ring"></i><div class="phone"><img src="/img/en/reading.webp" width="640" height="1390" alt="Reading screen: the word Thunder in a glowing circle, with the line just read below it." fetchpriority="high"></div></div>
 </div>
 
-<footer>© 2026 duftee · <a href="/privacy/">Privacy</a> · <a href="/support/">Support</a></footer>
+<section class="try rv" id="try">
+  <h2>Try a page</h2>
+  <p class="sub">Tap the marked words. In the app you don’t tap anything: each sound plays when you read its words aloud.</p>
+  <div class="book">
+    <img src="/img/fox.webp" width="1100" height="950" alt="" loading="lazy">
+    <div class="text"><p>Little Fox was almost home when <span class="cue" role="button" tabindex="0" data-sound="thunder" data-name="Thunder">thunder rolled</span> across the sky. <span class="cue" role="button" tabindex="0" data-sound="rain_light" data-name="Light rain" data-loop>Rain began to pour</span> on the trees. “Whooo,” <span class="cue" role="button" tabindex="0" data-sound="owl_hoot" data-name="Owl hoot">hooted the owl</span>. “Run!”</p><p><span class="cue" role="button" tabindex="0" data-sound="door_knock" data-name="Door knock">Knock, knock, knock!</span> went Little Fox. The old <span class="cue" role="button" tabindex="0" data-sound="door_creak" data-name="Door creak">door creaked open</span>. Inside, <span class="cue" role="button" tabindex="0" data-sound="campfire" data-name="Campfire" data-loop>a fire crackled</span> softly.</p><p>Far away <span class="cue" role="button" tabindex="0" data-sound="wolf_howl" data-name="Wolf howl">a wolf howled</span> at the moon. But Little Fox was warm and dry, and the rain sang him to sleep.</p><p class="now" aria-live="polite"></p></div>
+  </div>
+</section>
+
+<section id="how">
+<article class="feature rv"><div class="copy"><h2>Photograph it once</h2><p>Take a picture of each page of a printed book. PageChime reads the words, looks at the pictures and gets the sounds ready. After that, the book waits on your shelf.</p><p class="note">In a hurry? Photograph just the cover and the barcode. If another family has shared the sounds for that book, it’s ready in seconds.</p></div><div class="shots"><div class="phone"><img src="/img/en/home.webp" width="640" height="1390" alt="Home screen: the bookshelf, and the ways to add a book." loading="lazy"></div><div class="phone"><img src="/img/en/pages.webp" width="640" height="1390" alt="A book’s pages, each with the sounds that are ready." loading="lazy"></div></div></article>
+<article class="feature rv"><div class="copy"><h2>The right sound, right on the word</h2><p>Read at your own pace, with voices and pauses and questions in between. Each sound plays at the words it belongs to, and the pages follow your reading by themselves.</p><p class="note">No photos at all? Just start reading, and PageChime listens for sounds as you go.</p></div><div class="shots"><div class="phone"><img src="/img/en/door.webp" width="640" height="1390" alt="Reading screen: a door creak has just played, with a button to mark it wrong." loading="lazy"></div></div></article>
+<article class="feature rv"><div class="copy"><h2>Better every night</h2><p>A sound doesn’t fit? Tap Wrong while you read, and it won’t play there again. Turn on “Improve books after reading”, and PageChime tunes the rest for the next night.</p></div><div class="shots"><div class="phone"><img src="/img/en/recap.webp" width="640" height="1390" alt="After reading: how many sounds played, and stars for tonight." loading="lazy"></div></div></article>
+<article class="feature rv"><div class="copy"><h2>One shelf for the family</h2><p>Sign in with Apple, and your books stay with you when you change phones. Invite your family, and whoever reads tonight finds the same shelf, with every improvement.</p><p class="note">With PageChime Plus, a family of up to 6 people all get Plus.</p></div><div class="shots"><div class="phone"><img src="/img/en/family.webp" width="640" height="1390" alt="The family page: its members and the invite button." loading="lazy"></div></div></article>
+</section>
+
+<section id="screens" class="rv">
+  <h2>A look inside</h2>
+  <p class="sub">Real screens from the app, with picture books we made up ourselves. Swipe to see more.</p>
+  <div class="gallery" tabindex="0" role="group" aria-label="Screenshots"><figure><div class="phone"><img src="/img/en/reading.webp" width="640" height="1390" alt="Reading screen: the word Thunder in a glowing circle, with the line just read below it." loading="lazy"></div><figcaption>Reading</figcaption></figure><figure><div class="phone"><img src="/img/en/home.webp" width="640" height="1390" alt="Home screen: the bookshelf, and the ways to add a book." loading="lazy"></div><figcaption>Your shelf</figcaption></figure><figure><div class="phone"><img src="/img/en/pages.webp" width="640" height="1390" alt="A book’s pages, each with the sounds that are ready." loading="lazy"></div><figcaption>Pages ready</figcaption></figure><figure><div class="phone"><img src="/img/en/door.webp" width="640" height="1390" alt="Reading screen: a door creak has just played, with a button to mark it wrong." loading="lazy"></div><figcaption>The sound that just played</figcaption></figure><figure><div class="phone"><img src="/img/en/recap.webp" width="640" height="1390" alt="After reading: how many sounds played, and stars for tonight." loading="lazy"></div><figcaption>The end</figcaption></figure><figure><div class="phone"><img src="/img/en/family.webp" width="640" height="1390" alt="The family page: its members and the invite button." loading="lazy"></div><figcaption>Family</figcaption></figure></div>
+</section>
+
+<section class="about rv">
+  <div><h2>Read in your language</h2><p>English, Mandarin, Cantonese, Spanish, French, German, Japanese, Korean and Portuguese.</p><p>The whole app switches to the language you read in. If you’d rather keep it in another one, pick that in Settings: a family in Berlin can read Chinese books with the app in German.</p></div>
+  <ul class="numbers"><li><b>9</b><span>reading languages</span></li><li><b>70</b><span>different sounds</span></li><li><b>6</b><span>people in a family</span></li></ul>
+</section>
+
+<section class="rv">
+  <h2>What happens to your voice</h2>
+  <div class="cards"><div class="card"><h3>Never recorded</h3><p>iOS turns your reading into words. We don’t record, save or upload any audio.</p></div><div class="card"><h3>Clear about AI</h3><p>Small copies of the pages go to AI (OpenAI) to choose the sounds, and aren’t kept. You can turn that off.</p></div><div class="card"><h3>No ads, no tracking</h3><p>We don’t show ads, sell data or follow you across other apps.</p></div></div>
+  <p><a href="/privacy/">Read the privacy policy</a></p>
+</section>
+
+<section id="faq" class="rv">
+  <h2>Questions</h2>
+<details><summary>Is it free?</summary><p>Reading is free, and so are a few new books each month analyzed with their pictures. PageChime Plus adds picture analysis for your new books, live sounds when you read without photos, and a family of up to 6 people. New subscribers get a 1-week free trial. Fair-use limits apply to the AI features.</p></details>
+<details><summary>Which books work?</summary><p>Printed picture books in any of the nine languages. PageChime reads the words from your photos, so the book doesn’t have to be in any catalog.</p></details>
+<details><summary>Do I have to photograph every page?</summary><p>It gives the best result, and you only do it once. You can also photograph just the cover, or nothing at all: the sounds are then fewer and may come a little late.</p></details>
+<details><summary>Is there an Android version?</summary><p>Not yet: PageChime is made for iPhone and iPad. If you’d like it on Android, <a href="mailto:pagechime@cliffdao.com?subject=PageChime%20for%20Android">write to us</a> with your country and phone model.</p></details>
+<details><summary>Something isn’t working</summary><p>See the <a href="/support/">help page</a>, or write to <a href="mailto:pagechime@cliffdao.com">pagechime@cliffdao.com</a>.</p></details>
+</section>
+
+<section class="closing rv">
+  <img src="/icon.png" alt="" width="88" height="88">
+  <h2>Which book tonight?</h2>
+  <p class="cta"><span class="btn soon">Coming soon to the App Store</span></p>
+</section>
 </main>
+<footer class="foot"><nav><a href="/support/">Help and Support</a><a href="/privacy/">Privacy Policy</a></nav><span>© 2026 duftee</span></footer>
+<script>
+(function () {
+  // Offers the reader's own language, unless they picked one from the menu.
+  var offers = {"zh-hans": ["用简体中文看这个页面", "/zh-hans/"], "zh-hant": ["用繁體中文看這個頁面", "/zh-hant/"], "es": ["Leer esta página en español", "/es/"], "fr": ["Lire cette page en français", "/fr/"], "de": ["Diese Seite auf Deutsch lesen", "/de/"], "ja": ["このページを日本語で読む", "/ja/"], "ko": ["이 페이지를 한국어로 보기", "/ko/"], "pt": ["Ler esta página em português", "/pt/"]}, store = {};
+  try { store = localStorage; } catch (e) {}
+  var menu = document.querySelector(".langs");
+  menu.addEventListener("click", function (e) { if (e.target.closest("a")) try { store.setItem("picked", "1"); } catch (e) {} });
+  document.addEventListener("click", function (e) { if (!menu.contains(e.target)) menu.open = false; });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu.open = false; });
+  var want = (navigator.language || "").toLowerCase();
+  want = want.indexOf("zh") === 0 || want.indexOf("yue") === 0 ? (/hant|tw|hk|mo|yue/.test(want) ? "zh-hant" : "zh-hans") : want.split("-")[0];
+  if (offers[want] && !store.picked) {
+    var offer = document.getElementById("offer"), link = offer.firstChild;
+    link.textContent = offers[want][0]; link.href = offers[want][1]; link.lang = want; offer.hidden = false;
+  }
+})();
+</script>
+<script>
+(function () {
+  // The page to try: a marked word plays its sound; rain and fire go on
+  // until tapped again, under the others.
+  var players = {}, now = document.querySelector(".now"), cues = document.querySelectorAll(".cue");
+  function show() {
+    var on = [];
+    cues.forEach(function (cue) { if (cue.classList.contains("on")) on.push(cue.dataset.name); });
+    now.textContent = on.join(" · ");
+  }
+  function press(cue) {
+    var player = players[cue.dataset.sound];
+    if (!player) {
+      player = players[cue.dataset.sound] = new Audio("/sounds/" + cue.dataset.sound + ".m4a");
+      player.loop = "loop" in cue.dataset;
+      player.volume = player.loop ? 0.5 : 0.9;
+      ["ended", "pause", "error"].forEach(function (name) {
+        player.addEventListener(name, function () { cue.classList.remove("on"); show(); });
+      });
+    }
+    if (!player.paused) { player.pause(); player.currentTime = 0; return; }
+    player.currentTime = 0;
+    cue.classList.add("on");
+    show();
+    player.play().catch(function () { cue.classList.remove("on"); show(); });
+  }
+  cues.forEach(function (cue) {
+    cue.addEventListener("click", function () { press(cue); });
+    cue.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); press(cue); } });
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) Object.keys(players).forEach(function (name) { players[name].pause(); });
+  });
+
+  // Sections rise in as they're reached.
+  if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var seen = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) { if (entry.isIntersecting) { entry.target.classList.remove("wait"); seen.unobserve(entry.target); } });
+  }, { rootMargin: "0px 0px 15% 0px" });
+  document.querySelectorAll(".rv").forEach(function (part) {
+    if (part.getBoundingClientRect().top > innerHeight) { part.classList.add("wait"); seen.observe(part); }
+  });
+})();
+</script>
 </body>
 </html>

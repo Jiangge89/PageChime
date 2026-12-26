@@ -1,0 +1,283 @@
+{
+ "home": {
+  "title": "PageChime: sons para ler em voz alta",
+  "desc": "Leia um livro ilustrado em voz alta, e os sons tocam bem na hora em que você chega a eles: chuva, um galo, uma porta rangendo. Para iPhone e iPad.",
+  "nav": [
+   "Como funciona",
+   "Telas",
+   "Perguntas"
+  ],
+  "language": "Idioma",
+  "offer": "Ler esta página em português",
+  "h1": "Leia em voz alta. Ouça a história.",
+  "lead": "O trovão ribomba quando cai a tempestade. A porta range bem na hora em que você a abre. Você segura o livro e abraça seu filho; o celular fica ao lado, com a tela escurecida.",
+  "soon": "Em breve na App Store",
+  "get": "Baixar na App Store",
+  "facts": [
+   "iPhone e iPad",
+   "9 idiomas de leitura",
+   "Sem criar conta"
+  ],
+  "demo": {
+   "h": "Experimente uma página",
+   "p": "Toque nas palavras marcadas. No app você não toca em nada: cada som sai quando você lê aquelas palavras em voz alta.",
+   "story": [
+    "A raposinha estava quase em casa quando [thunder:o trovão ecoou] pelo céu. [rain_light:A chuva começou a cair] nas árvores. “Uuu!”, [owl_hoot:piou a coruja]. “Corra!”",
+    "[door_knock:Toc, toc, toc!], bateu a raposinha. A velha [door_creak:porta se abriu rangendo]. Lá dentro, [campfire:o fogo crepitava] baixinho.",
+    "Ao longe, [wolf_howl:um lobo uivava] para a lua. Mas a raposinha estava quentinha e seca, e a chuva a embalou até dormir."
+   ]
+  },
+  "features": [
+   [
+    "Fotografe uma única vez",
+    "Tire uma foto de cada página de um livro impresso. O PageChime lê o texto, olha as ilustrações e prepara os sons. Depois disso, o livro fica esperando na sua estante.",
+    "Com pressa? Fotografe só a capa e o código de barras. Se outra família já compartilhou os sons desse livro, ele fica pronto em segundos."
+   ],
+   [
+    "O som certo, na palavra certa",
+    "Leia no seu ritmo, com vozes, pausas e perguntas no meio. Cada som toca nas palavras certas, e as páginas acompanham a leitura sozinhas.",
+    "Sem nenhuma foto? É só começar a ler, e o PageChime encontra os sons enquanto ouve você."
+   ],
+   [
+    "Melhor a cada noite",
+    "Um som não combina? Toque em “Errado” durante a leitura, e ele não toca mais ali. Ative “Melhorar os livros depois da leitura”, e o PageChime ajusta o resto para a noite seguinte.",
+    ""
+   ],
+   [
+    "Uma estante para a família toda",
+    "Inicie sessão com a Apple, e seus livros continuam com você quando trocar de celular. Convide a família: quem for ler hoje encontra a mesma estante, com todas as melhorias.",
+    "Com o PageChime Plus, uma família de até 6 pessoas tem Plus para todos."
+   ]
+  ],
+  "gallery": [
+   "Uma olhada por dentro",
+   "Telas reais do app, com livros inventados por nós. Deslize para ver mais."
+  ],
+  "shots": [
+   [
+    "Durante a leitura",
+    "Tela de leitura: o trovão que acabou de tocar em um círculo iluminado e, abaixo, a frase lida."
+   ],
+   [
+    "Sua estante",
+    "Tela inicial: a estante e as formas de adicionar um livro."
+   ],
+   [
+    "Páginas prontas",
+    "As páginas de um livro, cada uma com seus sons prontos."
+   ],
+   [
+    "O som que acabou de tocar",
+    "Tela de leitura: uma porta acabou de ranger, com um botão para marcar como errado."
+   ],
+   [
+    "Fim",
+    "Depois da leitura: quantos sons tocaram e as estrelas da noite."
+   ],
+   [
+    "Família",
+    "A página da família: os membros e o botão de convite."
+   ]
+  ],
+  "langs": {
+   "h": "Leia no seu idioma",
+   "p": [
+    "Português, inglês, mandarim, cantonês, espanhol, francês, alemão, japonês e coreano.",
+    "O app inteiro muda para o idioma em que você lê. Prefere usar outro? Escolha nos Ajustes: uma família em Berlim pode ler livros em chinês com o app em alemão."
+   ],
+   "numbers": [
+    "idiomas de leitura",
+    "sons diferentes",
+    "pessoas por família"
+   ]
+  },
+  "privacy": {
+   "h": "O que acontece com a sua voz",
+   "cards": [
+    [
+     "Nunca é gravada",
+     "O iOS transforma a sua leitura em texto. Não gravamos, guardamos nem enviamos nenhum áudio."
+    ],
+    [
+     "Transparência sobre a IA",
+     "Cópias pequenas das páginas vão para a IA (OpenAI) escolher os sons e não são mantidas. Você pode desativar isso."
+    ],
+    [
+     "Sem anúncios, sem rastreamento",
+     "Não exibimos anúncios, não vendemos dados nem seguimos você em outros apps."
+    ]
+   ],
+   "link": "Ler a Política de Privacidade"
+  },
+  "faq": [
+   "Perguntas",
+   [
+    [
+     "É grátis?",
+     "Ler é grátis, assim como a análise com ilustrações de alguns livros novos por mês. O PageChime Plus inclui a análise com ilustrações dos seus livros novos, sons em tempo real quando você lê sem fotos e uma família de até 6 pessoas. Novos assinantes têm 1 semana de teste grátis. Os recursos de IA têm limites de uso justo."
+    ],
+    [
+     "Com quais livros funciona?",
+     "Com livros ilustrados impressos em qualquer um dos nove idiomas. O PageChime lê o texto das suas fotos, então o livro não precisa estar em nenhum catálogo."
+    ],
+    [
+     "Preciso fotografar todas as páginas?",
+     "É o que dá o melhor resultado, e só se faz uma vez. Você também pode fotografar só a capa, ou nada: aí os sons são menos e podem atrasar um pouco."
+    ],
+    [
+     "Tem versão para Android?",
+     "Ainda não: o PageChime é para iPhone e iPad. Se você quer no Android, {android:escreva para nós} dizendo seu país e o modelo do celular."
+    ],
+    [
+     "Algo não funciona",
+     "Veja a {support:página de ajuda} ou escreva para {mail}."
+    ]
+   ]
+  ],
+  "android": "PageChime para Android",
+  "closing": "Qual livro hoje à noite?",
+  "footer": [
+   "Ajuda e suporte",
+   "Política de Privacidade"
+  ]
+ },
+ "support": [
+  "Ajuda",
+  "Algo não funciona, ou um som não combina? Escreva para {mail}. Se puder, diga o livro e a página. Costumamos responder em até dois dias úteis.",
+  [
+   [
+    "Os sons não acompanham minha leitura",
+    "Verifique se o PageChime pode usar o microfone e o reconhecimento de fala (Ajustes do iPhone → PageChime). Leia no seu ritmo de sempre, em um lugar silencioso. Se um som estiver errado, toque em “Errado”, e ele não toca mais ali."
+   ],
+   [
+    "Como adiciono um livro?",
+    "Escaneie o código de barras e a capa e depois fotografe as páginas. Livros populares talvez já tenham um plano compartilhado: aí basta a capa."
+   ],
+   [
+    "Assinaturas",
+    "O PageChime Plus é cobrado pela Apple. Para cancelar ou alterar, abra Ajustes do iPhone → seu nome → Assinaturas. Para restaurar uma compra em um celular novo, abra a página de assinatura no PageChime e toque no botão de restaurar compras."
+   ],
+   [
+    "Famílias",
+    "Inicie sessão com a Apple, crie uma família em Ajustes → Conta e envie o link ou o código de convite. Criar uma família faz parte do PageChime Plus, e aí todos na família têm Plus, até 6 pessoas. Entrar em uma família é grátis. Todos compartilham a estante e as melhorias. Depois de sair, você pode voltar para a mesma família quando quiser, mas não entrar em outra por 12 meses."
+   ],
+   [
+    "Apagar seus dados",
+    "Nos Ajustes, apague todos os registros de leitura ou as leituras enviadas. Em Ajustes → Conta, apague sua conta e a estante. Veja na {privacy:Política de Privacidade} o que é guardado e por quanto tempo."
+   ]
+  ]
+ ],
+ "privacy": {
+  "title": "Política de Privacidade",
+  "date": "Em vigor desde 30 de novembro de 2026",
+  "intro": [
+   "O PageChime toca efeitos sonoros que acompanham a história enquanto você lê em voz alta para seu filho. Coletamos apenas o necessário para isso. Não exibimos anúncios, não vendemos dados nem rastreamos você em outros apps e sites.",
+   "O PageChime é publicado pela duftee, controladora dos dados descritos aqui. Em caso de dúvida, escreva para {mail}."
+  ],
+  "phone": [
+   "O que fica no seu celular",
+   [
+    [
+     "Sua voz.",
+     "O reconhecimento de fala é feito pelo iOS. Não gravamos nem enviamos áudio."
+    ],
+    [
+     "Registros de leitura.",
+     "As palavras ouvidas, os sons que tocaram e o que você marcou como errado, guardados por até 30 dias. Você pode apagá-los nos Ajustes a qualquer momento."
+    ],
+    [
+     "Fotos das páginas.",
+     "O texto é lido no seu celular, e as fotos não são guardadas."
+    ]
+   ]
+  ],
+  "server": [
+   "O que chega ao nosso servidor",
+   [
+    "Dados",
+    "Por quê",
+    "Por quanto tempo"
+   ],
+   [
+    [
+     "Uma cópia pequena de cada página e as palavras ouvidas durante a leitura",
+     "Escolher os sons em tempo real",
+     "Não são guardadas: descartadas após a análise"
+    ],
+    [
+     "Com “Melhorar os livros depois da leitura” ativado: registros de leitura e o texto do livro",
+     "Melhorar os sons desse livro",
+     "Apagados assim que o livro é melhorado; caso contrário, após 7 ou 30 dias, como você escolher"
+    ],
+    [
+     "Com a sessão iniciada: sua estante (títulos, ISBNs, texto das páginas, planos de som, imagens pequenas das capas, seus comentários)",
+     "Para que seus livros acompanhem você e sua família",
+     "Até você apagar o livro ou a conta"
+    ],
+    [
+     "Seu nome de exibição em uma família",
+     "Para que sua família saiba quem você é",
+     "Até você sair da família ou apagar a conta"
+    ],
+    [
+     "Quando você saiu de uma família pela última vez, e de qual",
+     "Uma assinatura cobre uma família: por 12 meses após sair, você pode voltar, mas não entrar em outra",
+     "Até você sair de outra família ou apagar a conta"
+    ],
+    [
+     "Seu ID de usuário do Iniciar sessão com a Apple, guardado apenas como hash",
+     "Reconhecer sua conta",
+     "Até você apagar a conta"
+    ],
+    [
+     "Um identificador do dispositivo (hash de uma chave do App Attest) e a contagem diária de uso da IA",
+     "Limites gratuitos e prevenção de abusos",
+     "Mantidos; apenas números"
+    ],
+    [
+     "Detalhes das transações da assinatura",
+     "Liberar sua assinatura nos celulares da família",
+     "Mantidos"
+    ]
+   ]
+  ],
+  "shared": [
+   "Planos compartilhados",
+   "Nos livros com código de barras, os sons escolhidos e os hashes das frases que os acionam, que não podem ser transformados de volta em texto, são reunidos em um plano compartilhado que todos podem usar. Os planos compartilhados não contêm texto do livro nem nada sobre você. Você pode optar por não compartilhar as melhorias."
+  ],
+  "who": [
+   "Quem mais trata os dados",
+   [
+    [
+     "OpenAI",
+     "processa o texto para a análise em tempo real e as melhorias. Pelos termos da API da OpenAI, ele não é usado para treinar modelos."
+    ],
+    [
+     "Cloudflare",
+     "hospeda nosso servidor e nossos bancos de dados."
+    ],
+    [
+     "Apple",
+     "cuida do início de sessão, do App Attest e das assinaturas."
+    ]
+   ]
+  ],
+  "children": [
+   "Crianças",
+   "O PageChime é feito para pais e mães. Palavras de uma criança podem ser ouvidas durante a leitura, por isso os registros de leitura só são enviados se você ativar essa opção. Eles são guardados pelo menor tempo possível, e você pode apagá-los a qualquer momento."
+  ],
+  "choices": [
+   "Suas escolhas",
+   [
+    "Nos Ajustes, você pode apagar todos os registros de leitura ou as leituras enviadas que ainda não foram usadas.",
+    "Em Ajustes → Conta, você pode apagar sua conta. Isso apaga sua própria estante, seu nome de exibição na família e as leituras deste celular que ainda aguardam melhoria, e revoga o Iniciar sessão com a Apple. Os livros que você colocou na estante de uma família continuam lá para os outros membros (se você for a única pessoa nela, a família e a estante também são apagadas); você pode apagá-los antes da estante da família. As leituras enviadas por outros celulares são apagadas assim que o livro é melhorado ou quando o prazo termina.",
+    "Na UE, no Reino Unido ou em qualquer lugar com leis semelhantes, você pode pedir para acessar, exportar ou apagar seus dados em {mail}."
+   ]
+  ],
+  "changes": [
+   "Alterações",
+   "Avisaremos no app se esta política mudar de forma relevante."
+  ],
+  "prevails": "Esta é uma tradução. Em caso de diferença, vale a versão em inglês."
+ }
+}

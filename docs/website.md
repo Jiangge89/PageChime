@@ -1,18 +1,28 @@
 # 网站：pagechime.cliffdao.com
 
-隐私政策和帮助页面，给 App Store Connect 和 App 里的链接用。
+App 的介绍、帮助和隐私政策，用 App 支持的全部 9 种语言。App 里的链接和 App Store Connect 都指到这里。
 
 | 页面 | 网址 | 文件 |
 |---|---|---|
-| 首页 | https://pagechime.cliffdao.com/ | `site/index.html` |
-| 隐私政策 | https://pagechime.cliffdao.com/privacy/ | `site/privacy/index.html` |
-| 帮助 | https://pagechime.cliffdao.com/support/ | `site/support/index.html` |
-| 家庭邀请 | https://pagechime.cliffdao.com/join/<邀请码> | `site/join/index.html`（`_redirects` 把所有 `/join/…` 指到这一页，页面从地址里读邀请码） |
+| 首页 | `/`（英文），`/zh-hans/`、`/zh-hant/`、`/es/`、`/fr/`、`/de/`、`/ja/`、`/ko/`、`/pt/` | 生成 |
+| 帮助 | 同上，后面加 `support/`，例如 `/support/`、`/ja/support/` | 生成 |
+| 隐私政策 | 同上，后面加 `privacy/`；以英文版为准 | 生成 |
+| 家庭邀请 | https://pagechime.cliffdao.com/join/<邀请码> | `site/join/index.html`，手写（`_redirects` 把所有 `/join/…` 指到这一页，页面从地址里读邀请码） |
 | 通用链接 | https://pagechime.cliffdao.com/.well-known/apple-app-site-association | 装了 App 时，`/join/…` 链接直接打开 App |
+
+App 按当前界面语言打开对应的帮助和隐私页（`PaywallView.page`），所以**新网站要先部署，再发布用到这些网址的 App 版本**（构建 3 起）。
+
+## 修改
+
+- 文字在 `scripts/site/content/<语言>.json`。改了英文就要把其他 8 种一起改；少了哪一句，生成时会报错。
+- 页面结构在 `scripts/site/build.py`，样式在 `site/site.css`。生成：`python3 scripts/site/build.py`。生成的页面也提交进仓库，不要直接改。
+- 分享链接时显示的图片（`img/<语言>/card.jpg`）：加 `--cards` 重新生成，需要 Chrome。
+- 截图和试听的声音由 `scripts/site/media.sh` 生成。重拍截图：先运行 `scripts/store-screenshots/art.py` 画出各语言的自编绘本（文字在 `books.json`），再对每种语言跑 `PageChimeUITests/StoreScreenshots.swift`（`STORE_LANGUAGE`）。
+- 本地预览：`python3 -m http.server 8799 --directory site`。
 
 在域名接好之前，同样的内容在 https://pagechime-site.pages.dev 。
 
-**App 上架后**：在 `site/join/index.html` 里把 `APP_STORE_URL` 填上 App Store 地址（`https://apps.apple.com/app/id…`），加入页面就会出现"在 App Store 查看"按钮。
+**App 上架后**：把 App Store 地址（`https://apps.apple.com/app/id6841565894`）填进两处，再重新生成和部署：`scripts/site/build.py` 里的 `APP_STORE_URL`（“即将上架”变成下载按钮），`site/join/index.html` 里的 `APP_STORE_URL`（加入页面出现“在 App Store 查看”按钮）。
 
 ## 部署
 
