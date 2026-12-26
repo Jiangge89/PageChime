@@ -187,6 +187,9 @@ final class ReadingSessionViewModel: ObservableObject {
     }
     static let analyzePicturesKey = "analyzePictures"
     var segmentPolicy: (ReadingLanguage) -> SegmentPolicy = SegmentPolicy.standard
+    /// Remembers a picked language and switches the app to it (`forLaunch`).
+    /// Opening a book in another language doesn't: nobody picked that.
+    var onLanguagePicked: (ReadingLanguage) -> Void = { _ in }
 
     private let speechService: SpeechRecognizing
     private let eventEngine: StoryEventEngine
@@ -339,10 +342,17 @@ final class ReadingSessionViewModel: ObservableObject {
         if wasListening { stopSession() }
         // Cue phrases are normalized per language, and pages are read in it.
         if !bookPages.isEmpty { closeBook() }
+        onLanguagePicked(newLanguage)
         language = newLanguage
         if wasListening {
             Task { await startSession() }
         }
+    }
+
+    /// The app's own text in a language of its own, or (nil) in the reading language's.
+    func fixAppLanguage(_ localization: String?) {
+        objectWillChange.send()
+        AppLanguage.fix(localization, reading: language)
     }
 
     func updateVolume(_ newVolume: Float) {

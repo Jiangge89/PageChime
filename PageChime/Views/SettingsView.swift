@@ -48,8 +48,17 @@ struct SettingsView: View {
                             Text(language.displayName).tag(language)
                         }
                     }
+                    Picker(String(localized: "App language"), selection: Binding(
+                        get: { AppLanguage.fixed },
+                        set: { viewModel.fixAppLanguage($0) }
+                    )) {
+                        Text(String(localized: "Same as reading")).tag(String?.none)
+                        ForEach(AppLanguage.all, id: \.self) { localization in
+                            Text(AppLanguage.readingLanguage(for: localization).displayName).tag(String?.some(localization))
+                        }
+                    }
                 } footer: {
-                    Text(String(localized: "Pick the language the book is written in."))
+                    Text(String(localized: "Pick the language the book is written in. The app's own text switches with it, unless you pick an app language of its own."))
                 }
                 .listRowBackground(Theme.surface)
 
@@ -244,7 +253,7 @@ extension SettingsView {
                     Spacer()
                     if let ms = subscriptions.plan?.subscription?.expiresAt {
                         let date = Date(timeIntervalSince1970: ms / 1000)
-                        Text(String(localized: "until \(date.formatted(date: .abbreviated, time: .omitted))"))
+                        Text(String(localized: "until \(date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLanguage.locale)))"))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -254,7 +263,7 @@ extension SettingsView {
                     Text(subscriptions.isInTrial ? String(localized: "Free trial") : String(localized: "Subscribed"))
                     Spacer()
                     if let date = subscriptions.renewsOrEnds {
-                        Text(String(localized: "until \(date.formatted(date: .abbreviated, time: .omitted))"))
+                        Text(String(localized: "until \(date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLanguage.locale)))"))
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -301,7 +301,7 @@ struct OnboardingView: View {
                 tip("book.pages", String(localized: "Photograph the book first"),
                     String(localized: "Every page works best: sounds play right on the word. Just the cover takes seconds. Lay the page flat in good light."))
                 tip("globe", String(localized: "Match the book's language"),
-                    String(localized: "\(ReadingLanguage.allCases.map(\.displayName).formatted(.list(type: .or))), switched at the top of the home screen."))
+                    String(localized: "\(ReadingLanguage.allCases.map(\.displayName).formatted(.list(type: .or).locale(AppLanguage.locale))), switched at the top of the home screen."))
                 tip("moon", String(localized: "Read the way you always do"),
                     String(localized: "No need to slow down. The screen dims itself so it won't light up the room."))
             }

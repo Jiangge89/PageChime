@@ -26,7 +26,7 @@ final class ReadingFlowUITests: XCTestCase {
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-ui-reset-state"]
-        // The UI follows the app's language (as set in iOS), not the reading language.
+        // The language the phone is in; picking a reading language switches the app.
         if let appLanguage { app.launchArguments += ["-AppleLanguages", "(\(appLanguage))"] }
         if !onboarding { app.launchArguments += ["-hasCompletedOnboarding", "YES"] }
         if let speech { app.launchEnvironment["UITEST_SPEECH"] = speech }
@@ -469,28 +469,67 @@ final class ReadingFlowUITests: XCTestCase {
 
     func testChineseReading() {
         let app = launch(speech: Self.demoChinese, appLanguage: "zh-Hans")
-        app.buttons["朗读语言：English"].tap()
-        app.buttons["简体中文"].tap()
+        // A Chinese phone reads Chinese books to begin with.
+        XCTAssertTrue(app.buttons["朗读语言：简体中文"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["不拍书，直接读"].waitForExistence(timeout: 5))
         app.buttons["不拍书，直接读"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
-        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        waitFor(center, label: "狗叫", or: "雷", timeout: 20)
         app.buttons["结束朗读"].tap()
         XCTAssertTrue(app.staticTexts["读完了"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
     }
 
+    /// On an English phone, picking a reading language switches the whole
+    /// app, at once and for the next launch; Settings can fix another one.
+    func testPickingALanguageSwitchesTheApp() {
+        let app = launch(appLanguage: "en")
+        app.buttons["Reading language: English"].tap()
+        app.buttons["Español"].tap()
+        XCTAssertTrue(app.buttons["Leer sin fotografiar"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Read without photographing"].exists)
+
+        app.buttons["Ajustes"].tap()
+        XCTAssertTrue(app.navigationBars["Ajustes"].waitForExistence(timeout: 5))
+        attach(app, "settings-es")
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Idioma de la app")).firstMatch.tap()
+        app.buttons["Deutsch"].tap()
+        XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        attach(app, "settings-de")
+        app.buttons["Fertig"].tap()
+        XCTAssertTrue(app.buttons["Lesesprache: Español"].waitForExistence(timeout: 5), "Still reading Spanish")
+
+        // The next reading language leaves the fixed app language alone.
+        app.buttons["Lesesprache: Español"].tap()
+        app.buttons["Français"].tap()
+        XCTAssertTrue(app.buttons["Lesesprache: Français"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        let again = XCUIApplication()
+        again.launchArguments = ["-ui-testing", "-hasCompletedOnboarding", "YES"]
+        again.launch()
+        XCTAssertTrue(again.buttons["Lesesprache: Français"].waitForExistence(timeout: 10), "Remembered")
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Traditional Chinese UI, reading in Cantonese.
     func testCantoneseReadingInTraditionalChinese() {
         let app = launch(speech: "隻狗仔汪汪聲，天上面行雷，跟住落起雨嚟。", appLanguage: "zh-Hant")
-        app.buttons["朗讀語言：English"].tap()
+        app.buttons["朗讀語言：繁體中文"].tap()
         app.buttons["粵語（廣東話）"].tap()
         XCTAssertTrue(app.buttons["不拍書，直接讀"].waitForExistence(timeout: 5))
         app.buttons["不拍書，直接讀"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
-        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20)
+        waitFor(center, label: "狗叫", or: "雷", timeout: 20)
         app.buttons["結束朗讀"].tap()
         XCTAssertTrue(app.staticTexts["讀完了"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
@@ -501,14 +540,13 @@ final class ReadingFlowUITests: XCTestCase {
     /// words still play.
     func testSpanishReadingSaysItWaitsForAI() {
         let app = launch(speech: "El perro ladró, luego sonó un trueno y empezó a llover.", appLanguage: "es")
-        app.buttons["Idioma de lectura: English"].tap()
-        app.buttons["Español"].tap()
+        XCTAssertTrue(app.buttons["Idioma de lectura: Español"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Menos eficaz en Español: aún no hay lista de palabras clave, así que la mayoría de los sonidos esperan a la IA y llegan tarde"].waitForExistence(timeout: 5))
         app.buttons["Leer sin fotografiar"].tap()
 
         XCTAssertTrue(app.staticTexts["noKeywordsNote"].waitForExistence(timeout: 5))
         let center = app.descendants(matching: .any)["readingCenter"]
-        waitFor(center, label: "Dog bark", or: "Thunder", timeout: 20) // sound names are English in every UI language
+        waitFor(center, label: "Ladrido", or: "Trueno", timeout: 20)
         app.buttons["Terminar la lectura"].tap()
         XCTAssertTrue(app.staticTexts["Fin."].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)
@@ -518,15 +556,14 @@ final class ReadingFlowUITests: XCTestCase {
     /// Japanese UI, reading in Japanese (no spaces, kanji and kana).
     func testJapaneseReading() {
         let app = launch(speech: "犬がワンワンほえて、雷がゴロゴロ鳴って、雨が降ってきました。", appLanguage: "ja")
-        app.buttons["読む言語：English"].tap()
-        app.buttons["日本語"].tap()
+        XCTAssertTrue(app.buttons["読む言語：日本語"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["撮らずに読む"].waitForExistence(timeout: 5))
         app.buttons["撮らずに読む"].tap()
 
         let center = app.descendants(matching: .any)["readingCenter"]
         // Thunder is the sentence's last sound and may still be on its way
         // from the AI; ending before it leaves one sound in the recap.
-        waitFor(center, label: "Thunder", timeout: 30)
+        waitFor(center, label: "雷", timeout: 30)
         app.buttons["読み聞かせを終える"].tap()
         XCTAssertTrue(app.staticTexts["おしまい"].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(number(in: app.descendants(matching: .any)["recapSounds"]), 2)

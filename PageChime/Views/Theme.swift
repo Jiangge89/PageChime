@@ -38,28 +38,27 @@ extension Color {
 }
 
 /// Two-language UI text not yet in `Localizable.xcstrings`, shown in the
-/// app's language (the system's, or the one picked for PageChime in iOS
-/// Settings), not the reading language: Simplified Chinese as written,
+/// app's language (`AppLanguage`): Simplified Chinese as written,
 /// Traditional converted from it, otherwise English.
 /// `scripts/copy-to-catalog.py` moves the calls whose two arguments are
 /// string literals into the catalog; run it again after adding some.
 struct Copy {
     enum Language { case english, simplifiedChinese, traditionalChinese }
 
-    /// Kept so existing call sites compile; the reading language no longer
-    /// decides the UI language.
+    /// The app's language when this was made. Views given a `Copy` made
+    /// after a switch see a new value, and so draw themselves again.
+    private let localization = AppLanguage.current
+
+    /// Kept so existing call sites compile.
     init(chinese _: Bool = false) {}
 
     func callAsFunction(_ english: String, _ chineseText: String) -> String {
-        switch Self.language {
+        switch Self.language(for: localization) {
         case .english: return english
         case .simplifiedChinese: return chineseText
         case .traditionalChinese: return ChineseScript.traditional(chineseText)
         }
     }
-
-    /// The localization the app is running in.
-    static var language: Language { language(for: Bundle.main.preferredLocalizations.first ?? "en") }
 
     static func language(for localization: String) -> Language {
         let id = localization.replacingOccurrences(of: "_", with: "-")
@@ -70,8 +69,16 @@ struct Copy {
 }
 
 enum SoundName {
-    /// "wolf_howl" → "Wolf howl".
+    /// "wolf_howl" → "Wolf howl", or its name in the app's language (Sounds.xcstrings).
     static func display(_ soundID: String) -> String {
+        translated(soundID, english: english(soundID))
+    }
+
+    private static func translated(_ key: String, english: String) -> String {
+        AppLanguage.bundle.localizedString(forKey: key, value: english, table: "Sounds")
+    }
+
+    private static func english(_ soundID: String) -> String {
         let words = soundID.split(separator: "_").joined(separator: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
@@ -82,7 +89,7 @@ enum SoundName {
         for suffix in ["_ambience", "_ambient", "_loop", "_bed"] where id.hasSuffix(suffix) {
             id = String(id.dropLast(suffix.count))
         }
-        return display(id)
+        return id == soundID ? display(id) : translated(soundID + ".scene", english: english(id))
     }
 
     static func symbol(for type: StoryEventType) -> String {

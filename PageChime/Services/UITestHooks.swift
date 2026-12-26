@@ -239,6 +239,14 @@ extension ReadingSessionViewModel {
     /// The app's view model; under UI tests its microphone is a scripted reader.
     @MainActor
     static func forLaunch() -> ReadingSessionViewModel {
+        let viewModel = makeForLaunch()
+        viewModel.language = AppLanguage.startingReadingLanguage
+        viewModel.onLanguagePicked = AppLanguage.picked
+        return viewModel
+    }
+
+    @MainActor
+    private static func makeForLaunch() -> ReadingSessionViewModel {
         if let script = UITestHooks.speechScript {
             return ReadingSessionViewModel(speechService: ScriptedSpeechRecognizer(script: script), barcodeReader: RenderedBarcodeReader())
         }

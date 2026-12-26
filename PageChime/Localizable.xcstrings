@@ -2863,6 +2863,58 @@
         }
       }
     },
+    "App language" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App-Sprache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma de la app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Langue de l'app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの言語"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 언어"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma do app"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "界面语言"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "介面語言"
+          }
+        }
+      }
+    },
     "At “%@”" : {
       "localizations" : {
         "de" : {
@@ -12381,54 +12433,54 @@
         }
       }
     },
-    "Pick the language the book is written in." : {
+    "Pick the language the book is written in. The app's own text switches with it, unless you pick an app language of its own." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wähle die Sprache, in der das Buch geschrieben ist."
+            "value" : "Wähle die Sprache, in der das Buch geschrieben ist. Die Texte der App wechseln mit, außer du wählst eine eigene App-Sprache."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige el idioma en que está escrito el libro."
+            "value" : "Elige el idioma en que está escrito el libro. Los textos de la app cambian con él, salvo que elijas otro idioma para la app."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisissez la langue dans laquelle le livre est écrit."
+            "value" : "Choisissez la langue dans laquelle le livre est écrit. Les textes de l'app changent avec elle, sauf si vous choisissez une autre langue pour l'app."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本が書かれている言語を選んでください。"
+            "value" : "本が書かれている言語を選んでください。アプリの表示も一緒に切り替わります。アプリの言語だけ別に選ぶこともできます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "책이 쓰인 언어를 골라 주세요."
+            "value" : "책이 쓰인 언어를 골라 주세요. 앱 언어를 따로 고르지 않으면 앱 화면도 함께 바뀌어요."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolha o idioma em que o livro está escrito."
+            "value" : "Escolha o idioma em que o livro está escrito. Os textos do app mudam junto, a menos que você escolha outro idioma para o app."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择这本书所用的语言。"
+            "value" : "选择这本书所用的语言。App 的界面会跟着切换，除非你另外选定界面语言。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇這本書所用的語言。"
+            "value" : "選擇這本書所用的語言。App 的介面會跟著切換，除非你另外選定介面語言。"
           }
         }
       }
@@ -14251,6 +14303,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重拍這一頁"
+          }
+        }
+      }
+    },
+    "Same as reading" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie die Lesesprache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mismo de lectura"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme la lecture"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読む言語と同じ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 언어와 같게"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual ao de leitura"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和朗读语言一致"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和朗讀語言一致"
           }
         }
       }

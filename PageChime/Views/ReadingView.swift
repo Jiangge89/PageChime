@@ -336,7 +336,7 @@ struct ReadingView: View {
             }
             return ("hourglass", String(localized: "Today's live analysis on this phone is used up. Keyword sounds and photographed books still play; it's back tomorrow."))
         case .planLimit(let until):
-            let back = until.map { $0.formatted(date: .abbreviated, time: .omitted) }
+            let back = until.map { $0.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLanguage.locale)) }
             if noKeywordsLanguage != nil {
                 if let back {
                     return ("hourglass", String(localized: "This month's live analysis for your subscription is used up. Photographed books still play; it's back on \(back)."))

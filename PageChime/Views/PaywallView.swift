@@ -14,8 +14,15 @@ struct PaywallView: View {
     /// Apple's standard licence agreement, until PageChime has its own terms.
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     /// The site in site/ (docs/website.md).
-    static let privacyURL = URL(string: "https://pagechime.cliffdao.com/privacy/")!
-    static let supportURL = URL(string: "https://pagechime.cliffdao.com/support/")!
+    static var privacyURL: URL { page("privacy") }
+    static var supportURL: URL { page("support") }
+
+    /// The website has each page in every app language: English at the top,
+    /// the others in a folder of their own.
+    private static func page(_ name: String) -> URL {
+        let folder = AppLanguage.current == "en" ? "" : AppLanguage.current.lowercased() + "/"
+        return URL(string: "https://pagechime.cliffdao.com/\(folder)\(name)/")!
+    }
 
     var body: some View {
         SubscriptionStoreView(productIDs: SubscriptionStore.productIDs) {

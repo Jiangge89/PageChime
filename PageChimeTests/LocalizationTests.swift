@@ -106,6 +106,60 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    /// Picking a reading language switches the app's text, unless a language
+    /// was fixed in Settings.
+    func testTheAppSwitchesWithTheReadingLanguage() {
+        let defaults = UserDefaults.standard
+        let keys = ["AppleLanguages", "fixedAppLanguage", "readingLanguage"]
+        let domain = Bundle.main.bundleIdentifier.flatMap(defaults.persistentDomain(forName:)) ?? [:]
+        let before = AppLanguage.current
+        defer {
+            AppLanguage.show(before)
+            for key in keys { defaults.set(domain[key], forKey: key) }
+        }
+        defaults.removeObject(forKey: "fixedAppLanguage")
+
+        for language in ReadingLanguage.allCases {
+            XCTAssertTrue(AppLanguage.all.contains(language.appLocalization), language.rawValue)
+        }
+        let settings = ["Settings", "设置", "設定", "設定", "Ajustes", "Réglages", "Einstellungen", "設定", "설정", "Ajustes"]
+        for (language, expected) in zip(ReadingLanguage.allCases, settings) {
+            AppLanguage.picked(language)
+            XCTAssertEqual(String(localized: "Settings"), expected, language.rawValue)
+            XCTAssertEqual(AppLanguage.startingReadingLanguage, language, "Remembered")
+            XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages")?.first?.hasPrefix(language.appLocalization), true, "For the next launch")
+        }
+
+        // Plurals and arguments go through the switched language too.
+        AppLanguage.picked(.german)
+        XCTAssertEqual(String(localized: "\(1) minutes"), "1 Minute")
+        XCTAssertEqual(String(localized: "\(5) minutes"), "5 Minuten")
+        XCTAssertEqual(SoundName.display("wolf_howl"), "Wolfsgeheul")
+        XCTAssertEqual(SoundName.scene("forest_ambience"), "Wald")
+        XCTAssertEqual(PaywallView.privacyURL.absoluteString, "https://pagechime.cliffdao.com/de/privacy/")
+
+        AppLanguage.fix("fr", reading: .german)
+        AppLanguage.picked(.chinese)
+        XCTAssertEqual(String(localized: "Settings"), "Réglages")
+        AppLanguage.fix(nil, reading: .chinese)
+        XCTAssertEqual(String(localized: "Settings"), "设置")
+
+        AppLanguage.picked(.english)
+        XCTAssertEqual(PaywallView.supportURL.absoluteString, "https://pagechime.cliffdao.com/support/")
+        XCTAssertEqual(SoundName.display("wolf_howl"), "Wolf howl")
+        XCTAssertEqual(SoundName.display("rain_light"), "Light rain")
+        XCTAssertEqual(SoundName.display("a_new_sound"), "A new sound", "Not named yet")
+        XCTAssertEqual(SoundName.scene("night_ambience"), "Night")
+    }
+
+    /// Before anything is picked, a phone reads in its own language.
+    func testTheFirstReadingLanguageIsThePhones() {
+        XCTAssertEqual(AppLanguage.readingLanguage(for: "zh-Hans"), .chinese)
+        XCTAssertEqual(AppLanguage.readingLanguage(for: "zh-Hant"), .traditionalChinese)
+        XCTAssertEqual(AppLanguage.readingLanguage(for: "pt"), .portuguese)
+        XCTAssertEqual(AppLanguage.readingLanguage(for: "en"), .english)
+    }
+
     func testCopyNotYetInTheCatalogFollowsTheAppLanguage() {
         XCTAssertEqual(Copy.language(for: "en"), .english)
         // Languages with the whole UI in the catalog fall back to English for the rest.
