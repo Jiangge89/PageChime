@@ -40,3 +40,5 @@ footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
 .hero { text-align: center; padding: 40px 0 8px; }
 .hero img { width: 112px; height: 112px; border-radius: 24px; }
 .hero p { color: var(--muted); font-size: 18px; max-width: 520px; margin: 12px auto 0; }
+.hero .android { max-width: 520px; margin: 40px auto 0; padding-top: 24px; border-top: 1px solid var(--line); }
+.hero .android p { font-size: 15px; margin-top: 8px; }
