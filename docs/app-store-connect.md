@@ -80,4 +80,4 @@
 - 内容版权声明（App 信息 → Content Rights）。这是法律声明，要由人来答。
 - 发布隐私标签，然后提交审核。第一次提交时，订阅要和 1.0 版本一起提交。
 
-重拍截图：先用 `scripts/store-screenshots/art.py` 画自编的绘本，再跑 `PageChimeUITests/StoreScreenshots.swift`，最后用 `compose.py` 加标题。
+重拍截图：先用 `scripts/store-screenshots/art.py` 画自编的绘本（每种语言一个文件夹，App Store 用 `art/en`），再跑 `PageChimeUITests/StoreScreenshots.swift`，最后用 `compose.py` 加标题。

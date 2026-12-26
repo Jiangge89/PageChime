@@ -34,7 +34,7 @@ cow_moo|牛叫|牛叫|Mugido de vaca|Meuglement de vache|Kuhmuhen|牛の鳴き�
 crowd_cheer|人群欢呼|人群歡呼|Gente vitoreando|Foule en liesse|Jubelnde Menge|歓声|환호성|Torcida vibrando
 dinosaur_roar|恐龙吼叫|恐龍吼叫|Rugido de dinosaurio|Rugissement de dinosaure|Dinosauriergebrüll|恐竜のほえ声|공룡 포효|Rugido de dinossauro
 dog_bark|*Dog bark
-door_creak|门吱呀响|門吱呀響|Puerta que chirría|Porte qui grince|Knarrende Tür|ドアのきしむ音|문 삐걱거림|Porta rangendo
+door_creak|门吱呀响|門吱呀響|Puerta que chirría|Porte qui grince|Knarrende Tür|きしむドア|문 삐걱거림|Porta rangendo
 door_knock|敲门|敲門|Golpes en la puerta|Toc toc à la porte|Klopfen an der Tür|ドアのノック|노크 소리|Batida na porta
 door_open|开门|開門|Puerta que se abre|Porte qui s'ouvre|Tür geht auf|ドアが開く音|문 열리는 소리|Porta abrindo
 door_slam|砰地关门|砰地關門|Portazo|Porte qui claque|Zuschlagende Tür|ドアがバタンと閉まる音|문 쾅 닫히는 소리|Porta batendo
