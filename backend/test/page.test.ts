@@ -44,12 +44,25 @@ describe("sanitizePage", () => {
     expect(sanitizePage("{}", page, BUNDLED_CATALOG)).toEqual({
       cues: [],
       ambience: null,
+      ambienceSeconds: null,
       upcoming: [],
       elements: [],
       arrival: null,
       missing: [],
     });
     expect(() => sanitizePage("nope", page, BUNDLED_CATALOG)).toThrow(UpstreamError);
+  });
+
+  it("keeps how long the background plays, within bounds", () => {
+    const seconds = (answer: object) => sanitizePage(JSON.stringify(answer), page, BUNDLED_CATALOG).ambienceSeconds;
+    expect(seconds({ ambience: ["wind"], ambienceSeconds: 45.4 })).toBe(45);
+    expect(seconds({ ambience: ["wind"], ambienceSeconds: 900 })).toBe(120);
+    expect(seconds({ ambience: ["wind"], ambienceSeconds: 2 })).toBe(10);
+    expect(seconds({ cues: [{ id: "rain_light", trigger: "the rain kept falling" }], ambienceSeconds: 60 })).toBe(60);
+    // Nothing in the background, or no number: the app's usual time.
+    expect(seconds({ ambience: [], ambienceSeconds: 60 })).toBeNull();
+    expect(seconds({ ambience: ["wind"], ambienceSeconds: "long" })).toBeNull();
+    expect(seconds({ ambience: ["wind"] })).toBeNull();
   });
 
   it("matches Chinese triggers", () => {
@@ -191,6 +204,7 @@ describe("POST /v1/analyze-page", () => {
     expect(await response.json()).toEqual({
       cues: [{ id: "door_knock", trigger: "knock knock" }],
       ambience: ["wind"],
+      ambienceSeconds: null,
       upcoming: [],
       elements: [],
       arrival: null,

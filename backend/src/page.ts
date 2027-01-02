@@ -27,6 +27,8 @@ export const MAX_OVERVIEW = 1200;
 export const MAX_IMAGE_BASE64 = 400_000;
 const MAX_CUES = 16;
 const MAX_AMBIENCE = 3;
+/** How long a page's background sounds may play, in seconds (the app: 30 when not given). */
+const AMBIENCE_SECONDS = { min: 10, usual: 30, max: 120 };
 const MAX_UPCOMING = 8;
 const MAX_ELEMENTS = 6;
 const MAX_TRIGGER = 80;
@@ -52,6 +54,8 @@ export interface PageResult {
   cues: SoundMatch[];
   /** Ambience at the top of the page, or null to keep the current scene. */
   ambience: string[] | null;
+  /** How long the page's ambience plays before it fades out; null or missing: the app's usual 30 s. */
+  ambienceSeconds?: number | null;
   /** Sounds likely on the following pages. */
   upcoming: string[];
   /** One-shots for things drawn on the page that the text doesn't cue. */
@@ -77,12 +81,13 @@ ${catalogSection(catalog.sounds, false)}
 Ambience beds (looping background):
 ${catalogSection(catalog.sounds, true)}
 
-Return JSON: {"cues": [{"id": "sound_id", "trigger": "phrase"}], "ambience": ["sound_id"] or null, "elements": ["sound_id"], "arrival": "sound_id", "upcoming": ["sound_id"], "missing": [{"id": "new_sound_id", "kind": "oneShot" or "ambience", "description": "..."}]}
+Return JSON: {"cues": [{"id": "sound_id", "trigger": "phrase"}], "ambience": ["sound_id"] or null, "ambienceSeconds": 30, "elements": ["sound_id"], "arrival": "sound_id", "upcoming": ["sound_id"], "missing": [{"id": "new_sound_id", "kind": "oneShot" or "ambience", "description": "..."}]}
 
 Rules:
 - "cues": in reading order, one per sound event the page text describes happening (not negated, not hypothetical), at most ${MAX_CUES}. An ambience id may be a cue where the setting changes partway down the page. Cues come from the text only, never from the picture.
 - "trigger": 2-5 consecutive words copied exactly from the page text, ending on the word where the sound should start (e.g. "the wolf howled"); in Chinese or Japanese, which have no spaces, 3-10 consecutive characters (e.g. "おおかみがほえた"). Pick words unlikely to appear earlier on the page. Copy them character for character in the page's own language and script, never translated: keep accents, kana, kanji and Hangul as printed, never turn Traditional Chinese into Simplified or the other way, and keep Cantonese words as printed.
 - "ambience": 0-${MAX_AMBIENCE} ambience ids for the setting at the top of the page. Judge it from this page's picture first (rain drawn falling is rain even when the text doesn't say so; a moon and stars are night), then its text; the overview's scenes are only a guess from the words of the whole book, so don't carry its weather onto a picture that doesn't show it. null if neither the picture nor the text shows the setting.
+- "ambienceSeconds": how long this page's ambience (also one given as a cue) plays before it fades out, ${AMBIENCE_SECONDS.min}-${AMBIENCE_SECONDS.max}. Background sound sets the scene and then makes room for the story; few stories have a storm from start to finish. Around ${AMBIENCE_SECONDS.usual} for most pages; 10-20 when the weather or place is only mentioned in passing or soon left; 45-${AMBIENCE_SECONDS.max} only when the page is about that weather or place from beginning to end (the storm that rages through the whole page), longer for a longer text: a parent reads about 2 words (4 Chinese characters) a second.
 - "elements": 0-${MAX_ELEMENTS} one-shot ids for things drawn in the picture that make a sound and that the cues don't already cover (a duck in the corner, a ringing bell), so a parent pointing at them can hear them. Only clearly drawn things; leave out when there is no picture.
 - "arrival": only when the page has no text: the one one-shot id that best suits turning to this picture (the main animal or event drawn), if any fits. Leave out when the page has text.
 - "upcoming": 0-${MAX_UPCOMING} ids the following pages will probably need (characters and places in the overview or the story, later scenes of a tale you recognise).
@@ -135,6 +140,12 @@ export function squash(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+/** A playing time within bounds, or null when there's none. */
+export function clampAmbienceSeconds(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  return Math.min(AMBIENCE_SECONDS.max, Math.max(AMBIENCE_SECONDS.min, Math.round(value)));
+}
+
 /** Keeps known sounds whose trigger really is on the page. */
 export function sanitizePage(content: string, page: string, catalog: SoundCatalog): PageAnalysis {
   let parsed: unknown;
@@ -166,13 +177,15 @@ export function sanitizePage(content: string, page: string, catalog: SoundCatalo
       : [];
   const ambience = Array.isArray(object.ambience) ? ids(object.ambience, (id) => catalog.ambienceIds.has(id), MAX_AMBIENCE) : null;
   const cued = new Set(cues.map((c) => c.id));
+  const hasAmbience = (ambience ?? []).length > 0 || cues.some((c) => catalog.ambienceIds.has(c.id));
+  const ambienceSeconds = hasAmbience ? clampAmbienceSeconds(object.ambienceSeconds) : null;
   const elements = ids(object.elements, (id) => catalog.oneShotIds.has(id) && !cued.has(id), MAX_ELEMENTS);
   const arrival =
     !hasText && typeof object.arrival === "string" && catalog.oneShotIds.has(object.arrival) ? object.arrival : null;
   const onPage = new Set([...cued, ...(ambience ?? []), ...elements, ...(arrival ? [arrival] : [])]);
   const upcoming = ids(object.upcoming, (id) => catalog.has(id) && !onPage.has(id), MAX_UPCOMING);
 
-  return { cues, ambience, upcoming, elements, arrival, missing: parseMissing(object.missing, catalog) };
+  return { cues, ambience, ambienceSeconds, upcoming, elements, arrival, missing: parseMissing(object.missing, catalog) };
 }
 
 export function buildPageMessage(request: PageRequest): string | ContentPart[] {

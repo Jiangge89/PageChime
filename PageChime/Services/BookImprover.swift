@@ -125,6 +125,7 @@ struct ImprovedPlan: Decodable, Equatable {
                 }
             }
             page.ambience = shared.ambience?.filter { catalog.info(for: $0)?.isAmbience == true }
+            page.ambienceSeconds = shared.ambienceSeconds
             page.elements = shared.elements.filter { known($0) && catalog.info(for: $0)?.isAmbience == false }
             page.arrival = page.hasWords ? nil : shared.arrival.flatMap { known($0) ? $0 : nil }
             page.upcoming = shared.upcoming.filter(known)
@@ -221,6 +222,7 @@ enum ImprovementPayload {
             if !hashed.isEmpty { json["hashedCues"] = hashed }
             if page.text.count < 3, let print = page.fingerprint, !print.isEmpty { json["fingerprint"] = print }
             if let ambience = page.ambience { json["ambience"] = ambience }
+            if let seconds = page.ambienceSeconds { json["ambienceSeconds"] = seconds }
             if let arrival = page.arrival { json["arrival"] = arrival }
             return json
         }

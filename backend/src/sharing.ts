@@ -80,7 +80,7 @@ export type Edit =
   | { kind: "removeCue"; id: string; pos: number }
   | { kind: "addElement"; id: string }
   | { kind: "removeElement"; id: string }
-  | { kind: "ambience"; ids: string[] };
+  | { kind: "ambience"; ids: string[]; seconds?: number };
 
 export interface Vote {
   edit: Edit;
@@ -94,6 +94,7 @@ export interface PlanSnapshot {
   elements: string[];
   /** Null: the scene carries on. */
   ambience: string[] | null;
+  ambienceSeconds?: number | null;
 }
 
 /** Cues of the same sound this close on the page (0...1) are the same cue. */
@@ -177,7 +178,8 @@ export function proposedEdits(before: PlanSnapshot, after: PlanSnapshot, feedbac
     if (!before.elements.includes(id)) votes.push({ edit: { kind: "addElement", id }, feedback: feedback.chosen.has(id) });
   }
   if (after.ambience !== null && !(before.ambience !== null && sameSet(before.ambience, after.ambience))) {
-    votes.push({ edit: { kind: "ambience", ids: after.ambience }, feedback: false });
+    const seconds = after.ambienceSeconds ? { seconds: after.ambienceSeconds } : {};
+    votes.push({ edit: { kind: "ambience", ids: after.ambience, ...seconds }, feedback: false });
   }
   return votes.slice(0, MAX_VOTES);
 }
@@ -278,6 +280,7 @@ export function applyEdit(plan: StoredPlan, edit: Edit): boolean {
     case "ambience":
       if (plan.ambience !== null && sameSet(plan.ambience, edit.ids)) return false;
       plan.ambience = [...edit.ids];
+      plan.ambienceSeconds = edit.seconds ?? null;
       return true;
   }
 }

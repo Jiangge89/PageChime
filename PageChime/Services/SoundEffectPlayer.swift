@@ -4,8 +4,9 @@ import Foundation
 /// AVAudioEngine-based mixer with two buses:
 /// - one-shots: pools of voices with slight random pitch and level, so
 ///   repeated sounds don't sound identical and can overlap;
-/// - ambience: up to three looping beds that fade in and out, hold while the
-///   scene lasts, and duck under the reader's voice.
+/// - ambience: up to three looping beds that fade in, play for a while (30
+///   seconds unless the book's plan says otherwise), fade out, and duck
+///   under the reader's voice.
 ///
 /// Sounds come from two places. Bundled sounds are pre-decoded in memory.
 /// Cloud library sounds (stereo, 44.1 kHz, several variants each) are played
@@ -36,20 +37,21 @@ final class SoundEffectPlayer: SoundEffectPlaying {
     private var cloudBuffers = CloudBufferCache(limit: 24)
     private let decodeQueue = DispatchQueue(label: "com.pagechime.player.decode", qos: .userInitiated)
     var onDownload: ((SoundDownload) -> Void)?
+    var onAmbienceEnded: ((String) -> Void)?
 
     /// Format of cloud library files (see backend/scripts/build-library.mjs).
     static let cloudFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     private static let bundledVoiceCount = 8
     private static let cloudVoiceCount = 6
     static let maxBeds = 3
-    /// Background sounds play until the scene changes. They fade out only
-    /// once nobody has read for this long (the book was put down), counted
-    /// from the last speech or the last time the bed was asked for.
-    var quietTimeout: TimeInterval = 120
+    /// How long a background sound plays when the plan doesn't say (shorter in tests).
+    var usualAmbienceSeconds = AmbienceTime.usual
     /// A background sound still downloading is dropped after this long.
     private let pendingTimeout: TimeInterval = 30
     private let fadeInDuration: TimeInterval = 1.5
     private let fadeOutDuration: TimeInterval = 2.5
+    /// Slower when the time is up than when the scene changes: nothing takes over.
+    private let endFadeDuration: TimeInterval = 5
     private let duckedLevel: Float = 0.5
     /// Ducking releases this long after the last speech activity.
     private let duckRelease: TimeInterval = 1.2
@@ -81,6 +83,10 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         var target: Float = 0
         /// When the scene last asked for this bed.
         var lastRequested = Date.distantPast
+        /// When its time is up.
+        var endsAt = Date.distantFuture
+        /// Fading out because its time is up.
+        var isEnding = false
 
         // Streamed-loop state.
         var activeFileNode = 0
@@ -195,6 +201,7 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         for bed in beds {
             if let soundID = bed.soundID, !wanted.contains(soundID) {
                 bed.target = 0
+                bed.isEnding = false
             }
         }
         pendingAmbience = pendingAmbience.filter { wanted.contains($0.key) }
@@ -343,7 +350,10 @@ final class SoundEffectPlayer: SoundEffectPlaying {
 
         if let bed = beds.first(where: { $0.soundID == soundID }) {
             bed.lastRequested = Date()
+            // Mentioned again isn't a reason to go on; a page about it is.
+            if AmbienceTime.insists(event.ambienceSeconds) || bed.target == 0 { bed.endsAt = Date().addingTimeInterval(playingTime(event)) }
             bed.target = 1
+            bed.isEnding = false
             // Stopped meanwhile (an interruption): start it again.
             if !engine.isRunning { handleConfigurationChange() }
             startFadeTimerIfNeeded()
@@ -414,9 +424,14 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         bed.gain = multiplier(event.intensity)
         bed.target = 1
         bed.lastRequested = Date()
+        bed.endsAt = Date().addingTimeInterval(playingTime(event))
         start(bed)
         applyVolume(bed)
         startFadeTimerIfNeeded()
+    }
+
+    private func playingTime(_ event: StoryEvent) -> TimeInterval {
+        min(event.ambienceSeconds ?? usualAmbienceSeconds, AmbienceTime.longest)
     }
 
     private func startFileBed(_ bed: Bed, file: AVAudioFile) {
@@ -445,6 +460,8 @@ final class SoundEffectPlayer: SoundEffectPlaying {
         bed.source = .none
         bed.level = 0
         bed.target = 0
+        bed.endsAt = .distantFuture
+        bed.isEnding = false
         bed.crossfadeStartedAt = nil
     }
 
@@ -520,8 +537,12 @@ final class SoundEffectPlayer: SoundEffectPlaying {
 
         var hasActiveBed = !pendingAmbience.isEmpty
         for bed in beds where bed.soundID != nil {
-            if now.timeIntervalSince(max(lastSpeechActivity, bed.lastRequested)) > quietTimeout { bed.target = 0 }
-            let duration = bed.target > bed.level ? fadeInDuration : fadeOutDuration
+            if bed.target > 0, now >= bed.endsAt, let soundID = bed.soundID {
+                bed.target = 0
+                bed.isEnding = true
+                onAmbienceEnded?(soundID)
+            }
+            let duration = bed.target > bed.level ? fadeInDuration : bed.isEnding ? endFadeDuration : fadeOutDuration
             bed.level = approach(bed.level, bed.target, step: Float(tick / duration))
             advanceLoop(bed, now: now)
             applyVolume(bed, now: now)

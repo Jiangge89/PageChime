@@ -65,6 +65,9 @@ describe("votes from an improvement", () => {
     expect(proposedEdits(before, { ...before, ambience: ["night_ambience"] }, none)).toEqual([
       { edit: { kind: "ambience", ids: ["night_ambience"] }, feedback: false },
     ]);
+    expect(proposedEdits(before, { ...before, ambience: ["storm"], ambienceSeconds: 90 }, none)).toEqual([
+      { edit: { kind: "ambience", ids: ["storm"], seconds: 90 }, feedback: false },
+    ]);
     expect(proposedEdits(before, { ...before, ambience: null }, none)).toEqual([]);
   });
 
@@ -142,6 +145,9 @@ describe("the sharing rule", () => {
     expect(applyEdit(plan, { kind: "removeCue", id: "thunder", pos: 0.6 })).toBe(false);
     expect(applyEdit(plan, { kind: "ambience", ids: ["rain_light"] })).toBe(true);
     expect(applyEdit(plan, { kind: "ambience", ids: ["rain_light"] })).toBe(false);
+    expect(plan.ambienceSeconds).toBeNull();
+    expect(applyEdit(plan, { kind: "ambience", ids: ["storm"], seconds: 90 })).toBe(true);
+    expect(plan.ambienceSeconds).toBe(90);
     expect(applyEdit(plan, { kind: "addElement", id: "duck_quack" })).toBe(true);
     expect(applyEdit(plan, { kind: "removeElement", id: "duck_quack" })).toBe(true);
   });

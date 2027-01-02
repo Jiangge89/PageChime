@@ -18,6 +18,8 @@ final class BookStoreTests: XCTestCase {
         var page = BookPage(number: 1, text: "The wolf howled.", status: .ready)
         page.cues = [BookPage.Cue(soundID: "wolf_howl", trigger: "wolf howled", isAmbience: false, type: .animal)]
         page.elements = ["owl_hoot"]
+        page.ambience = ["night_ambience"]
+        page.ambienceSeconds = 45
         var failed = BookPage(number: 2, text: "Page two.")
         failed.status = .failed("Couldn't find this page's sounds")
         return StoredBook(

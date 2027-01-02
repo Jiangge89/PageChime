@@ -436,6 +436,7 @@ private final class TimedPlayer: SoundEffectPlaying {
     private(set) var scenes: [(ids: [String], time: Date)] = []
     var downloaded: (String) -> Bool = { _ in true }
     var onDownload: ((SoundDownload) -> Void)?
+    var onAmbienceEnded: ((String) -> Void)?
 
     func play(event: StoryEvent) { plays.append(Play(id: event.soundID, time: Date(), downloaded: downloaded(event.soundID))) }
     func setAmbience(_ events: [StoryEvent]) { scenes.append((events.map(\.soundID).sorted(), Date())) }

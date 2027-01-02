@@ -110,6 +110,7 @@ final class BackendSoundMatcher: SoundMatching, PageAnalyzing, ReadingTagging {
         return PageAnalysis(
             cues: cues,
             ambience: json["ambience"] as? [String],
+            ambienceSeconds: json["ambienceSeconds"] as? Int,
             upcoming: json["upcoming"] as? [String] ?? [],
             elements: json["elements"] as? [String] ?? [],
             arrival: json["arrival"] as? String,

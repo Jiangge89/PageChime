@@ -79,6 +79,8 @@ struct SharedBookPlan: Decodable, Equatable {
         let arrival: String?
         let upcoming: [String]
         let matches: Int
+        /// How long its background sounds play; missing in older plans.
+        var ambienceSeconds: Int? = nil
     }
 
     struct Overview: Decodable, Equatable {
@@ -155,6 +157,7 @@ struct SharedBookPlan: Decodable, Equatable {
         PageAnalysis(
             cues: Self.cues(of: page, in: text, language: language),
             ambience: page.ambience,
+            ambienceSeconds: page.ambienceSeconds,
             upcoming: page.upcoming,
             elements: page.elements,
             arrival: page.arrival

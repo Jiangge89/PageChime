@@ -25,6 +25,8 @@ struct PageAnalysis {
     /// Ambience at the top of the page (from its text or its picture), or
     /// nil to keep the current scene.
     let ambience: [String]?
+    /// How long this page's background sounds play; nil for the usual time.
+    var ambienceSeconds: Int?
     /// Sounds the following pages will probably need.
     let upcoming: [String]
     /// Things drawn on the page that make a sound, beyond the cues.

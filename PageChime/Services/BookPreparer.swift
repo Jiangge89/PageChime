@@ -162,6 +162,7 @@ final class BookPreparer {
                 )
             }
             page.ambience = shared.ambience?.filter { catalog.info(for: $0)?.isAmbience == true }
+            page.ambienceSeconds = shared.ambienceSeconds
             page.elements = shared.elements.filter { known($0) && catalog.info(for: $0)?.isAmbience == false }
             page.arrival = shared.hasText ? nil : shared.arrival.flatMap { known($0) ? $0 : nil }
             page.upcoming = shared.upcoming.filter(known)
@@ -378,6 +379,7 @@ final class BookPreparer {
                 return BookPage.Cue(soundID: match.id, trigger: match.trigger, isAmbience: info.isAmbience, type: info.type)
             }
             page.ambience = analysis.ambience?.filter { self.catalog.info(for: $0)?.isAmbience == true }
+            page.ambienceSeconds = analysis.ambienceSeconds
             page.upcoming = analysis.upcoming.filter(known)
             page.elements = analysis.elements.filter { known($0) && self.catalog.info(for: $0)?.isAmbience == false }
             page.arrival = page.hasWords ? nil : analysis.arrival.flatMap { known($0) ? $0 : nil }

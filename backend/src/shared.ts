@@ -104,6 +104,8 @@ export interface SharedPage {
   hasText: boolean;
   cues: SharedCue[];
   ambience: string[] | null;
+  /** How long the page's ambience plays; missing in plans from before it was judged. */
+  ambienceSeconds?: number | null;
   elements: string[];
   arrival: string | null;
   upcoming: string[];
@@ -250,7 +252,7 @@ export interface PageRow {
   matches: number;
 }
 
-export type StoredPlan = Pick<SharedPage, "cues" | "ambience" | "elements" | "arrival" | "upcoming">;
+export type StoredPlan = Pick<SharedPage, "cues" | "ambience" | "ambienceSeconds" | "elements" | "arrival" | "upcoming">;
 
 export async function pageRows(db: BookDatabase, isbn: string, language: BookLanguage): Promise<PageRow[]> {
   const { results } = await db
@@ -360,6 +362,7 @@ export async function savePage(
   const plan: StoredPlan = {
     cues: hashCues(analysis, text, language),
     ambience: analysis.ambience,
+    ambienceSeconds: analysis.ambienceSeconds,
     elements: analysis.elements,
     arrival: analysis.arrival,
     upcoming: analysis.upcoming,

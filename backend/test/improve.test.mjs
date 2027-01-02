@@ -8,6 +8,7 @@ import {
   DEFAULT_IMPROVE_CONFIG,
   deleteExpired,
   improveConfig,
+  hashedPages,
   improvedPlan,
   improveMessage,
   parseCheck,
@@ -291,6 +292,21 @@ describe("the improved plan", () => {
       { id: "frog_croak", trigger: "a little frog" },
     ]);
     expect(pages[1].analysis.cues.map((c) => c.id)).toEqual(["rain_light", "storm"]);
+  });
+
+  it("keeps a page's background time unless the model changes it", () => {
+    const body = upload();
+    body.book.pages[0].ambienceSeconds = 20;
+    body.book.pages[1].ambience = ["rain_light"];
+    body.book.pages[1].ambienceSeconds = 30;
+    const parsed = parseUpload(body);
+    const content = JSON.stringify({ pages: [
+      { page: 1, cues: [{ id: "dog_bark", trigger: "the dog barked" }] },
+      { page: 2, cues: [], ambience: ["storm"], ambienceSeconds: 80 },
+    ] });
+    const { pages } = improvedPlan(parsed, content, catalog);
+    expect(pages.map((p) => p.analysis.ambienceSeconds)).toEqual([20, 80]);
+    expect(hashedPages(pages, "en").map((p) => p.ambienceSeconds)).toEqual([20, 80]);
   });
 
   it("splits a cover-only book's reading into pages", () => {

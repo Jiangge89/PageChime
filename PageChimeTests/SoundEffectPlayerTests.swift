@@ -66,24 +66,66 @@ final class SoundEffectPlayerTests: XCTestCase {
         XCTAssertTrue(player.activeAmbienceIDs.contains("farm_ambience"), "Newest bed should replace the oldest")
     }
 
-    /// Background sounds don't expire on a timer: they hold while reading
-    /// goes on and fade only once the reader has been quiet for a while.
-    func testBackgroundSoundHoldsWhileReadingAndFadesWhenQuiet() {
+    /// A background sound sets the scene and then fades out, however long
+    /// the reading goes on and however often it's asked for again.
+    func testBackgroundSoundFadesOutWhenItsTimeIsUp() {
+        XCTAssertEqual(AmbienceTime.usual, 30)
         let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
         defer { player.stopAll() }
-        player.quietTimeout = 0.5
+        XCTAssertEqual(player.usualAmbienceSeconds, AmbienceTime.usual)
+        player.usualAmbienceSeconds = 0.8
+        var ended: [String] = []
+        player.onAmbienceEnded = { ended.append($0) }
         player.setAmbience([event("rain_light")])
 
-        // Reading continues well past the quiet timeout.
-        for _ in 0..<8 {
+        for _ in 0..<2 {
             player.noteSpeechActivity()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            player.setAmbience([event("rain_light")])
         }
-        XCTAssertEqual(player.activeAmbienceIDs, ["rain_light"], "Still the same scene, still reading")
+        XCTAssertEqual(player.activeAmbienceIDs, ["rain_light"])
+        XCTAssertEqual(ended, [])
 
-        // The book is put down.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
-        XCTAssertTrue(player.activeAmbienceIDs.isEmpty, "Fades once nobody has read for the quiet timeout")
+        player.noteSpeechActivity()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        XCTAssertTrue(player.activeAmbienceIDs.isEmpty, "Its time is up, though the reading goes on")
+        XCTAssertEqual(ended, ["rain_light"])
+    }
+
+    /// A photographed page's plan says how long its background plays.
+    func testAPlanCanGiveABackgroundSoundItsOwnTime() {
+        let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
+        defer { player.stopAll() }
+        player.usualAmbienceSeconds = 0.3
+        player.setAmbience([event("rain_light", seconds: 0.5), event("wind", seconds: 40)])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(player.activeAmbienceIDs, ["rain_light", "wind"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(player.activeAmbienceIDs, ["wind"])
+    }
+
+    /// The next page is about the same rain: it carries on.
+    func testAPageAboutTheWeatherExtendsIt() {
+        let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
+        defer { player.stopAll() }
+        player.usualAmbienceSeconds = 0.5
+        player.setAmbience([event("rain_light")])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        player.setAmbience([event("rain_light", seconds: 60)])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(player.activeAmbienceIDs, ["rain_light"])
+    }
+
+    /// A scene that changes isn't a sound whose time was up.
+    func testASceneChangeIsNotReportedAsEnded() {
+        let player = SoundEffectPlayer(buffers: AudioBufferCache(preload: false), catalog: BundledSoundCatalog.shared, cloud: nil)
+        defer { player.stopAll() }
+        var ended: [String] = []
+        player.onAmbienceEnded = { ended.append($0) }
+        player.setAmbience([event("rain_light")])
+        player.setAmbience([])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(ended, [])
     }
 
     func testStopAllClearsAmbience() {
@@ -242,10 +284,10 @@ final class SoundEffectPlayerTests: XCTestCase {
         }
     }
 
-    private func event(_ soundID: String) -> StoryEvent {
+    private func event(_ soundID: String, seconds: TimeInterval? = nil) -> StoryEvent {
         StoryEvent(
             id: UUID(), type: .environment, entity: soundID, soundID: soundID,
-            intensity: .soft, delayMilliseconds: 0, cooldownSeconds: 3, sourceText: ""
+            intensity: .soft, delayMilliseconds: 0, cooldownSeconds: 3, sourceText: "", ambienceSeconds: seconds
         )
     }
 }

@@ -1160,6 +1160,97 @@ final class ReadingSessionViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.sceneIDs, ["forest_ambience"])
     }
 
+    /// The rain played its half minute. Live analysis names the scene again
+    /// for every stretch while the story stays in the rain: that doesn't
+    /// start it again. Coming back to the rain later does.
+    func testABackgroundSoundPlaysOnceWhileTheSceneStaysTheSame() async throws {
+        llm.responder = { _ in SoundAnalysis(sounds: [], ambience: ["rain_light"]) }
+        speech.send("It began to rain softly on the little house that night")
+        try await waitUntil { self.viewModel.sceneIDs == ["rain_light"] }
+
+        player.onAmbienceEnded?("rain_light")
+        XCTAssertEqual(viewModel.sceneIDs, [], "The screen stops showing it")
+
+        now = now.addingTimeInterval(20)
+        speech.send("It began to rain softly on the little house that night. Drip drop went the water on the old roof above")
+        try await waitUntil { self.llm.calls.count == 2 && self.player.sceneCalls.count == 2 }
+        XCTAssertEqual(player.sceneCalls.last, [])
+        XCTAssertEqual(viewModel.sceneIDs, [])
+
+        now = now.addingTimeInterval(AmbienceTime.rest + 5)
+        var story = "It began to rain softly on the little house that night. Drip drop went the water on the old roof above"
+        story += ". Everybody listened to the drops outside for a long while"
+        speech.send(story)
+        try await waitUntil { self.llm.calls.count == 3 && self.player.sceneCalls.count == 3 }
+        XCTAssertEqual(viewModel.sceneIDs, [], "Still the same scene")
+
+        llm.responder = { _ in SoundAnalysis(sounds: [], ambience: []) }
+        story += ". Then they all went down to the quiet cellar together"
+        speech.send(story)
+        try await waitUntil { self.llm.calls.count == 4 && self.player.sceneCalls.count == 4 }
+        llm.responder = { _ in SoundAnalysis(sounds: [], ambience: ["rain_light"]) }
+        story += ". Afterwards they stepped back out under the dripping sky"
+        speech.send(story)
+        try await waitUntil { self.viewModel.sceneIDs == ["rain_light"] }
+    }
+
+    /// The word itself may start a background sound again, once it has rested.
+    func testAKeywordBringsABackgroundSoundBackOnlyAfterARest() async throws {
+        llm.close()
+        speech.send("Deep in the forest")
+        try await waitUntil { self.viewModel.sceneIDs == ["forest_ambience"] }
+        player.onAmbienceEnded?("forest_ambience")
+        now = now.addingTimeInterval(20)
+        speech.send("Deep in the forest there was another forest")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(viewModel.sceneIDs, [])
+        now = now.addingTimeInterval(AmbienceTime.rest)
+        speech.send("Deep in the forest there was another forest, and behind it one more forest")
+        try await waitUntil { self.viewModel.sceneIDs == ["forest_ambience"] }
+    }
+
+    /// Photographed pages play their background for as long as their plan
+    /// says. A page that is all about the cave brings it back at once; one
+    /// that only mentions it doesn't.
+    func testPagesPlayTheirBackgroundForThePlansTime() async throws {
+        addCloudWolfAndCave()
+        viewModel.beginStory()
+        recognizer.texts = ["Into the dark cave they went.", "They sat down.", "Water dripped all around them, all night."]
+        pages.results = [
+            recognizer.texts[0]: PageAnalysis(cues: [], ambience: ["cave_drips"], ambienceSeconds: 20, upcoming: []),
+            recognizer.texts[1]: PageAnalysis(cues: [], ambience: ["cave_drips"], ambienceSeconds: 30, upcoming: []),
+            recognizer.texts[2]: PageAnalysis(cues: [], ambience: ["cave_drips"], ambienceSeconds: 90, upcoming: []),
+        ]
+        await viewModel.prepareBook([UIImage(), UIImage(), UIImage()])
+        XCTAssertEqual(viewModel.bookPages.map(\.ambienceSeconds), [20, 30, 90])
+        XCTAssertEqual(player.sceneCalls.last, ["cave_drips"])
+        XCTAssertEqual(player.sceneSeconds, ["cave_drips": 20])
+
+        player.onAmbienceEnded?("cave_drips")
+        viewModel.nextPage()
+        XCTAssertEqual(player.sceneCalls.last, [], "It just played")
+        viewModel.nextPage()
+        XCTAssertEqual(player.sceneCalls.last, ["cave_drips"])
+        XCTAssertEqual(player.sceneSeconds, ["cave_drips": 90])
+        XCTAssertEqual(viewModel.sceneIDs, ["cave_drips"])
+    }
+
+    /// Turning back to a page without a background leaves the later page's behind.
+    func testGoingBackLeavesTheLaterPagesBackgroundBehind() async throws {
+        addCloudWolfAndCave()
+        viewModel.beginStory()
+        recognizer.texts = ["They sat down.", "Into the dark cave they went.", "They ate some bread."]
+        pages.results = [recognizer.texts[1]: PageAnalysis(cues: [], ambience: ["cave_drips"], ambienceSeconds: 30, upcoming: [])]
+        await viewModel.prepareBook([UIImage(), UIImage(), UIImage()])
+        viewModel.nextPage()
+        XCTAssertEqual(viewModel.sceneIDs, ["cave_drips"])
+        viewModel.nextPage()
+        XCTAssertEqual(viewModel.sceneIDs, ["cave_drips"], "Turning forward lets it play out")
+        viewModel.previousPage()
+        viewModel.previousPage()
+        XCTAssertEqual(viewModel.sceneIDs, [])
+    }
+
     func testSceneIsPublishedAndClearedOnStop() async throws {
         llm.responder = { _ in SoundAnalysis(sounds: [], ambience: ["rain_light"]) }
         speech.send("It began to rain softly on the little house that night")
@@ -1598,6 +1689,7 @@ private final class FakePlayer: SoundEffectPlaying {
     private(set) var sceneCalls: [[String]] = []
     private(set) var speechActivityCount = 0
     var onDownload: ((SoundDownload) -> Void)?
+    var onAmbienceEnded: ((String) -> Void)?
     /// Sounds that have to be downloaded before they play.
     var notOnDevice: Set<String> = []
 
@@ -1612,7 +1704,12 @@ private final class FakePlayer: SoundEffectPlaying {
         notOnDevice.remove(soundID)
         onDownload?(SoundDownload(soundID: soundID, phase: phase))
     }
-    func setAmbience(_ events: [StoryEvent]) { sceneCalls.append(events.map(\.soundID).sorted()) }
+    /// The times the last scene asked for, by sound.
+    private(set) var sceneSeconds: [String: TimeInterval] = [:]
+    func setAmbience(_ events: [StoryEvent]) {
+        sceneCalls.append(events.map(\.soundID).sorted())
+        sceneSeconds = Dictionary(events.compactMap { event in event.ambienceSeconds.map { (event.soundID, $0) } }, uniquingKeysWith: { $1 })
+    }
     func clear() {
         playedIDs = []
         plays = []

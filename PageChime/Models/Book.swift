@@ -38,6 +38,9 @@ struct BookPage: Equatable, Identifiable, Codable {
     var cues: [Cue] = []
     /// Ambience at the top of the page, or nil to keep the current scene.
     var ambience: [String]?
+    /// How long this page's background sounds play, in seconds, judged from
+    /// its words and picture; nil (older plans) for the usual time.
+    var ambienceSeconds: Int?
     /// Sounds the following pages will probably need.
     var upcoming: [String] = []
     /// Things drawn on the page that make a sound (a parent pointing at the
@@ -62,7 +65,7 @@ struct BookPage: Equatable, Identifiable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, text, status, cues, ambience, upcoming, elements, arrival, hasPicture, isShared, fingerprint
+        case number, text, status, cues, ambience, ambienceSeconds, upcoming, elements, arrival, hasPicture, isShared, fingerprint
     }
 
     /// Books saved by an earlier version may lack the newer fields.
@@ -73,6 +76,7 @@ struct BookPage: Equatable, Identifiable, Codable {
         status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .waiting
         cues = try c.decodeIfPresent([Cue].self, forKey: .cues) ?? []
         ambience = try c.decodeIfPresent([String].self, forKey: .ambience)
+        ambienceSeconds = try c.decodeIfPresent(Int.self, forKey: .ambienceSeconds)
         upcoming = try c.decodeIfPresent([String].self, forKey: .upcoming) ?? []
         elements = try c.decodeIfPresent([String].self, forKey: .elements) ?? []
         arrival = try c.decodeIfPresent(String.self, forKey: .arrival)

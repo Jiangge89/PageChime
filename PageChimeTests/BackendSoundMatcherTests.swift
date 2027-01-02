@@ -52,12 +52,14 @@ final class BackendSoundMatcherTests: XCTestCase {
             return (200, [
                 "cues": [["id": "door_knock", "trigger": "Knock, knock"], ["id": "wolf_howl"], ["id": "wolf_howl", "trigger": "wolf howled"]],
                 "ambience": ["night_ambience"],
+                "ambienceSeconds": 45,
             ])
         }
 
         let page = try await matcher().analyzePage(PageAnalysisRequest(text: "Knock, knock! The wolf howled."))
         XCTAssertEqual(page.cues.map(\.id), ["door_knock", "wolf_howl"], "Cues without a trigger are dropped")
         XCTAssertEqual(page.ambience, ["night_ambience"])
+        XCTAssertEqual(page.ambienceSeconds, 45)
         XCTAssertEqual(page.upcoming, [])
         XCTAssertEqual(page.elements, [])
         XCTAssertNil(page.arrival)

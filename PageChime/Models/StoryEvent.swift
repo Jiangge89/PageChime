@@ -9,6 +9,9 @@ struct StoryEvent: Identifiable, Equatable {
     let delayMilliseconds: Int
     let cooldownSeconds: TimeInterval
     let sourceText: String
+    /// How long a background sound plays, when the book's plan says; nil for
+    /// the usual time. Ignored for one-shots.
+    var ambienceSeconds: TimeInterval?
 
     static func == (lhs: StoryEvent, rhs: StoryEvent) -> Bool {
         lhs.id == rhs.id

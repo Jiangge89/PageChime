@@ -262,8 +262,14 @@ final class ReadingSessionViewModel: ObservableObject {
     private var lastPlayedPosition: [String: Int] = [:]
     /// The same, by what makes the sound ("wolf"), across its sounds.
     private var lastEntityPosition: [String: Int] = [:]
-    /// Ambience beds the LLM last chose for the scene.
+    /// Ambience beds playing for the scene.
     private var currentScene: Set<String> = []
+    /// Background sounds whose time was up, and when: they rest before they
+    /// may come back (`AmbienceTime.rest`).
+    private var ambienceEndedAt: [String: Date] = [:]
+    /// The scene live analysis last named. It names it again for every
+    /// stretch of the story, which isn't a reason to play it again.
+    private var liveScene: Set<String> = []
 
     private var pageCues: [PageCue] = []
     /// Follows the reading from page to page.
@@ -595,17 +601,17 @@ final class ReadingSessionViewModel: ObservableObject {
     /// Opens a page: its cues are armed, and its scene starts if reading.
     private func openPage(_ number: Int) {
         guard bookPages.indices.contains(number - 1) else { return }
-        let turnedForward = currentPageNumber.map { number == $0 + 1 } ?? false
+        let turnedBack = currentPageNumber.map { number < $0 } ?? false
         currentPageNumber = number
         if openedPages.insert(number).inserted, story != nil {
             story?.pages = openedPages.count
         }
         armCurrentPage()
-        // Turning to the next page keeps the scene unless the page sets its
-        // own; jumping back starts the scene that page opened in.
-        let scene = turnedForward ? page?.ambience : scene(atPage: number)
+        // Turning forward lets the background sound play out unless the page
+        // sets its own; going back leaves it behind.
+        let scene = page?.ambience ?? (turnedBack ? [] : nil)
         if isListening, let scene {
-            applyScene(Set(scene), sourceText: "")
+            applyScene(Set(scene), sourceText: "", seconds: page?.ambienceSeconds)
         }
         // A page of pictures only may have a sound for turning to it.
         if isListening, let arrival = page?.arrival, !(page?.hasWords ?? true) {
@@ -913,6 +919,7 @@ final class ReadingSessionViewModel: ObservableObject {
         let next = page.flatMap { bookPages.indices.contains($0.number) ? bookPages[$0.number] : nil }
         let wasArmed = armedPage?.number == page?.number && armedPage?.cues == page?.cues
             && armedNext?.number == next?.number && armedNext?.cues == next?.cues
+        let sceneIsNew = armedPage?.number != page?.number || armedPage?.isSettled != true || armedPage?.ambience != page?.ambience
         armedPage = page
         armedNext = next
         // Help recognition with the book's own words: its names and made-up
@@ -921,6 +928,11 @@ final class ReadingSessionViewModel: ObservableObject {
         speechService.contextualStrings = RecognitionHints.hints(
             open: page, next: next, distinctive: distinctiveWords(), language: language
         )
+        // A page that finished preparing while open starts its scene now,
+        // also one with a background and no cues.
+        if startingScene, sceneIsNew, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
+            applyScene(Set(ambience), sourceText: "", seconds: page.ambienceSeconds)
+        }
         guard !wasArmed else { return }
         let previous = pageCues
         pageCues = [page, next].compactMap { $0 }.flatMap { page in
@@ -936,10 +948,6 @@ final class ReadingSessionViewModel: ObservableObject {
             }
         }
         updateFiredCount()
-        // A page that finished preparing while open starts its scene now.
-        if startingScene, isListening, let page, page.isSettled, let ambience = page.ambience, !ambience.isEmpty {
-            applyScene(Set(ambience), sourceText: "")
-        }
     }
 
     /// The book's names and made-up words, worked out once per book text.
@@ -1042,18 +1050,6 @@ final class ReadingSessionViewModel: ObservableObject {
         handle(event)
     }
 
-    /// The scene a page opens in: its own, or the last one set before it
-    /// (by an earlier page, or a background-sound cue partway down one).
-    private func scene(atPage number: Int) -> [String]? {
-        guard bookPages.indices.contains(number - 1) else { return nil }
-        if let ambience = bookPages[number - 1].ambience { return ambience }
-        for index in stride(from: number - 2, through: 0, by: -1) {
-            if let cue = bookPages[index].cues.last(where: \.isAmbience) { return [cue.soundID] }
-            if let ambience = bookPages[index].ambience { return ambience }
-        }
-        return nil
-    }
-
     private static func makeCue(_ match: BookPage.Cue, page: Int, language: ReadingLanguage) -> PageCue? {
         if let hash = match.triggerHash, let length = match.triggerLength, length > 0 {
             return PageCue(page: page, soundID: match.soundID, patterns: [], hashed: HashedPhrase(hash: hash, length: length))
@@ -1129,7 +1125,7 @@ final class ReadingSessionViewModel: ObservableObject {
         // A shared plan's cue has no words on this phone: the last ones heard.
         let trigger = trigger.flatMap { $0.isEmpty ? nil : $0 } ?? Self.lastWords(of: text, language: language)
         if catalog.info(for: soundID)?.isAmbience == true {
-            applyScene([soundID], sourceText: text)
+            applyScene([soundID], sourceText: text, seconds: page?.ambienceSeconds)
             return true
         }
         return playSound(soundID, sourceText: text, position: text.count, source: .page, trigger: trigger)
@@ -1175,8 +1171,8 @@ final class ReadingSessionViewModel: ObservableObject {
             if !speechService.recognitionMode.isEmpty {
                 appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "speech recognition: " + speechService.recognitionMode)
             }
-            if let number = currentPageNumber, let ambience = scene(atPage: number), !ambience.isEmpty {
-                applyScene(Set(ambience), sourceText: "")
+            if let page, let ambience = page.ambience, !ambience.isEmpty {
+                applyScene(Set(ambience), sourceText: "", seconds: page.ambienceSeconds)
             } else if currentPageNumber == nil, let predictedScene {
                 applyScene(Set(predictedScene), sourceText: "")
             }
@@ -1219,6 +1215,8 @@ final class ReadingSessionViewModel: ObservableObject {
         lastPlayedPosition.removeAll()
         lastEntityPosition.removeAll()
         currentScene.removeAll()
+        ambienceEndedAt.removeAll()
+        liveScene.removeAll()
         sceneIDs = []
         lastOneShot = nil
         lastPlayed = nil
@@ -1254,6 +1252,10 @@ final class ReadingSessionViewModel: ObservableObject {
                 self.appendLog(text: "", method: .info, waitMs: 0, analysisMs: 0, soundIDs: [], note: "speech: " + note.text)
                 if note.kind == .restarting { self.showNotice(.listeningAgain, for: 10) }
             }
+        }
+
+        soundPlayer.onAmbienceEnded = { [weak self] soundID in
+            MainActor.assumeIsolated { self?.ambienceEnded(soundID) }
         }
 
         soundPlayer.onDownload = { [weak self] update in
@@ -1551,8 +1553,11 @@ final class ReadingSessionViewModel: ObservableObject {
             notes.append(playedTriggers.joined(separator: ", "))
         }
         if let sceneAmbience = analysis.ambience {
-            let scene = Set(sceneAmbience.filter(isAmbience) + inlineAmbience)
-            applyScene(scene, sourceText: segment)
+            let named = Set(sceneAmbience.filter(isAmbience))
+            let scene = named.union(inlineAmbience)
+            // Still the same scene: what plays plays out, and what has played stays quiet.
+            applyScene(scene.filter { currentScene.contains($0) || !liveScene.contains($0) || inlineAmbience.contains($0) }, sourceText: segment)
+            liveScene = named
             notes.append("scene: " + (scene.isEmpty ? "quiet" : scene.sorted().joined(separator: ", ")))
         } else {
             played += inlineAmbience.filter { playSound($0, sourceText: segment, position: position, source: .scene) }
@@ -1598,8 +1603,12 @@ final class ReadingSessionViewModel: ObservableObject {
         )
     }
 
-    private func applyScene(_ soundIDs: Set<String>, sourceText: String) {
-        let events = soundIDs.sorted().compactMap { makeEvent($0, sourceText: sourceText) }
+    /// Makes these the background sounds. `seconds` is how long the page's
+    /// plan has them play; without it, they play the usual time. One that just
+    /// played its time out stays quiet, unless the page asks for it longer.
+    private func applyScene(_ asked: Set<String>, sourceText: String, seconds: Int? = nil) {
+        let soundIDs = AmbienceTime.insists(seconds.map(TimeInterval.init)) ? asked : asked.filter { !isResting($0) }
+        let events = soundIDs.sorted().compactMap { makeEvent($0, sourceText: sourceText, ambienceSeconds: seconds) }
         for soundID in currentScene where !soundIDs.contains(soundID) { soundStatus[soundID] = nil }
         // The player reports, during the call, the ones it has to download.
         for event in events where soundStatus[event.soundID] != .downloading { soundStatus[event.soundID] = nil }
@@ -1611,6 +1620,17 @@ final class ReadingSessionViewModel: ObservableObject {
         }
         currentScene = soundIDs
         sceneIDs = soundIDs.sorted()
+    }
+
+    private func isResting(_ soundID: String) -> Bool {
+        guard !currentScene.contains(soundID), let ended = ambienceEndedAt[soundID] else { return false }
+        return currentTime().timeIntervalSince(ended) < AmbienceTime.rest
+    }
+
+    private func ambienceEnded(_ soundID: String) {
+        guard currentScene.remove(soundID) != nil else { return }
+        ambienceEndedAt[soundID] = currentTime()
+        sceneIDs = currentScene.sorted()
     }
 
     /// Plays a sound found by cache/LLM unless the keyword path already
@@ -1650,6 +1670,7 @@ final class ReadingSessionViewModel: ObservableObject {
         if let lastFired = cooldowns[soundID], now.timeIntervalSince(lastFired) < cooldownInterval {
             return false
         }
+        if catalog.info(for: soundID)?.isAmbience == true, isResting(soundID) { return false }
         guard let event = makeEvent(soundID, sourceText: sourceText) else { return false }
 
         // The player reports, during the call, if it has to download it first.
@@ -1742,7 +1763,7 @@ final class ReadingSessionViewModel: ObservableObject {
         return .serviceTrouble
     }
 
-    private func makeEvent(_ soundID: String, sourceText: String) -> StoryEvent? {
+    private func makeEvent(_ soundID: String, sourceText: String, ambienceSeconds: Int? = nil) -> StoryEvent? {
         guard let info = catalog.info(for: soundID) else { return nil }
         return StoryEvent(
             id: UUID(),
@@ -1752,7 +1773,8 @@ final class ReadingSessionViewModel: ObservableObject {
             intensity: info.intensity,
             delayMilliseconds: 0,
             cooldownSeconds: cooldownInterval,
-            sourceText: sourceText
+            sourceText: sourceText,
+            ambienceSeconds: ambienceSeconds.map(TimeInterval.init)
         )
     }
 

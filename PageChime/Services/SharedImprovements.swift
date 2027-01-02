@@ -41,11 +41,11 @@ extension SharedBookPlan {
         case removeCue(id: String, pos: Double)
         case addElement(String)
         case removeElement(String)
-        case ambience([String])
+        case ambience([String], seconds: Int?)
         /// From a newer server: skipped.
         case unknown
 
-        private enum Keys: String, CodingKey { case kind, cue, id, pos, ids }
+        private enum Keys: String, CodingKey { case kind, cue, id, pos, ids, seconds }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
@@ -54,7 +54,7 @@ extension SharedBookPlan {
             case "removeCue": self = .removeCue(id: try c.decode(String.self, forKey: .id), pos: try c.decode(Double.self, forKey: .pos))
             case "addElement": self = .addElement(try c.decode(String.self, forKey: .id))
             case "removeElement": self = .removeElement(try c.decode(String.self, forKey: .id))
-            case "ambience": self = .ambience(try c.decode([String].self, forKey: .ids))
+            case "ambience": self = .ambience(try c.decode([String].self, forKey: .ids), seconds: try c.decodeIfPresent(Int.self, forKey: .seconds))
             default: self = .unknown
             }
         }
@@ -148,10 +148,11 @@ extension SharedBookPlan {
             guard page.elements.contains(id) else { return false }
             page.elements.removeAll { $0 == id }
             return true
-        case .ambience(let ids):
+        case .ambience(let ids, let seconds):
             let known = ids.filter { catalog.info(for: $0)?.isAmbience == true }
             guard !known.isEmpty, Set(known) != Set(page.ambience ?? []) else { return false }
             page.ambience = known
+            page.ambienceSeconds = seconds
             return true
         case .unknown:
             return false
